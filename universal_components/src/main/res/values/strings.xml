@@ -292,4 +292,7 @@
     <string name="auth0_mfa_errors_network_description">Check your connection and try again.</string>
     <string name="auth0_mfa_errors_unexpected_title">Sign in couldn\'t be completed.</string>
     <string name="auth0_mfa_errors_unexpected_description">We are unable to process your request. Please try again in a few minutes.</string>
+
+    <!-- Toast -->
+    <string name="auth0_toast_dismiss">Dismiss</string>
 </resources>

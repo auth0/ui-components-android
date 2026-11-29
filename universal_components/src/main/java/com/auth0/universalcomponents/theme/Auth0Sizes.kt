@@ -40,6 +40,10 @@ data class Auth0Sizes(
     val logoHeight: Dp = 40.dp,
     /** Size of the icon above the title on a status screen, such as the check on the "signed in" screen. */
     val statusIcon: Dp = 44.dp,
+    /** Height of a one-line toast. A longer message grows it. */
+    val toastMinHeight: Dp = 56.dp,
+    /** Widest a toast gets, so it doesn't stretch across a tablet or a foldable. */
+    val toastMaxWidth: Dp = 370.dp,
 ) {
     companion object {
         fun default(): Auth0Sizes = Auth0Sizes(
