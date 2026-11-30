@@ -459,12 +459,21 @@ When the connection offers a phone number, `EmbeddedLoginScreen` signs users in 
 
 A phone number can also sign in with a password: see [Sign in with a Password](#sign-in-with-a-password).
 
+### Sign in with a Username
+
+When the connection offers a username, `EmbeddedLoginScreen` signs users in with their username and a password. Nothing changes in your code: the screens follow what the tenant offers, and the connection you pass in needs a username and a password enabled on it.
+
+- **Username and other methods offered:** the first screen asks for whichever the tenant lists first. A **Continue with Username** button under **OR** opens the username screen, and Back returns to the first one.
+- **Only username offered:** it is the first screen, and Back calls `onExit`.
+- **After the username,** the password screen follows at once: a username has no code to send. **Edit** returns to the username screen.
+- **A wrong password, or a username that doesn't exist,** shows the same words ("Incorrect username or password. Please try again."), so the screen never tells an account that exists from one that doesn't. Too many attempts, a second factor and a password found in a data breach behave as for an email: see [Sign in with a Password](#sign-in-with-a-password).
+
 ### Sign in with a Password
 
 `EmbeddedLoginScreen` also signs users in with a password. Nothing changes in your code: the screens follow what the tenant offers on the connection you pass in.
 
 - **The first screen** asks for the first method the tenant lists: an email, a phone number or a username. Every other method is a button under **OR**, in the tenant's order (**Continue with Email**, **Continue with Phone**, **Continue with Username**). It opens that method's own screen, and Back returns to the first screen.
-- **A username** goes straight to the password screen.
+- **A username** goes straight to the password screen: see [Sign in with a Username](#sign-in-with-a-username).
 - **An email or a phone number** is sent to the server first. Then whichever the server lists first, a code or a password, leads (unless you pass `preference`, below):
   - **A code first:** it is sent at once, and the code screen shows **Continue with a password** under **Resend**.
   - **A password first:** nothing is sent, and the password screen shows **Email me a code** (**Text me a code** for a phone number) under **Continue**.

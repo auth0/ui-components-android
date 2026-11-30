@@ -1,0 +1,13 @@
+<!-- Lucide "circle-user-round" (ISC licence), drawn at the size and line weight of the other first-screen icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M17.925,20.056A6,6 0,0 0,6.074 20.057M16,11A4,4 0,1 1,8 11A4,4 0,0 1,16 11ZM22,12A10,10 0,1 1,2 12A10,10 0,0 1,22 12Z"
+        android:strokeWidth="2.25"
+        android:strokeColor="#09090B"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

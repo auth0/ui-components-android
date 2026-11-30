@@ -134,14 +134,11 @@ internal val LoginOption.continueWithTitle: Int
         else -> R.string.embedded_login_continue_with_email
     }
 
-/**
- * That button's icon: the envelope, the phone, or, for a username, the masked password: the library has no icon of a
- * person yet.
- */
+/** That button's icon: the envelope, the phone, or the person of a username. */
 @get:DrawableRes
 internal val LoginOption.continueWithIcon: Int
     get() = when (this) {
         LoginOption.PhoneOtp -> R.drawable.ic_device
-        LoginOption.Username -> R.drawable.ic_password
+        LoginOption.Username -> R.drawable.ic_username
         else -> R.drawable.ic_email
     }
