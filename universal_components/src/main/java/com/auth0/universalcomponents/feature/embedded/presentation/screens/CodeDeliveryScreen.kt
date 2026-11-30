@@ -55,7 +55,7 @@ internal fun CodeDeliveryScreen(
     isOpeningPassword: Boolean = false,
     pinActionsToBottom: Boolean = true,
 ) {
-    var chosen by rememberSaveable { mutableStateOf(ways.firstOrNull() ?: PhoneDeliveryMethod.TEXT) }
+    var chosen by rememberSaveable(ways) { mutableStateOf(ways.firstOrNull() ?: PhoneDeliveryMethod.TEXT) }
     val question = stringResource(R.string.embedded_signup_delivery_label)
     val isBusy = isLoading || isOpeningPassword
 
