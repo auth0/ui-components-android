@@ -13,8 +13,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auth0.android.result.Credentials
+import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginScreenFrame
 import com.auth0.universalcomponents.feature.mfachallenge.MfaConfiguration
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
@@ -84,9 +86,15 @@ internal fun LoginRenderingHost(
     // The new recovery code is a live secret, so the window is kept out of screenshots while it is on show. Here and not
     // in MfaHost, so a headless app, which draws no MfaHost, is covered too.
     if (engine.isShowingNewRecoveryCode()) MfaSecureWindow()
-    LoginScreenFrame(onBack = onBack, modifier = modifier, isBackEnabled = !step.isBusy) {
+    val screen = plan(step)
+    LoginScreenFrame(
+        onBack = onBack,
+        modifier = modifier,
+        title = if (screen.hasBarTitle) stringResource(R.string.embedded_login_title) else "",
+        isBackEnabled = !step.isBusy,
+    ) {
         AnimatedContent(
-            targetState = plan(step),
+            targetState = screen,
             contentKey = { it.transitionIdentity },
             transitionSpec = {
                 if (initialState.isSiblingOf(targetState)) {

@@ -266,6 +266,25 @@ class LoginRendererTest {
         assertThat(EmbeddedLoginError.TooManyWrongCodes.needsNewCode).isFalse()
     }
 
+    @Test
+    fun `bar title - the first screen and the wait before it - show only the back arrow`() {
+        assertThat(ScreenPlan.Loading.hasBarTitle).isFalse()
+        assertThat(ScreenPlan.Identifier(EMAIL, isFirst = true).hasBarTitle).isFalse()
+    }
+
+    @Test
+    fun `bar title - every other screen - keeps it`() {
+        val others = listOf(
+            ScreenPlan.Identifier(EMAIL, isFirst = false),
+            ScreenPlan.OtpCode(EMAIL),
+            ScreenPlan.Password(EMAIL),
+            ScreenPlan.Authenticated,
+            ScreenPlan.NoMethods,
+        )
+
+        others.forEach { assertThat(it.hasBarTitle).isTrue() }
+    }
+
     private companion object {
         const val EMAIL = "jane@example.com"
         const val USERNAME = "jane.doe"

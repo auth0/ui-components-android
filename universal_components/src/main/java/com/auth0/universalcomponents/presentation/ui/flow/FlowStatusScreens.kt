@@ -55,7 +55,7 @@ internal fun FlowLoadingScreen(modifier: Modifier = Modifier, showAtOnce: Boolea
 
 /**
  * The flow stopped; "Try again" picks up from the last screen. An empty [message] shows a generic one. MFA passes its
- * own [title] and "Start over" as [actionTitle].
+ * own [title] and "Start over" as [actionTitle]. A [secondaryActionTitle] adds a quieter button under the main one.
  */
 @Composable
 internal fun FlowErrorScreen(
@@ -64,6 +64,8 @@ internal fun FlowErrorScreen(
     message: String = "",
     title: String = stringResource(R.string.embedded_login_error_title),
     actionTitle: String = stringResource(R.string.try_again),
+    secondaryActionTitle: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     FlowStatusScreen(
         title = title,
@@ -71,6 +73,8 @@ internal fun FlowErrorScreen(
         actionTitle = actionTitle,
         onAction = onRetry,
         modifier = modifier,
+        secondaryActionTitle = secondaryActionTitle,
+        onSecondaryAction = onSecondaryAction,
     )
 }
 
@@ -79,7 +83,8 @@ internal class StatusIcon(val imageVector: ImageVector, val tint: Color)
 
 /**
  * A title and optional description with an optional button right below, centred together on the screen, and an optional
- * [icon] above the title. It scrolls when it doesn't fit, as in landscape with large text.
+ * [icon] above the title. A second, quieter button may follow the first. It scrolls when it doesn't fit, as in landscape
+ * with large text.
  */
 @Composable
 internal fun FlowStatusScreen(
@@ -89,6 +94,8 @@ internal fun FlowStatusScreen(
     actionTitle: String? = null,
     onAction: (() -> Unit)? = null,
     icon: StatusIcon? = null,
+    secondaryActionTitle: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     val colors = Auth0Theme.colors
     val typography = Auth0Theme.typography
@@ -138,6 +145,9 @@ internal fun FlowStatusScreen(
             }
             if (actionTitle != null && onAction != null) {
                 FlowPrimaryButton(title = actionTitle, onClick = onAction)
+            }
+            if (secondaryActionTitle != null && onSecondaryAction != null) {
+                FlowTextButton(title = secondaryActionTitle, onClick = onSecondaryAction)
             }
         }
     }

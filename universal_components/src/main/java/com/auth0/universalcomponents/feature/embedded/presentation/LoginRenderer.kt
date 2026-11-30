@@ -124,6 +124,13 @@ internal val ScreenPlan.transitionIdentity: String
         ScreenPlan.NoMethods -> "noMethods"
     }
 
+/**
+ * Whether the bar above the screen carries the title. The first screen names itself with its logo and heading, and the
+ * wait before it has nothing to name yet, so the bar shows only the back arrow there.
+ */
+internal val ScreenPlan.hasBarTitle: Boolean
+    get() = this != ScreenPlan.Loading && !(this is ScreenPlan.Identifier && isFirst)
+
 /** Compared across a change: deeper pushes, shallower pops. */
 internal val ScreenPlan.navigationDepth: Int
     get() = when (this) {

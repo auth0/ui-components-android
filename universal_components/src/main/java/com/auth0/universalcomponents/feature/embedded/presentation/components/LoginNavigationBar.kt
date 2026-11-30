@@ -24,7 +24,7 @@ import com.auth0.universalcomponents.theme.Auth0Theme
 
 private const val BACK_DISABLED_ALPHA = 0.4f
 
-/** The top bar with the back arrow and the [title], "Log in" unless the screen says otherwise. */
+/** The top bar with the back arrow and the [title], "Log in" unless the screen says otherwise. No title when empty. */
 @Composable
 internal fun LoginNavigationBar(
     onBack: () -> Unit,
@@ -47,12 +47,14 @@ internal fun LoginNavigationBar(
                 modifier = Modifier.size(Auth0Theme.sizes.iconMedium),
             )
         }
-        Text(
-            text = title,
-            style = Auth0Theme.typography.title,
-            color = colors.textBold,
-            modifier = Modifier.align(Alignment.Center),
-        )
+        if (title.isNotEmpty()) {
+            Text(
+                text = title,
+                style = Auth0Theme.typography.title,
+                color = colors.textBold,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
     }
 }
 

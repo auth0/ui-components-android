@@ -57,6 +57,128 @@ class SignupFormTest {
         assertThat(EMAIL.isSameAs(SignupIdentifier(SignupKind.Phone, ADDRESS))).isFalse()
     }
 
+    @Test
+    fun `rows - email above phone, whatever order they are sent in`() {
+        val phoneFirst = draft(SignupRoles(listOf(SignupKind.Phone), listOf(SignupKind.Email)))
+
+        assertThat(phoneFirst.formRows()).containsExactly(
+            SignupFormRow(SignupKind.Email, isRequired = false, isLocked = false),
+            SignupFormRow(SignupKind.Phone, isRequired = true, isLocked = false),
+        ).inOrder()
+    }
+
+    @Test
+    fun `rows - a verified kind is locked`() {
+        val rows = draft(BOTH, verified = setOf(SignupKind.Email)).formRows()
+
+        assertThat(rows.map { it.isLocked }).containsExactly(true, false).inOrder()
+    }
+
+    @Test
+    fun `entry - empty, good or wrong, by what the kind takes`() {
+        assertThat(SignupKind.Email.entryOf("  ")).isEqualTo(FieldEntry.Empty)
+        assertThat(SignupKind.Email.entryOf(" jane@example.com ")).isEqualTo(FieldEntry.Valid)
+        assertThat(SignupKind.Email.entryOf("jane@")).isEqualTo(FieldEntry.Invalid)
+        assertThat(SignupKind.Phone.entryOf("")).isEqualTo(FieldEntry.Empty)
+        assertThat(SignupKind.Phone.entryOf("5551234567")).isEqualTo(FieldEntry.Valid)
+        assertThat(SignupKind.Phone.entryOf("555")).isEqualTo(FieldEntry.Invalid)
+    }
+
+    @Test
+    fun `to fix - both required and empty - the email is first`() {
+        assertThat(rowsOf(BOTH).firstToFix(texts())?.kind).isEqualTo(SignupKind.Email)
+    }
+
+    @Test
+    fun `to fix - the email good and the phone empty - the phone`() {
+        assertThat(rowsOf(BOTH).firstToFix(texts(email = ADDRESS))?.kind).isEqualTo(SignupKind.Phone)
+    }
+
+    @Test
+    fun `to fix - both good - nothing, so Continue is on`() {
+        assertThat(rowsOf(BOTH).firstToFix(texts(email = ADDRESS, phone = "5551234567"))).isNull()
+    }
+
+    @Test
+    fun `to fix - an optional kind left empty - is no work`() {
+        assertThat(rowsOf(OPTIONAL_PHONE).firstToFix(texts(email = ADDRESS))).isNull()
+    }
+
+    @Test
+    fun `to fix - an optional kind with something wrong - is work`() {
+        assertThat(rowsOf(OPTIONAL_PHONE).firstToFix(texts(email = ADDRESS, phone = "555"))?.kind)
+            .isEqualTo(SignupKind.Phone)
+    }
+
+    @Test
+    fun `to fix - a verified kind - is never work`() {
+        val rows = draft(BOTH, verified = setOf(SignupKind.Email)).formRows()
+
+        assertThat(rows.firstToFix(texts(phone = "5551234567"))).isNull()
+        assertThat(rows.firstToFix(texts())?.kind).isEqualTo(SignupKind.Phone)
+    }
+
+    @Test
+    fun `next - the next row that can be edited, none after the last or past a locked one`() {
+        val rows = rowsOf(BOTH)
+        val lockedPhone = draft(BOTH, verified = setOf(SignupKind.Phone)).formRows()
+
+        assertThat(rows.nextEditableAfter(SignupKind.Email)?.kind).isEqualTo(SignupKind.Phone)
+        assertThat(rows.nextEditableAfter(SignupKind.Phone)).isNull()
+        assertThat(lockedPhone.nextEditableAfter(SignupKind.Email)).isNull()
+    }
+
+    @Test
+    fun `focus - the row with a server error, else the one to fix, else the first that can be edited`() {
+        val rows = rowsOf(BOTH)
+
+        assertThat(rows.focusTarget(texts(email = ADDRESS, phone = "5551234567"), SignupKind.Phone)?.kind)
+            .isEqualTo(SignupKind.Phone)
+        assertThat(rows.focusTarget(texts(email = ADDRESS), errorKind = null)?.kind).isEqualTo(SignupKind.Phone)
+        assertThat(rows.focusTarget(texts(email = ADDRESS, phone = "5551234567"), errorKind = null)?.kind)
+            .isEqualTo(SignupKind.Email)
+    }
+
+    @Test
+    fun `focus - never a verified row`() {
+        val rows = draft(BOTH, verified = setOf(SignupKind.Email)).formRows()
+
+        assertThat(rows.focusTarget(texts(phone = "5551234567"), SignupKind.Email)?.kind).isEqualTo(SignupKind.Phone)
+    }
+
+    @Test
+    fun `focus - the screen the user came back from - is the one to change, not the first that can be edited`() {
+        val rows = rowsOf(OPTIONAL_EMAIL)
+        val typed = texts(phone = "5551234567")
+
+        assertThat(rows.focusTarget(typed, errorKind = null)?.kind).isEqualTo(SignupKind.Email)
+        assertThat(rows.focusTarget(typed, errorKind = null, returnedFrom = SignupKind.Phone)?.kind)
+            .isEqualTo(SignupKind.Phone)
+    }
+
+    @Test
+    fun `focus - a server error comes before the screen the user came back from`() {
+        val rows = rowsOf(BOTH)
+        val typed = texts(email = ADDRESS, phone = "5551234567")
+
+        assertThat(rows.focusTarget(typed, errorKind = SignupKind.Email, returnedFrom = SignupKind.Phone)?.kind)
+            .isEqualTo(SignupKind.Email)
+    }
+
+    @Test
+    fun `focus - a verified row is never the one, even when the user came back from it`() {
+        val rows = draft(BOTH, verified = setOf(SignupKind.Email)).formRows()
+        val typed = texts(phone = "5551234567")
+
+        assertThat(rows.focusTarget(typed, errorKind = null, returnedFrom = SignupKind.Email)?.kind)
+            .isEqualTo(SignupKind.Phone)
+    }
+
+    private fun rowsOf(roles: SignupRoles) = draft(roles).formRows()
+
+    private fun texts(email: String = "", phone: String = "") =
+        mapOf(SignupKind.Email to email, SignupKind.Phone to phone)
+
     private fun draft(
         roles: SignupRoles,
         typed: List<SignupIdentifier> = emptyList(),
@@ -68,5 +190,7 @@ class SignupFormTest {
         val EMAIL = SignupIdentifier(SignupKind.Email, ADDRESS)
         val PHONE = SignupIdentifier(SignupKind.Phone, "+15551234567")
         val BOTH = SignupRoles(listOf(SignupKind.Email, SignupKind.Phone))
+        val OPTIONAL_PHONE = SignupRoles(listOf(SignupKind.Email), listOf(SignupKind.Phone))
+        val OPTIONAL_EMAIL = SignupRoles(listOf(SignupKind.Phone), listOf(SignupKind.Email))
     }
 }

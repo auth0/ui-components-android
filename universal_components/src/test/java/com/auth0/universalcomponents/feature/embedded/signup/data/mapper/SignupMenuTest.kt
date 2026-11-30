@@ -39,10 +39,11 @@ class SignupMenuTest {
     }
 
     @Test
-    fun `offer - an optional kind besides the required email - is left out`() {
+    fun `offer - an optional kind besides the required email - is read, and one with no screens is left out`() {
         val offer = listOf(signup(EMAIL to true, PHONE to false, USERNAME to false)).toSignupOffer()
 
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Email)
+        assertThat(offer?.roles?.optional).containsExactly(SignupKind.Phone)
         assertThat(offer?.isSupported).isTrue()
     }
 
@@ -59,6 +60,7 @@ class SignupMenuTest {
         val offer = listOf(signup(EMAIL to false, PHONE to true)).toSignupOffer()
 
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Phone)
+        assertThat(offer?.roles?.optional).containsExactly(SignupKind.Email)
         assertThat(offer?.isSupported).isTrue()
     }
 
@@ -71,8 +73,11 @@ class SignupMenuTest {
     }
 
     @Test
-    fun `offer - an email and a phone both required - it can't be finished here`() {
-        assertThat(listOf(signup(EMAIL to true, PHONE to true)).toSignupOffer()?.isSupported).isFalse()
+    fun `offer - an email and a phone both required - it can be finished here`() {
+        val offer = listOf(signup(EMAIL to true, PHONE to true)).toSignupOffer()
+
+        assertThat(offer?.roles?.required).containsExactly(SignupKind.Email, SignupKind.Phone).inOrder()
+        assertThat(offer?.isSupported).isTrue()
     }
 
     @Test

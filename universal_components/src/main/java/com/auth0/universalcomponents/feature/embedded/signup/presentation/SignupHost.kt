@@ -43,10 +43,11 @@ import com.auth0.universalcomponents.utils.findActivity
  * navigation bar, the one Back handler and the effects. It only draws: what each tap means is [SignupReducer]'s.
  *
  * [onAuthenticated] gets the credentials, once. [onExit] is the user leaving sign-up: Back from any screen but the code
- * screen and the choice of how to get it (which return to the entry), or "Go back"; Back waits while a request is
- * running. [onLogIn], when sign-up was opened from the login, adds "Already have an account? Log in" to the first
- * screen; it is what returns there. The sign-up is left, so the next visit opens a new one, when this leaves the
- * composition, unless it only leaves to be drawn again (a rotation).
+ * screen and the choice of how to get it (which return to the entry, or to the form when it asks for several
+ * identifiers), or "Go back"; Back waits while a request is running. [onLogIn], when sign-up was opened from the login,
+ * adds "Already have an account? Log in" to the entry of a single identifier; the form of several has no link, and the
+ * link is what returns there. The sign-up is left, so the next visit opens a new one, when this leaves the composition,
+ * unless it only leaves to be drawn again (a rotation).
  */
 @Composable
 internal fun SignupHost(
@@ -133,9 +134,19 @@ private fun SignupScreen(
         // Drawn alike, so the first frame, before Start, is already the spinner.
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> FlowLoadingScreen()
 
-        is SignupState.Form -> {
-            // The form of several kinds comes with the screens for it; until then every form asks for one.
-            val kind = state.entryKind ?: state.draft.roles.all.first()
+        is SignupState.Form -> if (state.entryKind == null) {
+            SignupFormScreen(
+                draft = state.draft,
+                isSubmitting = state.isSubmitting,
+                error = state.error,
+                returnedFrom = state.leftScreen?.identifier?.kind,
+                typedCountry = typedCountry,
+                onCountryTyped = onCountryTyped,
+                onContinue = { send(SignupIntent.SubmitForm(it)) },
+            )
+        } else {
+            // One kind on its own screen: the only one the sign-up asks for, or the one the server asks for again.
+            val kind = state.entryKind
             val value = state.draft.valueOf(kind)
             val error = state.error?.takeIf { it.kind == kind }?.error?.text(kind)
             when (kind) {
@@ -175,6 +186,8 @@ private fun SignupScreen(
         )
 
         is SignupState.Code -> LoginCodeScreen(
+            title = stringResource(state.identifier.kind.codeTitle),
+            fieldLabel = stringResource(state.identifier.kind.codeLabel),
             subtitle = stringResource(
                 if (state.delivery == PhoneDeliveryMethod.VOICE) {
                     R.string.embedded_signup_code_called
@@ -197,6 +210,7 @@ private fun SignupScreen(
             onVerify = { send(SignupIntent.SubmitCode(it)) },
             onEdit = onBack,
             onResend = { send(SignupIntent.Resend) },
+            onSkip = { send(SignupIntent.Skip) }.takeIf { state.draft.canSkip(state.identifier.kind) },
         )
 
         SignupState.Authenticated -> LoginSuccessScreen()
@@ -216,9 +230,31 @@ private fun SignupScreen(
             actionTitle = stringResource(
                 if (state.retry == null) R.string.embedded_signup_start_over else R.string.try_again,
             ),
+            secondaryActionTitle = state.skip?.let { stringResource(it.continueWithout) },
+            onSecondaryAction = { send(SignupIntent.Skip) }.takeIf { state.skip != null },
         )
     }
 }
+
+/** What the code screen is titled and its field labelled, by what is being verified. */
+private val SignupKind.codeTitle: Int
+    get() = when (this) {
+        SignupKind.Email -> R.string.embedded_signup_code_title_email
+        SignupKind.Phone -> R.string.embedded_signup_code_title_phone
+    }
+
+private val SignupKind.codeLabel: Int
+    get() = when (this) {
+        SignupKind.Email -> R.string.embedded_signup_code_label_email
+        SignupKind.Phone -> R.string.embedded_signup_code_label_phone
+    }
+
+/** The error screen's way on without this optional kind. */
+private val SignupKind.continueWithout: Int
+    get() = when (this) {
+        SignupKind.Email -> R.string.embedded_signup_continue_without_email
+        SignupKind.Phone -> R.string.embedded_signup_continue_without_phone
+    }
 
 /** No country has been typed with yet. */
 private const val NO_COUNTRY = -1
@@ -259,12 +295,17 @@ private val SignupState.transitionIdentity: String
         is SignupState.Failed -> "failed"
     }
 
-/** Compared across a change: deeper pushes, shallower pops. */
-private val SignupState.navigationDepth: Int
+/**
+ * Compared across a change: deeper pushes, shallower pops. Each identifier owns two steps, its choice of how to get the
+ * code and its code screen, in the order the identifiers are sent, so going on to the next identifier slides forward.
+ */
+internal val SignupState.navigationDepth: Int
     get() = when (this) {
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> 0
         is SignupState.Form -> 1
-        is SignupState.Delivery -> 2
-        is SignupState.Code -> 3
-        SignupState.Authenticated, SignupState.Unavailable, is SignupState.Failed -> 4
+        is SignupState.Delivery -> 2 * (draft.position(identifier.kind) + 1)
+        is SignupState.Code -> 2 * (draft.position(identifier.kind) + 1) + 1
+        SignupState.Authenticated, SignupState.Unavailable, is SignupState.Failed -> Int.MAX_VALUE
     }
+
+private fun SignupDraft.position(kind: SignupKind): Int = roles.all.indexOf(kind).coerceAtLeast(0)

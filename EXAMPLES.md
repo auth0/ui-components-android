@@ -434,7 +434,7 @@ fun CreateAccountScreen(
 ```
 
 - `EmbeddedLoginScreen` already links to this flow when the tenant offers sign-up, so a button of your own is only needed to start sign-up from somewhere else.
-- The server decides what it asks for. A connection that requires something this screen can't ask for yet, such as two identifiers, shows "Sign-up isn't available".
+- The server decides what it asks for. A connection that requires something this screen can't ask for, such as a username, shows "Sign-up isn't available".
 - If the email already has an account, the server signs that user in, and `onAuthenticated` is called the same way.
 - A wrong code stays on the code screen. Too many wrong codes, or too many codes requested, end the sign-up with **Start over**.
 - Back calls `onExit` from the first screen, and from the loading, error and success screens.
@@ -443,9 +443,23 @@ fun CreateAccountScreen(
 
 The same `EmbeddedSignupScreen` signs a user up with a phone number when the connection requires one: nothing changes in your code. The user picks a country and enters the number. The code goes by text message or by voice call, whichever the tenant's phone provider and settings allow. When both are available, the screen asks "Choose how to get your code": **Text message** or **Voice call**, and **Continue** sends it. When only one is, the code is sent at once, that way. The code screen shows the number as the server masked it, with **Edit**, and **Resend Code** once the wait is over, which sends it the same way again.
 
-- A connection that requires a phone number and allows an email starts on the phone number.
+- A connection that requires a phone number and allows an email shows both: see [Sign up with an Email and a Phone Number](#sign-up-with-an-email-and-a-phone-number).
 - A code that timed out stays on the screen with "The code expired. Send a new one to continue." and **Resend Code** comes on at once. A new code starts the sign-up again for the same number, so the user doesn't type it again.
 - A number the server rejects stays on the entry screen with "Please enter a valid phone number."
+
+### Sign up with an Email and a Phone Number
+
+When the connection asks for an email and a phone number, the same `EmbeddedSignupScreen` starts on one form with a field for each, **Email** above **Phone number**. Nothing changes in your code. A required field is marked `*` and an optional one "(Optional)". **Continue** is on once every required field is filled in correctly and every optional field is empty or correct, and a field that holds something wrong says so when the user leaves it. An optional field left empty is skipped.
+
+- The codes are sent one at a time, the required identifier first. When its code is verified, the next one is sent without a tap (a phone that takes text and voice first asks "Choose how to get your code"), and the account is created once the last one is verified.
+- A verified identifier stays on the form as a read-only field under its own label, and is never sent again. A screen reader says it is verified.
+- **Edit**, and Back, on a code screen return to the form with what was typed. When the value being verified is unchanged, **Continue** returns to its code screen without sending a new code, which would cancel the one already sent.
+- **Skip for now**, under **Resend Code** on the code screen of an optional identifier, creates the account without it once every required identifier is verified.
+- When the connection is lost while the optional identifier is being sent or verified, the error screen also offers **Continue without the phone number** (or **the email address**), which creates the account without it.
+- A phone's code that timed out, after another identifier was verified, ends the sign-up with **Start over**: a new code would start the sign-up again and lose the verified one.
+- The form shows `entry.messages.signUpTitle` ("Create your account") as a plain title, with no logo and no "Log in" link, so a custom `entry.layout` doesn't apply to it.
+
+**Upgrading from an earlier version.** A connection that requires two identifiers used to show "Sign-up isn't available" and now signs users up. A connection with a required identifier and an optional one used to ask for the required one only, and now shows the form with both fields. The sign-up code screens now read "Verify your email" or "Verify your phone number", with the field "Email verification code" or "Phone verification code", instead of the login's words. To change them, declare strings with the names `embedded_signup_code_title_email`, `embedded_signup_code_title_phone`, `embedded_signup_code_label_email` and `embedded_signup_code_label_phone`; a string you declared as `embedded_login_code_title` or `embedded_login_code_label` no longer applies to sign-up.
 
 ### Sign in with a Phone Number
 
