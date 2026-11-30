@@ -457,9 +457,52 @@ When the connection asks for an email and a phone number, the same `EmbeddedSign
 - **Skip for now**, under **Resend Code** on the code screen of an optional identifier, creates the account without it once every required identifier is verified.
 - When the connection is lost while the optional identifier is being sent or verified, the error screen also offers **Continue without the phone number** (or **the email address**), which creates the account without it.
 - A phone's code that timed out, after another identifier was verified, ends the sign-up with **Start over**: a new code would start the sign-up again and lose the verified one.
+- When the first code is verified and the other identifier's screen comes next (the screen that asks how to get its code, its code screen, or an entry screen the server asks for), a toast at the top says "Email verified" (or "Phone number verified") over it. There is none when the code creates the account at once, when the form comes back to fix a value, or with one identifier. To change the words, declare strings with the names `embedded_signup_toast_email_verified` and `embedded_signup_toast_phone_verified`.
 - The form shows `entry.messages.signUpTitle` ("Create your account") as a plain title, with no logo and no "Log in" link, so a custom `entry.layout` doesn't apply to it.
 
 **Upgrading from an earlier version.** A connection that requires two identifiers used to show "Sign-up isn't available" and now signs users up. A connection with a required identifier and an optional one used to ask for the required one only, and now shows the form with both fields. The sign-up code screens now read "Verify your email" or "Verify your phone number", with the field "Email verification code" or "Phone verification code", instead of the login's words. To change them, declare strings with the names `embedded_signup_code_title_email`, `embedded_signup_code_title_phone`, `embedded_signup_code_label_email` and `embedded_signup_code_label_phone`; a string you declared as `embedded_login_code_title` or `embedded_login_code_label` no longer applies to sign-up.
+
+### Say "Account created" on Your Next Screen
+
+The sign-up ends on your app's screen, so the library can't say the account was created there. Pass `onAccountCreated` to `EmbeddedSignupScreen` (or to `EmbeddedLoginScreen`, for an account created from its "Sign up" link) and [show the toast yourself](#toast). It is called on the main thread, once, right after `onAuthenticated` returned with the credentials, and only for a new account: not for a sign-in, not when the server signed an existing account in, and not when `onAuthenticated` threw.
+
+Keep the message above both screens, and show it with `Auth0ToastHost` on the screen the user lands on. A message set before that screen is on show appears as soon as its host is composed:
+
+```kotlin
+@Composable
+fun App(credentialsManager: CredentialsManager) {
+    val navController = rememberNavController()
+    var toast by remember { mutableStateOf<Auth0ToastMessage?>(null) }
+
+    NavHost(navController, startDestination = "signup") {
+        composable("signup") {
+            EmbeddedSignupScreen(
+                connection = "Username-Password-Authentication",
+                onAuthenticated = { credentials ->
+                    credentialsManager.saveCredentials(credentials)
+                    navController.navigate("home") { popUpTo("signup") { inclusive = true } }
+                },
+                onExit = { navController.popBackStack() },
+                onAccountCreated = { toast = Auth0ToastMessage("Account created") },
+            )
+        }
+        composable("home") {
+            Box(Modifier.fillMaxSize()) {
+                HomeScreen()
+                Auth0ToastHost(
+                    message = toast,
+                    onDismiss = { gone -> if (toast == gone) toast = null },
+                )
+            }
+        }
+    }
+}
+```
+
+- `onAccountCreated` is the last parameter, so a lambda written after the closing parenthesis is this one.
+- With `signup = EmbeddedLoginSignup.Hidden` the login never calls it.
+- It applies to every way an account is created: one identifier or two, **Skip for now**, **Continue without…**.
+- If your `onAuthenticated` throws, the exception is yours to handle and `onAccountCreated` isn't called.
 
 ### Sign in with a Phone Number
 

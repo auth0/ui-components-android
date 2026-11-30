@@ -289,10 +289,18 @@ internal sealed interface SignupCommand {
 /** What the host must do, once; sign-up never navigates. */
 internal sealed interface SignupEffect {
 
-    /** The account exists, or the identifier already had one: the credentials go to the app. */
-    data class Authenticated(val credentials: Credentials) : SignupEffect {
-        override fun toString(): String = "Authenticated"
+    /** The identifier already had an account, so the server signed that user in: the credentials go to the app. */
+    data class SignedIn(val credentials: Credentials) : SignupEffect {
+        override fun toString(): String = "SignedIn"
     }
+
+    /** The account was just created: the credentials go to the app, and then the app is told it is a new one. */
+    data class AccountCreated(val credentials: Credentials) : SignupEffect {
+        override fun toString(): String = "AccountCreated"
+    }
+
+    /** A code was accepted and the sign-up went on to another identifier: the screen that follows says so. */
+    data class Verified(val kind: SignupKind) : SignupEffect
 
     /** The user leaves sign-up: back to the login when it was opened from there, else out of the flow. */
     data object Exit : SignupEffect

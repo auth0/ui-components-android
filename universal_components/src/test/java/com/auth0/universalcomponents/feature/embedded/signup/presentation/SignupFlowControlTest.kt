@@ -533,6 +533,228 @@ class SignupFlowControlTest {
 
     // endregion
 
+    // region saying a code was accepted
+
+    @Test
+    fun `the first code leading to the typed phone - how to get its code says the email is verified`() {
+        listOf(
+            BOTH_REQUIRED to SignupNext.AskFor(listOf(SignupKind.Phone)),
+            EMAIL_REQUIRED_PHONE_OPTIONAL to SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Phone)),
+        ).forEach { (roles, next) ->
+            val journey = Journey().open(roles).submit(EMAIL, PHONE).emailCodeSent()
+            assertThat(journey.effects).isEmpty()
+
+            journey.verify(next)
+            journey.outcome(SignupOutcome.Identified(PHONE, PHONE_BOTH_WAYS))
+
+            assertThat(journey.state).isInstanceOf(SignupState.Delivery::class.java)
+            assertThat(journey.effects).containsExactly(SignupEffect.Verified(SignupKind.Email))
+        }
+    }
+
+    @Test
+    fun `choosing how to get the code - is no new verification`() {
+        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
+        journey.outcome(SignupOutcome.Identified(PHONE, PHONE_BOTH_WAYS))
+
+        journey.intent(SignupIntent.ChooseDelivery(PhoneDeliveryMethod.TEXT))
+        journey.outcome(SignupOutcome.CodeSent(PHONE, PHONE_BOTH_WAYS, PhoneDeliveryMethod.TEXT))
+
+        assertThat(journey.effects).containsExactly(SignupEffect.Verified(SignupKind.Email))
+    }
+
+    @Test
+    fun `a phone that takes only texts - its code screen says the email is verified, once the code is sent`() {
+        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
+
+        journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))
+        assertThat(journey.effects).isEmpty()
+        journey.outcome(SignupOutcome.CodeSent(PHONE, PHONE_TEXT_ONLY, PhoneDeliveryMethod.TEXT))
+
+        assertThat((journey.state as SignupState.Code).identifier).isEqualTo(PHONE)
+        assertThat(journey.effects).containsExactly(SignupEffect.Verified(SignupKind.Email))
+    }
+
+    @Test
+    fun `a required phone first - the email's code screen says the phone is verified`() {
+        val journey = Journey().open(PHONE_REQUIRED_EMAIL_OPTIONAL).submit(EMAIL, PHONE)
+        journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))
+        journey.outcome(SignupOutcome.CodeSent(PHONE, PHONE_TEXT_ONLY, PhoneDeliveryMethod.TEXT))
+
+        journey.verify(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Email)))
+        journey.emailCodeSent()
+
+        assertThat((journey.state as SignupState.Code).identifier).isEqualTo(EMAIL)
+        assertThat(journey.effects).containsExactly(SignupEffect.Verified(SignupKind.Phone))
+    }
+
+    @Test
+    fun `the server asks for the other kind's entry - it says the code's kind is verified`() {
+        val journey = Journey().open(EMAIL_REQUIRED_PHONE_OPTIONAL)
+            .submit(EMAIL, SignupIdentifier(SignupKind.Phone, "")).emailCodeSent()
+
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
+
+        assertThat((journey.state as SignupState.Form).entryKind).isEqualTo(SignupKind.Phone)
+        assertThat(journey.effects).containsExactly(SignupEffect.Verified(SignupKind.Email))
+    }
+
+    @Test
+    fun `one identifier - even when the server asks for another kind, nothing is said`() {
+        val journey = Journey().open(SignupRoles(listOf(SignupKind.Phone))).submit(PHONE)
+        journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))
+        journey.outcome(SignupOutcome.CodeSent(PHONE, PHONE_TEXT_ONLY, PhoneDeliveryMethod.TEXT))
+
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Email)))
+
+        assertThat((journey.state as SignupState.Form).entryKind).isEqualTo(SignupKind.Email)
+        assertThat(journey.effects).isEmpty()
+    }
+
+    @Test
+    fun `the server asks again for the kind just verified - nothing was accepted, so nothing is said`() {
+        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Email)))
+
+        assertThat((journey.state as SignupState.Form).entryKind).isEqualTo(SignupKind.Email)
+        assertThat(journey.effects).isEmpty()
+    }
+
+    @Test
+    fun `try again after the connection dropped sending the held phone - says the email is verified`() {
+        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
+        journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))
+        journey.outcome(SignupOutcome.RequestFailed(SignupError.Network))
+        assertThat(journey.state).isInstanceOf(SignupState.Failed::class.java)
+        assertThat(journey.effects).isEmpty()
+
+        journey.intent(SignupIntent.Retry)
+        journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))
+        journey.outcome(SignupOutcome.CodeSent(PHONE, PHONE_TEXT_ONLY, PhoneDeliveryMethod.TEXT))
+
+        assertThat((journey.state as SignupState.Code).identifier).isEqualTo(PHONE)
+        assertThat(journey.effects).containsExactly(SignupEffect.Verified(SignupKind.Email))
+    }
+
+    @Test
+    fun `the last code - creates the account, and says nothing more`() {
+        val journey = journeyAtPhoneCode()
+        val saidBefore = journey.effects.size
+
+        journey.verify(SignupNext.ReadyToCreate())
+
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+        assertThat(journey.effects).hasSize(saidBefore)
+    }
+
+    @Test
+    fun `an optional phone left empty, or a single identifier - the first code says nothing`() {
+        val optionalEmpty = Journey().open(EMAIL_REQUIRED_PHONE_OPTIONAL)
+            .submit(EMAIL, SignupIdentifier(SignupKind.Phone, "")).emailCodeSent()
+            .verify(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Phone)))
+        val single = Journey().open(SignupRoles(listOf(SignupKind.Email)), SignupNext.AskFor(listOf(SignupKind.Email)))
+            .submit(EMAIL).emailCodeSent().verify(SignupNext.ReadyToCreate())
+
+        listOf(optionalEmpty, single).forEach { journey ->
+            assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+            assertThat(journey.effects).isEmpty()
+        }
+    }
+
+    @Test
+    fun `the held phone is turned down - the form comes back to fix it, without a notice`() {
+        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
+
+        journey.outcome(SignupOutcome.RequestFailed(SignupError.InvalidPhone))
+
+        assertThat(journey.state).isInstanceOf(SignupState.Form::class.java)
+        assertThat(journey.effects).isEmpty()
+    }
+
+    @Test
+    fun `returning to the phone's code by edit - does not say it again`() {
+        val journey = journeyAtPhoneCode()
+        journey.intent(SignupIntent.Back)
+
+        journey.submit(EMAIL, PHONE)
+
+        assertThat((journey.state as SignupState.Code).identifier).isEqualTo(PHONE)
+        assertThat(journey.effects).containsExactly(SignupEffect.Verified(SignupKind.Email))
+    }
+
+    // endregion
+
+    // region telling the app an account was created
+
+    @Test
+    fun `a new account - by the last code, by skip, by going on without it - is told once each`() {
+        val byLastCode = journeyAtPhoneCode().verify(SignupNext.ReadyToCreate())
+        val bySkip = journeyAtPhoneCode(EMAIL_REQUIRED_PHONE_OPTIONAL).apply { intent(SignupIntent.Skip) }
+        val byGoingOn = journeyAtPhoneCode(EMAIL_REQUIRED_PHONE_OPTIONAL).apply {
+            intent(SignupIntent.SubmitCode(CODE))
+            outcome(SignupOutcome.RequestFailed(SignupError.Network))
+            intent(SignupIntent.Skip)
+        }
+
+        listOf(byLastCode, bySkip, byGoingOn).forEach { journey ->
+            val credentials = mockk<Credentials>()
+            journey.outcome(SignupOutcome.AccountCreated(credentials))
+
+            assertThat(journey.state).isEqualTo(SignupState.Authenticated)
+            assertThat(journey.effects.filter { it !is SignupEffect.Verified })
+                .containsExactly(SignupEffect.AccountCreated(credentials))
+        }
+    }
+
+    @Test
+    fun `try again after the account request was lost - tells the app once`() {
+        val journey = journeyAtPhoneCode().verify(SignupNext.ReadyToCreate())
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.Network))
+        assertThat(journey.state).isEqualTo(SignupState.Failed(SignupError.Network, SignupRetry.CreateAccount))
+        val credentials = mockk<Credentials>()
+
+        journey.intent(SignupIntent.Retry)
+        journey.outcome(SignupOutcome.AccountCreated(credentials))
+        journey.outcome(SignupOutcome.AccountCreated(mockk<Credentials>()))
+
+        assertThat(journey.effects.filterIsInstance<SignupEffect.AccountCreated>())
+            .containsExactly(SignupEffect.AccountCreated(credentials))
+    }
+
+    @Test
+    fun `an existing account, at the first code or at the second - signs in, and says no account was created`() {
+        val atFirst = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+        val atSecond = journeyAtPhoneCode()
+
+        listOf(atFirst, atSecond).forEach { journey ->
+            val credentials = mockk<Credentials>()
+            journey.intent(SignupIntent.SubmitCode(CODE))
+            journey.outcome(SignupOutcome.Verified(SignupProgress.SignedIn(credentials)))
+
+            assertThat(journey.state).isEqualTo(SignupState.Authenticated)
+            assertThat(journey.effects.filter { it !is SignupEffect.Verified })
+                .containsExactly(SignupEffect.SignedIn(credentials))
+        }
+    }
+
+    @Test
+    fun `the sign-up is left while the account is made - the answer tells nobody anything`() {
+        val journey = journeyAtPhoneCode().verify(SignupNext.ReadyToCreate())
+        journey.intent(SignupIntent.Leave)
+
+        journey.outcome(SignupOutcome.AccountCreated(mockk<Credentials>()))
+
+        assertThat(journey.state).isEqualTo(SignupState.Idle)
+        assertThat(journey.effects.filterIsInstance<SignupEffect.AccountCreated>()).isEmpty()
+    }
+
+    // endregion
+
     @Test
     fun `what was typed - is never written out`() {
         val journey = Journey().open(BOTH_REQUIRED)
@@ -554,6 +776,9 @@ class SignupFlowControlTest {
     /** Runs the reducer the way [SignupViewModel] does: each update's state replaces the last, its commands are kept. */
     private inner class Journey(var state: SignupState = SignupState.Idle) {
         private val commands = mutableListOf<SignupCommand>()
+
+        /** What the host was asked to do, in order. */
+        val effects = mutableListOf<SignupEffect>()
 
         /** What went to the server, in order. */
         val requests: List<SignupCommand>
@@ -585,6 +810,7 @@ class SignupFlowControlTest {
         private fun record(update: SignupUpdate): SignupUpdate {
             state = update.state
             commands += update.commands
+            update.effect?.let(effects::add)
             return update
         }
     }

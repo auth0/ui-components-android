@@ -12,8 +12,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +53,7 @@ import com.auth0.android.sample.ui.viewmodels.AuthViewModel
 import com.auth0.universalcomponents.Auth0UniversalComponents
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.MfaErrorHandling
+import com.auth0.universalcomponents.presentation.ui.components.toast.Auth0ToastMessage
 import com.auth0.universalcomponents.theme.Auth0Theme
 import com.auth0.universalcomponents.token.DefaultTokenProvider
 
@@ -132,6 +135,8 @@ fun SampleApp(
     appearanceViewModel: AppearanceViewModel = viewModel()
 ) {
     val navController = rememberNavController()
+    // Kept here, above the screens, so a toast asked for on the login is shown on the Dashboard that follows it.
+    var accountCreatedToast by remember { mutableStateOf<Auth0ToastMessage?>(null) }
     val userProfile by authViewModel.userProfile.collectAsStateWithLifecycle()
     val appliedTheme by appearanceViewModel.appliedOption.collectAsStateWithLifecycle()
 
@@ -238,6 +243,7 @@ fun SampleApp(
                             MfaErrorHandling.NotHandled
                         }
                     },
+                    onAccountCreated = { accountCreatedToast = Auth0ToastMessage("Account created") },
                     themeConfiguration = appliedTheme.configuration,
                 )
             }
@@ -252,6 +258,9 @@ fun SampleApp(
             composable<AppRoute.Dashboard> {
                 DashboardScreen(
                     userName = userProfile.name,
+                    toast = accountCreatedToast,
+                    // Clears only the toast that went: one set in the same moment stays.
+                    onToastDismiss = { gone -> if (accountCreatedToast == gone) accountCreatedToast = null },
                     onNavigate = { destination ->
                         when (destination) {
                             DashboardDestination.Profile -> navController.navigate(AppRoute.Profile)

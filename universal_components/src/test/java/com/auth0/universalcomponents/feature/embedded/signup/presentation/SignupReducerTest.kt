@@ -288,7 +288,7 @@ class SignupReducerTest {
         )
 
         assertThat(update.state).isEqualTo(SignupState.Authenticated)
-        assertThat(update.effect).isEqualTo(SignupEffect.Authenticated(credentials))
+        assertThat(update.effect).isEqualTo(SignupEffect.SignedIn(credentials))
     }
 
     @Test
@@ -443,7 +443,7 @@ class SignupReducerTest {
         )
 
         assertThat(update.state).isEqualTo(SignupState.Authenticated)
-        assertThat(update.effect).isEqualTo(SignupEffect.Authenticated(credentials))
+        assertThat(update.effect).isEqualTo(SignupEffect.AccountCreated(credentials))
     }
 
     @Test
@@ -452,7 +452,7 @@ class SignupReducerTest {
 
         val update = reducer.handleOutcome(SignupState.Creating, SignupOutcome.AccountCreated(credentials))
 
-        assertThat(update.effect).isEqualTo(SignupEffect.Authenticated(credentials))
+        assertThat(update.effect).isEqualTo(SignupEffect.AccountCreated(credentials))
     }
 
     @Test
