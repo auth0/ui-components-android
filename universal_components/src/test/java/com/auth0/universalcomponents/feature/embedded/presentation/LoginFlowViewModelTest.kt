@@ -1247,10 +1247,35 @@ class LoginFlowViewModelTest {
     }
 
     @Test
-    fun `submit phone - nothing offered, as when the server lists only a password - says the code was not sent`() =
+    fun `submit phone - only a password offered - asks for the password with no way to a code`() = runTest {
+        startAtPhone()
+        coEvery { repository.identify(LoginOption.PhoneOtp, NUMBER) } returns Result.Success(listOf(LoginOption.Password))
+
+        viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(LoginState.CollectPassword(NUMBER, LoginOption.PhoneOtp))
+        coVerify(exactly = 0) { repository.startOtp(any(), any()) }
+    }
+
+    @Test
+    fun `submit phone - password leads, code offered - asks for the password and sends nothing`() = runTest {
+        startAtPhone()
+        coEvery { repository.identify(LoginOption.PhoneOtp, NUMBER) } returns
+            Result.Success(listOf(LoginOption.Password, LoginOption.PhoneOtp))
+
+        viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(LoginState.CollectPassword(NUMBER, LoginOption.PhoneOtp, canSendCode = true))
+        coVerify(exactly = 0) { repository.startOtp(any(), any()) }
+    }
+
+    @Test
+    fun `submit phone - nothing offered - says the code was not sent`() =
         runTest {
             startAtPhone()
-            // A phone is not offered a password yet, so the repository leaves one out: nothing is left to send.
             coEvery { repository.identify(LoginOption.PhoneOtp, NUMBER) } returns Result.Success(emptyList())
 
             viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
@@ -1728,6 +1753,49 @@ class LoginFlowViewModelTest {
         assertThat(viewModel.loginState.value).isEqualTo(
             LoginState.CollectPassword(EMAIL, LoginOption.EmailOtp, canSendCode = true, error = error),
         )
+    }
+
+    @Test
+    fun `submit password - while checking - what was typed stays in the field`() = runTest {
+        startAtPassword()
+        viewModel.typedPassword.value = PASSWORD
+        val answer = CompletableDeferred<Credentials>()
+        coEvery { repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD) } coAnswers {
+            Result.Success(answer.await())
+        }
+
+        viewModel.send(LoginIntent.SubmitPassword(PASSWORD))
+        runCurrent()
+
+        assertThat(viewModel.typedPassword.value).isEqualTo(PASSWORD)
+        answer.complete(mockk())
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `submit password - wrong - the field is emptied once the answer comes back`() = runTest {
+        startAtPassword()
+        viewModel.typedPassword.value = PASSWORD
+        coEvery { repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD) } returns
+            failure(EmbeddedLoginError.InvalidPassword(LoginOption.EmailOtp))
+
+        viewModel.send(LoginIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+
+        assertThat(viewModel.typedPassword.value).isEmpty()
+    }
+
+    @Test
+    fun `submit password - too many attempts - the field is emptied once the answer comes back`() = runTest {
+        startAtPassword()
+        viewModel.typedPassword.value = PASSWORD
+        coEvery { repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD) } returns
+            failure(EmbeddedLoginError.TooManyLogins)
+
+        viewModel.send(LoginIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+
+        assertThat(viewModel.typedPassword.value).isEmpty()
     }
 
     @Test

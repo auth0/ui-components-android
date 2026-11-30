@@ -47,11 +47,11 @@ private const val EYE_DISABLED_ALPHA = 0.4f
  * Collects the password of whoever was entered on the screen before: [identifier], shown in a read-only row under
  * [identifierLabel] with Edit to go back, which a screen reader calls [editDescription]. [password] is what is typed,
  * held by the caller ([onPasswordChange]) so a rotation keeps it, and never saved. [onContinue] receives the
- * password exactly as typed, never trimmed, and the field is emptied at once, whatever the answer, so a rejected
- * password can't be sent again by a second tap and none is left on screen. It is hidden again when a request starts and
- * the moment the app is paused (the recent-apps preview is taken before the screen stops), and focused again once a
- * rejection came back. While it is readable, the Activity's window is kept out of screenshots, screen recordings and
- * that preview ([MfaSecureWindow]); hidden, it needs none.
+ * password exactly as typed, never trimmed. The field keeps it, hidden, while the request is on its way, and the caller
+ * empties it when the server rejects it, so a rejected password can't be sent again by a second tap and none is left
+ * on screen. It is hidden again when a request starts and the moment the app is paused (the recent-apps preview is
+ * taken before the screen stops), and focused again once a rejection came back. While it is readable, the Activity's
+ * window is kept out of screenshots, screen recordings and that preview ([MfaSecureWindow]); hidden, it needs none.
  *
  * [errorMessage] comes from the server and hides once the user types again. With [onSendCode], Continue sits under the
  * field, then "OR" and a button for a code, which counts down while [sendCodeSecondsLeft] is above zero; without it,
@@ -99,10 +99,7 @@ internal fun LoginPasswordScreen(
 
     val submit = {
         // Done on the keyboard bypasses the button's guards.
-        if (!isBusy && password.isNotEmpty()) {
-            onContinue(password)
-            onPasswordChange("")
-        }
+        if (!isBusy && password.isNotEmpty()) onContinue(password)
     }
     val showPassword = stringResource(R.string.embedded_login_show_password)
     val hidePassword = stringResource(R.string.embedded_login_hide_password)

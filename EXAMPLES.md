@@ -457,17 +457,17 @@ When the connection offers a phone number, `EmbeddedLoginScreen` signs users in 
 - **The code screen** shows the number the way the server hides it ("From ***-***-**0128"), or the number the user typed if the server shows none. **Edit** changes it.
 - **A number the server can't send a code to** shows "We couldn't send your code. Please confirm the phone number is correct and try again." under the field.
 
-A password for a phone number isn't supported yet: a phone number only gets a code.
+A phone number can also sign in with a password: see [Sign in with a Password](#sign-in-with-a-password).
 
 ### Sign in with a Password
 
 `EmbeddedLoginScreen` also signs users in with a password. Nothing changes in your code: the screens follow what the tenant offers on the connection you pass in.
 
-- **The first screen** asks for the first method the tenant lists: an email, a phone number or a username. Every other method is a button under **OR**, in the tenant's order (**Continue with Email**, **Continue with Phone**, **Continue with Password**). It opens that method's own screen, and Back returns to the first screen.
+- **The first screen** asks for the first method the tenant lists: an email, a phone number or a username. Every other method is a button under **OR**, in the tenant's order (**Continue with Email**, **Continue with Phone**, **Continue with Username**). It opens that method's own screen, and Back returns to the first screen.
 - **A username** goes straight to the password screen.
-- **An email** is sent to the server first. Then whichever the server lists first, a code or a password, leads (unless you pass `preference`, below):
+- **An email or a phone number** is sent to the server first. Then whichever the server lists first, a code or a password, leads (unless you pass `preference`, below):
   - **A code first:** it is sent at once, and the code screen shows **Continue with a password** under **Resend**.
-  - **A password first:** nothing is sent, and the password screen shows **Email me a code** under **Continue**.
+  - **A password first:** nothing is sent, and the password screen shows **Email me a code** (**Text me a code** for a phone number) under **Continue**.
 - **A phone number** only gets a code, whatever the server lists.
 
 **The password screen**
@@ -475,7 +475,7 @@ A password for a phone number isn't supported yet: a phone number only gets a co
 - It shows who is signing in, with **Edit** to change it.
 - The password is hidden as it is typed. An eye button shows it, and it is hidden again when a request starts or the app is paused.
 - While the password is readable, the Activity's window is kept out of screenshots, screen recordings and the recent-apps preview (`FLAG_SECURE`). A Dialog or bottom sheet that holds the login has a window of its own, so set the flag there yourself.
-- The password is sent as typed, with nothing trimmed, and the field is emptied at every **Continue**.
+- The password is sent as typed, with nothing trimmed. It stays in the field, hidden, while it is being checked, and the field is emptied when the server rejects it.
 - A rotation keeps what was typed. It is held in memory only, never in the saved instance state, so it is gone if Android ends the app.
 - Asking for a code from this screen waits as long as **Resend** does, counted from the last code sent to the same person, even if they went back and came forward again. The button counts down: "Email me a code in 42s".
 
@@ -483,11 +483,11 @@ A password for a phone number isn't supported yet: a phone number only gets a co
 
 - **A wrong password** stays on the screen, with a message under the field, and the next try uses the same sign-in. A username the server has no password step for shows the same words ("Incorrect username or password. Please try again."), so the screen never tells an account that exists from one that doesn't.
 - **A username the server refuses** shows the server's own words on an error screen, as on iOS. **Try again** returns to the username screen.
-- **Too many attempts** stays on the same screen, with "Too many attempts. Please try again later." under the field. The next try opens a new sign-in quietly. If the new sign-in no longer offers a password, an email returns to its screen with "A password isn't available for this account. Please use a code instead.", and a username reads as a wrong password.
+- **Too many attempts** stays on the same screen, with "Too many attempts. Please try again later." under the field. The next try opens a new sign-in quietly. If the new sign-in no longer offers a password, an email or a phone number returns to its screen with "A password isn't available for this account. Please use a code instead.", and a username reads as a wrong password.
 - **A password found in a data breach** shows a screen with its own message. **Try again** returns to the password screen.
 - **A second factor** after the password moves into MFA in place, as after a code. **Start over** returns to the first screen.
 
-**To choose instead of following the server,** pass `preference`. `EmbeddedLoginPreference.Server` (the default) follows the server's order. `Code` always leads with the code and `Password` with the password, when the server offers both for an email. The other is still one tap away. Nothing changes when only one of the two is offered, for a username (password only) or for a phone number (code only). Changing `preference` starts the sign-in again.
+**To choose instead of following the server,** pass `preference`. `EmbeddedLoginPreference.Server` (the default) follows the server's order. `Code` always leads with the code and `Password` with the password, when the server offers both for an email or a phone number. The other is still one tap away. Nothing changes when only one of the two is offered, for a username (password only). Changing `preference` starts the sign-in again.
 
 ```kotlin
 EmbeddedLoginScreen(
@@ -498,7 +498,7 @@ EmbeddedLoginScreen(
 )
 ```
 
-Not included: a password for a phone number, **Forgot password**, and password-manager autofill.
+Not included: **Forgot password**, and password-manager autofill.
 
 ### Multi-Factor Authentication
 

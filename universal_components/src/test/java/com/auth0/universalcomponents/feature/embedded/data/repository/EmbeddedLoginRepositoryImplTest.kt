@@ -716,7 +716,7 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
-    fun `preference password - a phone number - is still offered its code only`() = runTest {
+    fun `preference password - a phone number - leads with its password`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             step(NextAction.VerifyPassword, challengePhone(at = 0, TEXT))
         val preferring = repositoryPreferring(EmbeddedLoginPreference.Password)
@@ -724,7 +724,7 @@ class EmbeddedLoginRepositoryImplTest {
 
         val offer = (preferring.identify(LoginOption.PhoneOtp, PHONE) as Result.Success).data
 
-        assertThat(offer).containsExactly(LoginOption.PhoneOtp)
+        assertThat(offer).containsExactly(LoginOption.Password, LoginOption.PhoneOtp).inOrder()
     }
 
     @Test
@@ -777,36 +777,36 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
-    fun `identify - phone that takes texts, with a password listed - offers the code only`() = runTest {
+    fun `identify - phone that takes texts, with a password listed - offers both, in the server order`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             step(challengePhone(at = 0, TEXT, VOICE), NextAction.VerifyPassword)
         repository.discover()
 
         val offer = (repository.identify(LoginOption.PhoneOtp, PHONE) as Result.Success).data
 
-        // A phone is not offered a password yet, whatever the server lists.
-        assertThat(offer).containsExactly(LoginOption.PhoneOtp)
+        assertThat(offer).containsExactly(LoginOption.PhoneOtp, LoginOption.Password).inOrder()
     }
 
     @Test
-    fun `identify - phone that only takes calls, with a password listed - the call is the way left`() = runTest {
+    fun `identify - phone that only takes calls, with a password listed - offers the password only`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             step(challengePhone(at = 0, VOICE), NextAction.VerifyPassword)
         repository.discover()
 
         val offer = (repository.identify(LoginOption.PhoneOtp, PHONE) as Result.Success).data
 
-        assertThat(offer).containsExactly(LoginOption.PhoneOtp)
+        // A number that only takes calls is not a code when a password is offered.
+        assertThat(offer).containsExactly(LoginOption.Password)
     }
 
     @Test
-    fun `identify - phone with only a password listed - offers nothing`() = runTest {
+    fun `identify - phone with only a password listed - offers the password`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(NextAction.VerifyPassword)
         repository.discover()
 
         val offer = (repository.identify(LoginOption.PhoneOtp, PHONE) as Result.Success).data
 
-        assertThat(offer).isEmpty()
+        assertThat(offer).containsExactly(LoginOption.Password)
     }
 
     @Test

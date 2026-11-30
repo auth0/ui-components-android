@@ -50,7 +50,8 @@ internal class LoginFlowViewModel(
 
     /**
      * What is typed on the password screen. Here so a rotation doesn't lose it, as on iOS, and only in memory: it is never
-     * in the saved state, so it goes with the process. Emptied at every Continue, and once that screen is left.
+     * in the saved state, so it goes with the process. Kept, hidden, while the password is being checked; emptied when
+     * the server rejects it, and once that screen is left.
      */
     internal val typedPassword = mutableStateOf("")
 
@@ -333,6 +334,8 @@ internal class LoginFlowViewModel(
                     EmbeddedLoginError.PasswordNotAvailable -> requestFailed(failure, method, identifier)
 
                     else -> if (problem is EmbeddedLoginError.InvalidPassword || problem.isRateLimit) {
+                        // Rejected: none is left on screen, and it can't be sent again without being typed again.
+                        typedPassword.value = ""
                         updatePasswordStep { copy(error = problem, isSubmitting = false) }
                     } else {
                         _loginState.value = failed(failure, retryTo = _loginState.value.settled(null))

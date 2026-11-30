@@ -1,6 +1,7 @@
 package com.auth0.universalcomponents.feature.embedded.presentation.components
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,11 +121,16 @@ internal fun LoginAlternativeMethods(
     }
 }
 
-/** What "Continue with …" says for this method, on the first screen. */
-private val LoginOption.continueWithTitle: Int
+/**
+ * What "Continue with …" says for this method, on the first screen. The username path asks for a username first, and
+ * only then for its password, so it says "Username"; a password alone is never a first screen.
+ */
+@get:StringRes
+internal val LoginOption.continueWithTitle: Int
     get() = when (this) {
         LoginOption.PhoneOtp -> R.string.embedded_login_continue_with_phone
-        LoginOption.Username, LoginOption.Password -> R.string.embedded_login_continue_with_password
+        LoginOption.Username -> R.string.embedded_login_continue_with_username
+        LoginOption.Password -> R.string.embedded_login_continue_with_password
         else -> R.string.embedded_login_continue_with_email
     }
 

@@ -407,12 +407,8 @@ internal class EmbeddedLoginRepositoryImpl(
 
         val PHONE_CHANNELS = setOf(OtpChannel.SMS, OtpChannel.VOICE)
 
-        /**
-         * The methods a password can be offered for. A phone number's password is not supported yet: the server may list
-         * one for it, but a phone is offered its code only. Adding [LoginOption.PhoneOtp] here is what turns it back on;
-         * the screens, the ViewModel and the wording for it are still in place.
-         */
-        val PASSWORD_METHODS = setOf(LoginOption.EmailOtp, LoginOption.Username)
+        /** The methods a password can be offered for: an email or a phone number, beside its code, and a username, alone. */
+        val PASSWORD_METHODS = setOf(LoginOption.EmailOtp, LoginOption.PhoneOtp, LoginOption.Username)
 
         /** The reason the server gives when the username or password was wrong; it doesn't say which. */
         val INVALID_PASSWORD_REASONS = setOf(Reason.INVALID_IDENTIFIER_OR_PASSWORD)

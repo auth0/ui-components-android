@@ -115,6 +115,7 @@
     <string name="embedded_login_continue">Continue</string>
     <string name="embedded_login_continue_with_phone">Continue with Phone</string>
     <string name="embedded_login_continue_with_email">Continue with Email</string>
+    <string name="embedded_login_continue_with_username">Continue with Username</string>
     <string name="embedded_login_continue_with_password">Continue with Password</string>
     <string name="embedded_login_or">OR</string>
     <string name="embedded_login_phone_title">Enter your phone number to get started</string>
