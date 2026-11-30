@@ -3,6 +3,7 @@ package com.auth0.universalcomponents.feature.embedded.presentation
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.domain.network.onError
 import com.auth0.universalcomponents.domain.network.onSuccess
@@ -129,9 +130,22 @@ internal class LoginFlowViewModel(
                     launchStep { resend(current) }
                 }
 
-            LoginIntent.UsePassword ->
-                if (current is LoginState.CollectOtpCode && current.canOpenPassword) {
-                    launchStep { usePassword(current) }
+            LoginIntent.UsePassword -> if (current.canOpenPassword) launchStep { usePassword(current) }
+
+            // No wait to count down first: nothing was sent since the number was entered, or Back came here from its
+            // code, and the server's own limit ends a user who keeps asking.
+            is LoginIntent.ChooseDelivery ->
+                if (current is LoginState.CollectCodeDelivery && current.canSend(event.delivery)) {
+                    launchStep {
+                        _loginState.value = current.copy(error = null, isSubmitting = true)
+                        sendCode(
+                            current.method,
+                            current.identifier,
+                            current.canUsePassword,
+                            delivery = event.delivery,
+                            askedIn = current.copy(error = null),
+                        )
+                    }
                 }
 
             LoginIntent.SendCode ->
@@ -157,7 +171,8 @@ internal class LoginFlowViewModel(
 
     /**
      * Code or password entry goes back to the screen the identifier was typed on, and a secondary method's screen back
-     * to the first one; MFA decides its own Back (true); anywhere else leaves (false). Once MFA has ended, its error
+     * to the first one. A code goes back to the choice of how to get it, when the user was asked, and that choice to
+     * the number's screen. MFA decides its own Back (true); anywhere else leaves (false). Once MFA has ended, its error
      * screen is all that is left of it, so Back leaves it, as its "Start over" does. So does Back while waiting for the
      * app: the user doesn't wait for an app that never answers.
      */
@@ -173,12 +188,10 @@ internal class LoginFlowViewModel(
         }
         // Stay put until the request in flight answers, rather than dropping it halfway.
         if (current.isBusy) return true
-        if (current is LoginState.CollectOtpCode) {
-            _loginState.value = identifierStep(current.method, current.identifier)
-            return true
-        }
-        if (current is LoginState.CollectPassword) {
-            _loginState.value = identifierStep(current.method, current.identifier)
+        // The code, the choice of how to get it and the password are all about one person: back to the number, except a code
+        // the user chose how to get, which goes back to that choice.
+        current.who?.let { (method, identifier) ->
+            _loginState.value = (current as? LoginState.CollectOtpCode)?.askedIn ?: identifierStep(method, identifier)
             return true
         }
         if (current is LoginState.CollectOtpIdentifier && current.method != primaryMethod) {
@@ -214,61 +227,98 @@ internal class LoginFlowViewModel(
             .onError { failure -> requestFailed(failure, method, identifier) }
     }
 
+    /**
+     * A phone number that takes both a text and a call is asked how it wants its code first; with one way, the code
+     * goes that way at once.
+     */
     private suspend fun follow(offer: List<LoginOption>, method: LoginOption, identifier: String) {
-        when (offer.firstOrNull()) {
+        val canUsePassword = LoginOption.Password in offer
+        // Only a phone with something to send has ways to choose from.
+        val choice = if (method == LoginOption.PhoneOtp && offer.isNotEmpty()) repository.phoneCodeChoice() else null
+        when {
             // Nothing to send and nothing to ask for.
-            null -> requestFailed(LoginFailure(EmbeddedLoginError.CodeNotSent(method)), method, identifier)
+            offer.isEmpty() -> requestFailed(LoginFailure(EmbeddedLoginError.CodeNotSent(method)), method, identifier)
 
-            LoginOption.Password -> _loginState.value = passwordStep(method, identifier, canSendCode = method in offer)
+            offer.first() == LoginOption.Password -> {
+                _loginState.value =
+                    passwordStep(method, identifier, canSendCode = method in offer, codeDelivery = choice?.usualWay)
+            }
 
-            else -> sendCode(method, identifier, canUsePassword = LoginOption.Password in offer)
+            choice != null && choice.ways.size > 1 -> _loginState.value = LoginState.CollectCodeDelivery(
+                identifier = identifier,
+                ways = choice.ways,
+                sentTo = choice.sentTo,
+                method = method,
+                canUsePassword = canUsePassword,
+            )
+
+            else -> sendCode(method, identifier, canUsePassword)
         }
     }
 
     /**
      * Sends a code to someone the sign-in already knows, and goes to code entry, which offers the password when
-     * [canUsePassword]. Each code sent restarts the resend countdown. A failure here, including no code going out, is
-     * one for good: Try again returns to the identifier entry with what was typed kept.
+     * [canUsePassword]. A phone's goes by [delivery], the user's choice; null is the first way the server lists.
+     * [askedIn] is that choice, for Back to return to. Each code sent restarts the resend countdown. A failure here,
+     * including no code going out, is one for good: Try again returns to the identifier entry with what was typed kept.
      */
-    private suspend fun sendCode(method: LoginOption, identifier: String, canUsePassword: Boolean) {
-        repository.startOtp(method, identifier)
-            .onSuccess { sentTo ->
+    private suspend fun sendCode(
+        method: LoginOption,
+        identifier: String,
+        canUsePassword: Boolean,
+        delivery: PhoneDeliveryMethod? = null,
+        askedIn: LoginState.CollectCodeDelivery? = null,
+    ) {
+        repository.startOtp(method, identifier, delivery)
+            .onSuccess { sent ->
                 cooldown.start(method, identifier)
                 _loginState.value = LoginState.CollectOtpCode(
                     identifier = identifier,
                     method = method,
                     resendSecondsLeft = cooldown.secondsLeft(method, identifier),
                     canUsePassword = canUsePassword,
-                    sentTo = sentTo,
+                    sentTo = sent.sentTo,
+                    delivery = sent.delivery,
+                    askedIn = askedIn,
                 )
                 startResendCountdown()
             }
             .onError { failure -> requestFailed(failure, method, identifier) }
     }
 
-    /** Resend: a new code to the same person. The password stays on offer when it was. */
+    /** Resend: a new code to the same person, the same way as the last. The password stays on offer when it was. */
     private suspend fun resend(current: LoginState.CollectOtpCode) {
         _loginState.value = current.copy(error = null, isResending = true)
-        sendCode(current.method, current.identifier, current.canUsePassword)
+        sendCode(current.method, current.identifier, current.canUsePassword, current.delivery, current.askedIn)
     }
 
-    /** "Email me a code" on the password screen; the code screen that follows offers the password again. */
+    /**
+     * "Email me a code" on the password screen; the code screen that follows offers the password again. A phone's goes
+     * the first way the server lists, so Back from that code skips a choice the user never saw.
+     */
     private suspend fun sendCodeInstead(current: LoginState.CollectPassword) {
         _loginState.value = current.copy(error = null, isSendingCode = true)
         sendCode(current.method, current.identifier, canUsePassword = true)
     }
 
     /**
-     * "Continue with a password" on the code screen: the server is asked again who this is, on a new session, so the
-     * password is asked for on one that still offers it. The code that was sent goes with the old one.
+     * "Continue with a password" on the code screen, or on the choice of how to get it: the server is asked again who
+     * this is, on a new session, so the password is asked for on one that still offers it. A code that was sent goes
+     * with the old one.
      */
-    private suspend fun usePassword(current: LoginState.CollectOtpCode) {
-        val (method, identifier) = current.method to current.identifier
-        _loginState.value = current.copy(error = null, isOpeningPassword = true)
+    private suspend fun usePassword(current: LoginState) {
+        val (method, identifier) = current.who ?: return
+        _loginState.value = current.openingPassword()
         repository.identify(method, identifier)
             .onSuccess { offer ->
                 if (LoginOption.Password in offer) {
-                    _loginState.value = passwordStep(method, identifier, canSendCode = method in offer)
+                    val choice = if (method == LoginOption.PhoneOtp) repository.phoneCodeChoice() else null
+                    _loginState.value = passwordStep(
+                        method,
+                        identifier,
+                        canSendCode = method in offer,
+                        codeDelivery = choice?.usualWay,
+                    )
                 } else {
                     requestFailed(LoginFailure(EmbeddedLoginError.PasswordNotAvailable), method, identifier)
                 }
@@ -445,11 +495,13 @@ internal class LoginFlowViewModel(
         method: LoginOption,
         identifier: String,
         canSendCode: Boolean,
+        codeDelivery: PhoneDeliveryMethod? = null,
     ) = LoginState.CollectPassword(
         identifier = identifier,
         method = method,
         canSendCode = canSendCode,
         resendSecondsLeft = cooldown.secondsLeft(method, identifier),
+        codeDelivery = codeDelivery,
     )
 
     /** Changes code entry in place, so its countdown carries on; does nothing once that step is left. */

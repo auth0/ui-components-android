@@ -449,13 +449,14 @@ The same `EmbeddedSignupScreen` signs a user up with a phone number when the con
 
 ### Sign in with a Phone Number
 
-When the connection offers a phone number, `EmbeddedLoginScreen` signs users in with a code sent to their phone. Nothing changes in your code: the screens follow what the tenant offers.
+When the connection offers a phone number, `EmbeddedLoginScreen` signs users in with a code sent to their phone by text message, or read out in a voice call. Nothing changes in your code: the screens follow what the tenant offers.
 
 - **Email and phone both offered:** the first screen asks for whichever the tenant lists first. A **Continue with Phone** (or **Continue with Email**) button under **OR** opens the other method's own screen, and Back returns to the first one.
 - **Only phone offered:** it is the first screen, and Back calls `onExit`.
 - **The phone field** starts on the country the device is set to (the United States if the list has none like it), with a picker for the rest. The country the user picks is kept when they come back with **Edit** or **Try again**. The number is sent in international form, for example `+14233530900`.
-- **The code** is sent by text message, or by a call when that is all the server can do for the number (unless the tenant also lists a password for it: see [Sign in with a Password](#sign-in-with-a-password)). If several phones are listed, the first one that can take a text gets the code.
-- **The code screen** shows the number the way the server hides it ("From ***-***-**0128"), or the number the user typed if the server shows none. **Edit** changes it.
+- **A number that takes texts and calls** is asked first: **Choose how to get your code** shows **Text message** and **Voice call** side by side, in the order the server lists them (the first is selected), and **Continue** sends the code the way chosen. Nothing is sent before that. A password the server also offers stays under **Continue**, as **Continue with a password**.
+- **A number that takes only one of the two** is sent its code at once, with no choice to make: a text, or a call for a number that only takes calls. If several phones are listed, the first one gets the code, the first way the server lists for it.
+- **The code screen** shows the number the way the server hides it ("From ***-***-**0128" for a text, "Calling ***-***-**0128" for a call), or the number the user typed if the server shows none. **Edit** and Back go one step back: to the choice when the user was asked how to get the code, otherwise to the number, which can then be changed. **Resend Code** sends the new code the same way.
 - **A number the server can't send a code to** shows "We couldn't send your code. Please confirm the phone number is correct and try again." under the field.
 
 A phone number can also sign in with a password: see [Sign in with a Password](#sign-in-with-a-password).
@@ -477,8 +478,7 @@ When the connection offers a username, `EmbeddedLoginScreen` signs users in with
 - **A username** goes straight to the password screen: see [Sign in with a Username](#sign-in-with-a-username).
 - **An email or a phone number** is sent to the server first. Then whichever the server lists first, a code or a password, leads (unless you pass `preference`, below):
   - **A code first:** it is sent at once, and the code screen shows **Continue with a password** under **Resend**.
-  - **A password first:** nothing is sent, and the password screen shows **Email me a code** (**Text me a code** for a phone number) under **Continue**.
-- **A phone number that only takes calls**, on a tenant that also lists a password for it, is offered the password only, with no code or call to fall back on. With no password listed, it gets the call.
+  - **A password first:** nothing is sent, and the password screen shows **Email me a code** under **Continue**. For a phone number it says how the code will go, the first way the server lists: **Text me a code** or **Call me with a code**. It sends at once, with no choice to make.
 
 **The password screen**
 

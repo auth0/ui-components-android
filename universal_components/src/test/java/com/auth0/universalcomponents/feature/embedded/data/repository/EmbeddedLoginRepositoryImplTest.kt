@@ -22,9 +22,11 @@ import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
 import com.auth0.universalcomponents.data.embeddedauth.step
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.EmbeddedLoginPreference
+import com.auth0.universalcomponents.feature.embedded.domain.model.CodeSent
 import com.auth0.universalcomponents.feature.embedded.domain.model.EmbeddedLoginError
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginFailure
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
+import com.auth0.universalcomponents.feature.embedded.domain.model.PhoneCodeChoice
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.google.common.truth.Truth.assertThat
 import io.mockk.clearAllMocks
@@ -191,7 +193,7 @@ class EmbeddedLoginRepositoryImplTest {
     @Test
     fun `startOtp - email - right after discover - reuses that session`() = runTest {
         repository.discover()
-        repository.startOtp(LoginOption.EmailOtp, EMAIL)
+        repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
 
         verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
     }
@@ -199,8 +201,8 @@ class EmbeddedLoginRepositoryImplTest {
     @Test
     fun `startOtp - email - resend - opens a new session first`() = runTest {
         repository.discover()
-        repository.startOtp(LoginOption.EmailOtp, EMAIL)
-        repository.startOtp(LoginOption.EmailOtp, EMAIL)
+        repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
+        repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
 
         verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
     }
@@ -209,7 +211,7 @@ class EmbeddedLoginRepositoryImplTest {
     fun `startOtp - email - email challenge offered - asks the server to send the code`() = runTest {
         every { client.identify(EMAIL, IdentifierType.EMAIL) } returns step(challengeEmail(at = 2))
 
-        assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL)).isEqualTo(Result.Success(null))
+        assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL, null)).isEqualTo(Result.Success(CodeSent()))
 
         verify(exactly = 1) { client.challengeEmail(2) }
     }
@@ -218,7 +220,7 @@ class EmbeddedLoginRepositoryImplTest {
     fun `startOtp - email - code already sent - doesn't send another`() = runTest {
         every { client.identify(EMAIL, IdentifierType.EMAIL) } returns step(verifyOtp(OtpChannel.EMAIL, EMAIL))
 
-        assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL)).isEqualTo(Result.Success(null))
+        assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL, null)).isEqualTo(Result.Success(CodeSent()))
 
         verify(exactly = 0) { client.challengeEmail(any()) }
     }
@@ -227,7 +229,7 @@ class EmbeddedLoginRepositoryImplTest {
     fun `startOtp - email - sending the code fails - returns that failure`() = runTest {
         every { client.challengeEmail(any()) } returns failingWith(EmbeddedAuthError.TooManyAttempts)
 
-        val failure = repository.startOtp(LoginOption.EmailOtp, EMAIL).failure()
+        val failure = repository.startOtp(LoginOption.EmailOtp, EMAIL, null).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.TooManyAttempts)
     }
@@ -236,7 +238,7 @@ class EmbeddedLoginRepositoryImplTest {
     fun `startOtp - email - no way to send a code - fails with code not sent`() = runTest {
         every { client.identify(EMAIL, IdentifierType.EMAIL) } returns step(NextAction.IdentifyPhone)
 
-        val failure = repository.startOtp(LoginOption.EmailOtp, EMAIL).failure()
+        val failure = repository.startOtp(LoginOption.EmailOtp, EMAIL, null).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.CodeNotSent(LoginOption.EmailOtp))
         verify(exactly = 0) { client.challengeEmail(any()) }
@@ -247,7 +249,8 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, TEXT, VOICE))
         every { client.challengePhone(3, PhoneDeliveryMethod.TEXT) } returns step(verifyOtp(OtpChannel.SMS, MASKED_PHONE))
 
-        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success(MASKED_PHONE))
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, TEXT)))
 
         verify(exactly = 1) { client.challengePhone(3, PhoneDeliveryMethod.TEXT) }
         verify(exactly = 0) { client.challengeEmail(any()) }
@@ -258,7 +261,8 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, VOICE))
         every { client.challengePhone(3, PhoneDeliveryMethod.VOICE) } returns step(verifyOtp(OtpChannel.VOICE, null))
 
-        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success(MASKED_PHONE))
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, VOICE)))
 
         verify(exactly = 1) { client.challengePhone(3, PhoneDeliveryMethod.VOICE) }
     }
@@ -268,7 +272,8 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3))
         every { client.challengePhone(3, PhoneDeliveryMethod.TEXT) } returns step(verifyOtp(OtpChannel.SMS, null))
 
-        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success(MASKED_PHONE))
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, TEXT)))
 
         verify(exactly = 1) { client.challengePhone(3, PhoneDeliveryMethod.TEXT) }
     }
@@ -277,7 +282,8 @@ class EmbeddedLoginRepositoryImplTest {
     fun `startOtp - phone code already sent - doesn't send another`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(verifyOtp(OtpChannel.SMS, MASKED_PHONE))
 
-        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success(MASKED_PHONE))
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, TEXT)))
 
         verify(exactly = 0) { client.challengePhone(any(), any()) }
     }
@@ -288,7 +294,8 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.challengePhone(3, PhoneDeliveryMethod.TEXT) } returns
             step(verifyOtp(OtpChannel.SMS, "(4**)***-*900"))
 
-        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success("(4**)***-*900"))
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent("(4**)***-*900", TEXT)))
     }
 
     @Test
@@ -296,7 +303,8 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, TEXT))
         every { client.challengePhone(3, PhoneDeliveryMethod.TEXT) } returns step(verifyOtp(OtpChannel.SMS, null))
 
-        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success(MASKED_PHONE))
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, TEXT)))
     }
 
     @Test
@@ -305,7 +313,8 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.challengePhone(3, PhoneDeliveryMethod.TEXT) } returns
             step(verifyOtp(OtpChannel.SMS, "*********"))
 
-        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success(MASKED_PHONE))
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, TEXT)))
     }
 
     @Test
@@ -320,26 +329,113 @@ class EmbeddedLoginRepositoryImplTest {
             every { client.challengePhone(3, PhoneDeliveryMethod.TEXT) } returns
                 step(verifyOtp(OtpChannel.SMS, "*********"))
 
-            assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success(null))
+            assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+                .isEqualTo(Result.Success(CodeSent(null, TEXT)))
         }
 
     @Test
     fun `startOtp - phone code already sent with no number named - names none`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(verifyOtp(OtpChannel.SMS, null))
 
-        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE)).isEqualTo(Result.Success(null))
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(null, TEXT)))
+    }
+
+    // Voice codes (iOS #107): the server's order decides, and the user's choice is sent as it is.
+
+    @Test
+    fun `phoneCodeChoice - a phone that takes both - the server's ways in its order, with the hidden number`() =
+        runTest {
+            every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, VOICE, TEXT))
+            repository.discover()
+            repository.identify(LoginOption.PhoneOtp, PHONE)
+
+            assertThat(repository.phoneCodeChoice()).isEqualTo(PhoneCodeChoice(MASKED_PHONE, listOf(VOICE, TEXT)))
+            verify(exactly = 0) { client.challengePhone(any(), any()) }
+        }
+
+    @Test
+    fun `phoneCodeChoice - an email - is none`() = runTest {
+        repository.discover()
+        repository.identify(LoginOption.EmailOtp, EMAIL)
+
+        assertThat(repository.phoneCodeChoice()).isNull()
     }
 
     @Test
-    fun `startOtp - two phones, the first only takes calls - texts the first that can take a text`() = runTest {
+    fun `phoneCodeChoice - a code the server already sent - is none`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns step(verifyOtp(OtpChannel.SMS, MASKED_PHONE))
+        repository.discover()
+        repository.identify(LoginOption.PhoneOtp, PHONE)
+
+        assertThat(repository.phoneCodeChoice()).isNull()
+    }
+
+    @Test
+    fun `startOtp - the server lists a call first - calls, as nothing prefers a text`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, VOICE, TEXT))
+        every { client.challengePhone(3, VOICE) } returns step(verifyOtp(OtpChannel.VOICE, null))
+
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, VOICE)))
+        verify(exactly = 0) { client.challengePhone(any(), TEXT) }
+    }
+
+    @Test
+    fun `startOtp - a call asked for - calls, and names the number the server says it called`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, TEXT, VOICE))
+        every { client.challengePhone(3, VOICE) } returns step(verifyOtp(OtpChannel.VOICE, "(4**)***-*900"))
+
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, VOICE))
+            .isEqualTo(Result.Success(CodeSent("(4**)***-*900", VOICE)))
+        verify(exactly = 0) { client.challengePhone(any(), TEXT) }
+    }
+
+    @Test
+    fun `startOtp - a way the number doesn't take - says the code was not sent, and asks for nothing`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, VOICE))
+
+        val failure = repository.startOtp(LoginOption.PhoneOtp, PHONE, TEXT).failure()
+
+        assertThat(failure.error).isEqualTo(EmbeddedLoginError.CodeNotSent(LoginOption.PhoneOtp))
+        verify(exactly = 0) { client.challengePhone(any(), any()) }
+    }
+
+    @Test
+    fun `startOtp - code already sent by a call - doesn't send another, and says it was a call`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns step(verifyOtp(OtpChannel.VOICE, MASKED_PHONE))
+
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, null))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, VOICE)))
+        verify(exactly = 0) { client.challengePhone(any(), any()) }
+    }
+
+    @Test
+    fun `startOtp - a call asked for again - opens a new sign-in and calls again`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, TEXT, VOICE))
+        every { client.challengePhone(3, VOICE) } returns step(verifyOtp(OtpChannel.VOICE, null))
+        repository.discover()
+        repository.identify(LoginOption.PhoneOtp, PHONE)
+        repository.startOtp(LoginOption.PhoneOtp, PHONE, VOICE)
+
+        repository.startOtp(LoginOption.PhoneOtp, PHONE, VOICE)
+
+        verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
+        verify(exactly = 2) { client.challengePhone(3, VOICE) }
+        verify(exactly = 0) { client.challengePhone(any(), TEXT) }
+    }
+
+    @Test
+    fun `startOtp - two phones, the first only takes calls - calls the first, as the server lists it`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             step(challengePhone(at = 0, VOICE), challengePhone(at = 1, TEXT, VOICE))
-        every { client.challengePhone(1, PhoneDeliveryMethod.TEXT) } returns step(verifyOtp(OtpChannel.SMS, null))
+        every { client.challengePhone(0, PhoneDeliveryMethod.VOICE) } returns step(verifyOtp(OtpChannel.VOICE, null))
 
-        repository.startOtp(LoginOption.PhoneOtp, PHONE)
+        repository.startOtp(LoginOption.PhoneOtp, PHONE, null)
 
-        verify(exactly = 1) { client.challengePhone(1, PhoneDeliveryMethod.TEXT) }
-        verify(exactly = 0) { client.challengePhone(0, any()) }
+        // As on iOS: nothing prefers a text, so the first phone the server lists gets its first way.
+        verify(exactly = 1) { client.challengePhone(0, PhoneDeliveryMethod.VOICE) }
+        verify(exactly = 0) { client.challengePhone(1, any()) }
     }
 
     @Test
@@ -347,7 +443,7 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, TEXT))
         every { client.challengePhone(any(), any()) } returns failingWith(EmbeddedAuthError.TooManyAttempts)
 
-        val failure = repository.startOtp(LoginOption.PhoneOtp, PHONE).failure()
+        val failure = repository.startOtp(LoginOption.PhoneOtp, PHONE, null).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.TooManyAttempts)
     }
@@ -357,7 +453,7 @@ class EmbeddedLoginRepositoryImplTest {
         // Only an email code is on offer, so a phone code would never come.
         every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengeEmail(at = 0))
 
-        val failure = repository.startOtp(LoginOption.PhoneOtp, PHONE).failure()
+        val failure = repository.startOtp(LoginOption.PhoneOtp, PHONE, null).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.CodeNotSent(LoginOption.PhoneOtp))
         verify(exactly = 0) { client.challengePhone(any(), any()) }
@@ -368,7 +464,7 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             failingWith(EmbeddedAuthError.InvalidRequest, description = "Invalid phone format.", statusCode = 400)
 
-        val failure = repository.startOtp(LoginOption.PhoneOtp, PHONE).failure()
+        val failure = repository.startOtp(LoginOption.PhoneOtp, PHONE, null).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.InvalidIdentifier(LoginOption.PhoneOtp))
         // Kept, so the log shows what the server said.
@@ -381,7 +477,7 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.identify(EMAIL, IdentifierType.EMAIL) } returns
             failingWith(EmbeddedAuthError.InvalidRequest, statusCode = 400)
 
-        val failure = repository.startOtp(LoginOption.EmailOtp, EMAIL).failure()
+        val failure = repository.startOtp(LoginOption.EmailOtp, EMAIL, null).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.InvalidIdentifier(LoginOption.EmailOtp))
     }
@@ -390,7 +486,7 @@ class EmbeddedLoginRepositoryImplTest {
     fun `startOtp - a method these screens can't drive - fails with code not sent and calls nothing`() = runTest {
         val unsupported = LoginOption.Unsupported("verify-recovery-code")
 
-        val failure = repository.startOtp(unsupported, PHONE).failure()
+        val failure = repository.startOtp(unsupported, PHONE, null).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.CodeNotSent(unsupported))
         verify(exactly = 0) { client.authorize(any(), any(), any(), any()) }
@@ -749,7 +845,7 @@ class EmbeddedLoginRepositoryImplTest {
         val offer = (preferring.identify(LoginOption.EmailOtp, EMAIL) as Result.Success).data
         // Nothing is sent while the password leads.
         verify(exactly = 0) { client.challengeEmail(any()) }
-        preferring.startOtp(LoginOption.EmailOtp, EMAIL)
+        preferring.startOtp(LoginOption.EmailOtp, EMAIL, null)
 
         assertThat(offer).containsExactly(LoginOption.Password, LoginOption.EmailOtp).inOrder()
         verify(exactly = 1) { client.identify(EMAIL, IdentifierType.EMAIL) }
@@ -800,15 +896,15 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
-    fun `identify - phone that only takes calls, with a password listed - offers the password only`() = runTest {
+    fun `identify - phone that only takes calls, with a password listed - offers the call too, as on iOS`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             step(challengePhone(at = 0, VOICE), NextAction.VerifyPassword)
         repository.discover()
 
         val offer = (repository.identify(LoginOption.PhoneOtp, PHONE) as Result.Success).data
 
-        // A number that only takes calls is not a code when a password is offered.
-        assertThat(offer).containsExactly(LoginOption.Password)
+        // A call is a code like a text: a user with no password, or who forgot it, can still sign in.
+        assertThat(offer).containsExactly(LoginOption.PhoneOtp, LoginOption.Password).inOrder()
     }
 
     @Test
@@ -902,7 +998,7 @@ class EmbeddedLoginRepositoryImplTest {
     fun `sessions - code right after identify - goes on the same session, with no second identify`() = runTest {
         repository.discover()
         repository.identify(LoginOption.EmailOtp, EMAIL)
-        repository.startOtp(LoginOption.EmailOtp, EMAIL)
+        repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
 
         verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
         verify(exactly = 1) { client.identify(EMAIL, IdentifierType.EMAIL) }
@@ -915,7 +1011,7 @@ class EmbeddedLoginRepositoryImplTest {
         repository.discover()
         repository.identify(LoginOption.EmailOtp, EMAIL)
 
-        assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL)).isEqualTo(Result.Success(null))
+        assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL, null)).isEqualTo(Result.Success(CodeSent()))
         verify(exactly = 0) { client.challengeEmail(any()) }
     }
 
@@ -933,7 +1029,7 @@ class EmbeddedLoginRepositoryImplTest {
         every { client.identify(OTHER_EMAIL, IdentifierType.EMAIL) } returns step(challengeEmail(at = 0))
         repository.discover()
         repository.identify(LoginOption.EmailOtp, EMAIL)
-        repository.startOtp(LoginOption.EmailOtp, OTHER_EMAIL)
+        repository.startOtp(LoginOption.EmailOtp, OTHER_EMAIL, null)
 
         verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
         verify(exactly = 1) { client.identify(OTHER_EMAIL, IdentifierType.EMAIL) }
@@ -948,7 +1044,7 @@ class EmbeddedLoginRepositoryImplTest {
         repository.discover()
         repository.identify(LoginOption.EmailOtp, EMAIL)
         repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD)
-        repository.startOtp(LoginOption.EmailOtp, EMAIL)
+        repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
 
         verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
         verify(exactly = 2) { client.identify(EMAIL, IdentifierType.EMAIL) }
@@ -961,7 +1057,7 @@ class EmbeddedLoginRepositoryImplTest {
         repository.discover()
         repository.identify(LoginOption.EmailOtp, EMAIL)
         repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD)
-        repository.startOtp(LoginOption.EmailOtp, EMAIL)
+        repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
 
         verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
     }
@@ -975,9 +1071,9 @@ class EmbeddedLoginRepositoryImplTest {
             )
             repository.discover()
 
-            assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL).failure().error)
+            assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL, null).failure().error)
                 .isEqualTo(EmbeddedLoginError.Network)
-            assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL)).isEqualTo(Result.Success(null))
+            assertThat(repository.startOtp(LoginOption.EmailOtp, EMAIL, null)).isEqualTo(Result.Success(CodeSent()))
 
             verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
             verify(exactly = 2) { client.identify(EMAIL, IdentifierType.EMAIL) }
@@ -1011,7 +1107,7 @@ class EmbeddedLoginRepositoryImplTest {
             every { client.verifyOtp(CODE, OtpType.OOB) } returns
                 failingWith(EmbeddedAuthError.TooManyWrongOtpAttempts, statusCode = 403)
             repository.discover()
-            repository.startOtp(LoginOption.EmailOtp, EMAIL)
+            repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
             assertThat(repository.verifyOtp(CODE).failure().error).isEqualTo(EmbeddedLoginError.TooManyWrongCodes)
 
             val failure = repository.verifyOtp(CODE).failure()
@@ -1027,9 +1123,9 @@ class EmbeddedLoginRepositoryImplTest {
             step(verifyOtp(OtpChannel.EMAIL, EMAIL), reason = Reason.INVALID_CODE),
         )
         repository.discover()
-        repository.startOtp(LoginOption.EmailOtp, EMAIL)
+        repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
         repository.verifyOtp(CODE)
-        repository.startOtp(LoginOption.EmailOtp, EMAIL)
+        repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
 
         assertThat(repository.verifyOtp(CODE).failure().error).isEqualTo(EmbeddedLoginError.InvalidCode)
     }
@@ -1039,7 +1135,7 @@ class EmbeddedLoginRepositoryImplTest {
         runTest {
             every { client.verifyOtp(CODE, OtpType.OOB) } returns failingWith(EmbeddedAuthError.Network)
             repository.discover()
-            repository.startOtp(LoginOption.EmailOtp, EMAIL)
+            repository.startOtp(LoginOption.EmailOtp, EMAIL, null)
             repository.verifyOtp(CODE)
 
             assertThat(repository.verifyOtp(CODE).failure().error).isEqualTo(EmbeddedLoginError.Network)
@@ -1213,7 +1309,7 @@ class EmbeddedLoginRepositoryImplTest {
         repository.identify(LoginOption.PhoneOtp, PHONE)
         repository.verifyPassword(LoginOption.PhoneOtp, PHONE, PASSWORD)
 
-        repository.startOtp(LoginOption.PhoneOtp, PHONE)
+        repository.startOtp(LoginOption.PhoneOtp, PHONE, null)
 
         verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
         verify(exactly = 2) { client.identify(PHONE, IdentifierType.PHONE) }
@@ -1352,7 +1448,7 @@ class EmbeddedLoginRepositoryImplTest {
         launch { repository.identify(LoginOption.EmailOtp, EMAIL) }
         runCurrent()
 
-        val sending = launch { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        val sending = launch { repository.startOtp(LoginOption.EmailOtp, EMAIL, null) }
         runCurrent()
         assertThat(sending.isCompleted).isFalse()
         identifying.fail(

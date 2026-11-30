@@ -24,7 +24,7 @@ import com.auth0.universalcomponents.presentation.ui.flow.FlowStepLayout
 import com.auth0.universalcomponents.theme.Auth0Theme
 
 /**
- * Entry for the emailed or texted code. Verify turns on once every digit is in.
+ * Entry for the emailed, texted or called code. Verify turns on once every digit is in.
  * [errorMessage] hides once the user types again, unless [needsNewCode]: a code that can't be checked any more keeps its
  * message while the user types, keeps Verify off, opens Resend at once, and is cleared from the boxes when Resend is
  * tapped. A null [onEdit], [onResend] or [onUsePassword] hides that action.

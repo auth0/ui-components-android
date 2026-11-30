@@ -128,6 +128,7 @@
     <string name="embedded_login_send_code">Send me a code</string>
     <string name="embedded_login_send_code_email">Email me a code</string>
     <string name="embedded_login_send_code_phone">Text me a code</string>
+    <string name="embedded_login_send_code_call">Call me with a code</string>
     <!-- "Email me a code in 42s": the button of a code that was just sent counts down, as Resend does. -->
     <string name="embedded_login_code_available_in">%1$s in %2$ds</string>
     <!-- What a screen reader says for Edit on the row that names who is signing in: one string per way, so a language can word each. -->
@@ -136,6 +137,8 @@
     <string name="embedded_login_edit_username">Edit username</string>
     <string name="embedded_login_code_title">Enter the 6-digit code</string>
     <string name="embedded_login_code_from">From %1$s</string>
+    <!-- The code screen's subtitle for a code read out in a call: the number being called. -->
+    <string name="embedded_login_code_calling">Calling %1$s</string>
     <string name="embedded_login_code_edit">Edit</string>
     <string name="embedded_login_code_label">One-Time Passcode</string>
     <string name="embedded_login_verify">Verify</string>

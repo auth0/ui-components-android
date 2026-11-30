@@ -4,11 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.res.stringResource
+import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.domain.model.EmbeddedLoginError
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryRole
 import com.auth0.universalcomponents.feature.embedded.presentation.components.continueWithIcon
+import com.auth0.universalcomponents.feature.embedded.presentation.screens.CodeDeliveryScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginCodeScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginEmailScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginNoMethodsScreen
@@ -66,6 +68,19 @@ internal sealed interface ScreenPlan {
         val canUsePassword: Boolean = false,
         val isOpeningPassword: Boolean = false,
         val sentTo: String? = null,
+        val delivery: PhoneDeliveryMethod? = null,
+    ) : ScreenPlan
+
+    /** How the phone number [identifier] wants its code: one of [ways], then Continue; [canUsePassword] adds the password. */
+    data class CodeDelivery(
+        val identifier: String,
+        val ways: List<PhoneDeliveryMethod>,
+        val sentTo: String? = null,
+        val method: LoginOption = LoginOption.PhoneOtp,
+        val canUsePassword: Boolean = false,
+        val isSubmitting: Boolean = false,
+        val isOpeningPassword: Boolean = false,
+        val error: EmbeddedLoginError? = null,
     ) : ScreenPlan
 
     /** The password of [identifier], typed as [method]; [canSendCode] adds the way to a code. */
@@ -77,6 +92,7 @@ internal sealed interface ScreenPlan {
         val isSubmitting: Boolean = false,
         val isSendingCode: Boolean = false,
         val resendSecondsLeft: Int = 0,
+        val codeDelivery: PhoneDeliveryMethod? = null,
     ) : ScreenPlan
 
     /**
@@ -99,6 +115,7 @@ internal val ScreenPlan.transitionIdentity: String
         ScreenPlan.Loading -> "loading"
         // One per method: switching between them slides, and neither screen keeps the other's typing.
         is ScreenPlan.Identifier -> "identifier:$method"
+        is ScreenPlan.CodeDelivery -> "codeDelivery"
         is ScreenPlan.OtpCode -> "otpCode"
         is ScreenPlan.Password -> "password"
         is ScreenPlan.Mfa -> "mfa"
@@ -114,9 +131,11 @@ internal val ScreenPlan.navigationDepth: Int
         ScreenPlan.NoMethods -> 1
         // A method's own screen is reached from the first one, so it sits one deeper.
         is ScreenPlan.Identifier -> if (isFirst) 1 else 2
-        is ScreenPlan.OtpCode, is ScreenPlan.Password -> 3
-        is ScreenPlan.Mfa -> 4
-        ScreenPlan.Authenticated, is ScreenPlan.Failed -> 5
+        // The choice of how to get a code comes before the code, which a password can take the place of.
+        is ScreenPlan.CodeDelivery -> 3
+        is ScreenPlan.OtpCode, is ScreenPlan.Password -> 4
+        is ScreenPlan.Mfa -> 5
+        ScreenPlan.Authenticated, is ScreenPlan.Failed -> 6
     }
 
 internal fun plan(step: LoginState): ScreenPlan = when (step) {
@@ -141,6 +160,17 @@ internal fun plan(step: LoginState): ScreenPlan = when (step) {
         canUsePassword = step.canUsePassword,
         isOpeningPassword = step.isOpeningPassword,
         sentTo = step.sentTo,
+        delivery = step.delivery,
+    )
+    is LoginState.CollectCodeDelivery -> ScreenPlan.CodeDelivery(
+        identifier = step.identifier,
+        ways = step.ways,
+        sentTo = step.sentTo,
+        method = step.method,
+        canUsePassword = step.canUsePassword,
+        isSubmitting = step.isSubmitting,
+        isOpeningPassword = step.isOpeningPassword,
+        error = step.error,
     )
     is LoginState.CollectPassword -> ScreenPlan.Password(
         identifier = step.identifier,
@@ -150,6 +180,7 @@ internal fun plan(step: LoginState): ScreenPlan = when (step) {
         isSubmitting = step.isSubmitting,
         isSendingCode = step.isSendingCode,
         resendSecondsLeft = step.resendSecondsLeft,
+        codeDelivery = step.codeDelivery,
     )
     LoginState.Authenticated -> ScreenPlan.Authenticated
     is LoginState.Failed -> ScreenPlan.Failed(step.error)
@@ -208,10 +239,32 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
             }
         }
 
+        is ScreenPlan.CodeDelivery -> CodeDeliveryScreen(
+            sentTo = plan.sentTo?.forDisplay() ?: plan.identifier,
+            ways = plan.ways,
+            onContinue = { context.dispatch(LoginIntent.ChooseDelivery(it)) },
+            sentToFontFeatures = NO_CONTEXTUAL_ALTERNATES.takeIf { plan.sentTo != null },
+            isLoading = plan.isSubmitting,
+            errorMessage = plan.error?.text(plan.method),
+            onEdit = context.back,
+            onUsePassword = if (plan.canUsePassword) {
+                { context.dispatch(LoginIntent.UsePassword) }
+            } else {
+                null
+            },
+            isOpeningPassword = plan.isOpeningPassword,
+            pinActionsToBottom = false,
+        )
+
         is ScreenPlan.OtpCode -> LoginCodeScreen(
-            // Where the server says the code went, as it hides it; else what the user typed, as it is.
+            // Where the server says the code went, as it hides it; else what the user typed, as it is. A call says who it
+            // is calling, a text where it is from.
             subtitle = stringResource(
-                R.string.embedded_login_code_from,
+                if (plan.delivery == PhoneDeliveryMethod.VOICE) {
+                    R.string.embedded_login_code_calling
+                } else {
+                    R.string.embedded_login_code_from
+                },
                 plan.sentTo?.forDisplay() ?: plan.identifier,
             ),
             subtitleFontFeatures = NO_CONTEXTUAL_ALTERNATES.takeIf { plan.sentTo != null },
@@ -247,7 +300,7 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
             } else {
                 null
             },
-            sendCodeTitle = stringResource(plan.method.sendCodeTitle),
+            sendCodeTitle = stringResource(plan.method.sendCodeTitle(plan.codeDelivery)),
             sendCodeIcon = plan.method.continueWithIcon,
             sendCodeSecondsLeft = plan.resendSecondsLeft,
         )
@@ -352,7 +405,18 @@ internal val LoginOption.sendCodeTitle: Int
         else -> R.string.embedded_login_send_code
     }
 
-/** The code and the password of the same person are two ways of finishing one step: moving between them is a swap. */
+/** The same, for a phone whose code goes by [delivery]: a call says so ("Call me with a code"). */
+internal fun LoginOption.sendCodeTitle(delivery: PhoneDeliveryMethod?): Int =
+    if (this == LoginOption.PhoneOtp && delivery == PhoneDeliveryMethod.VOICE) {
+        R.string.embedded_login_send_code_call
+    } else {
+        sendCodeTitle
+    }
+
+/**
+ * The code and the password of the same person are two ways of finishing one step, and so are the choice of how to
+ * get the code and the password: moving between them is a swap.
+ */
 internal fun ScreenPlan.isSiblingOf(other: ScreenPlan): Boolean =
-    (this is ScreenPlan.OtpCode && other is ScreenPlan.Password) ||
-        (this is ScreenPlan.Password && other is ScreenPlan.OtpCode)
+    (this is ScreenPlan.OtpCode || this is ScreenPlan.CodeDelivery) && other is ScreenPlan.Password ||
+        this is ScreenPlan.Password && (other is ScreenPlan.OtpCode || other is ScreenPlan.CodeDelivery)

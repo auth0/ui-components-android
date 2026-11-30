@@ -21,6 +21,7 @@ import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryRole
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginScreenFrame
+import com.auth0.universalcomponents.feature.embedded.presentation.screens.CodeDeliveryScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginCodeScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginEmailScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginPhoneScreen
@@ -156,7 +157,7 @@ private fun SignupScreen(
             )
         }
 
-        is SignupState.Delivery -> SignupDeliveryScreen(
+        is SignupState.Delivery -> CodeDeliveryScreen(
             sentTo = state.challenge.shownFor(state.identifier),
             ways = state.challenge.deliveries,
             onContinue = { send(SignupIntent.ChooseDelivery(it)) },
