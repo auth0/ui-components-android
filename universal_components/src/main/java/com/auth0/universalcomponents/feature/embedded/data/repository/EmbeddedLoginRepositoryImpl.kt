@@ -195,8 +195,9 @@ internal class EmbeddedLoginRepositoryImpl(
     /**
      * What the server offers [method]: a code to this email or phone, and a password, for the methods in
      * [PASSWORD_METHODS]. A password the server lists for any other method is left out, as if it had not been offered.
-     * A number that only takes calls counts as a code only when no password is offered (the call is the way left), which
-     * for a phone is always. In the server's order, unless the app's [preference] puts the other first (see [led]).
+     * A number that only takes calls counts as a code only when no password is offered (the call is the way left). With a password listed,
+     * that number is offered the password only. In the server's order, unless the app's [preference] puts the other first
+     * (see [led]).
      */
     private fun offerTo(method: LoginOption): List<LoginOption> {
         val hasPassword = method in PASSWORD_METHODS && lastNextActions.any { it is NextAction.VerifyPassword }

@@ -51,7 +51,9 @@ internal class LoginFlowViewModel(
     /**
      * What is typed on the password screen. Here so a rotation doesn't lose it, as on iOS, and only in memory: it is never
      * in the saved state, so it goes with the process. Kept, hidden, while the password is being checked; emptied when
-     * the server rejects it, and once that screen is left.
+     * the server rejects it, and once that screen is left: by the host when it sees the step change, and here, as the
+     * sign-in ends, fails or moves to MFA, because an app that swaps the screen out inside `onAuthenticated` never draws
+     * that frame and this ViewModel outlives the screen.
      */
     internal val typedPassword = mutableStateOf("")
 
@@ -281,6 +283,7 @@ internal class LoginFlowViewModel(
      */
     private fun requestFailed(failure: LoginFailure, method: LoginOption, identifier: String) {
         val error = failure.error
+        if (!error.isRateLimit) typedPassword.value = ""
         _loginState.value = when {
             error.isRateLimit -> _loginState.value.settled(error)
             error.isFixedOnIdentifier -> identifierStep(method, identifier, error = error)
@@ -351,6 +354,7 @@ internal class LoginFlowViewModel(
      * login (not in the MFA state) to pre-fill it if the user starts over.
      */
     private fun startMfa(method: LoginOption, identifier: String, factors: List<MfaFactor>) {
+        typedPassword.value = ""
         _mfaResult.value = null
         val engine = MfaEngine(
             reducer = MfaReducer(factors),
@@ -409,6 +413,7 @@ internal class LoginFlowViewModel(
     }
 
     private suspend fun signedIn(credentials: Credentials) {
+        typedPassword.value = ""
         _loginState.value = LoginState.Authenticated
         isRunning = false
         _events.send(LoginEvent.Authenticated(credentials))
@@ -488,6 +493,7 @@ internal class LoginFlowViewModel(
 
     /** The full-screen error. Logged once here, with its cause, so a failure in a live app can be traced. */
     private fun failed(failure: LoginFailure, retryTo: LoginState?): LoginState {
+        typedPassword.value = ""
         Logger.e(TAG, "Login step failed: ${failure.error}", failure.cause)
         return LoginState.Failed(failure.error, retryTo)
     }

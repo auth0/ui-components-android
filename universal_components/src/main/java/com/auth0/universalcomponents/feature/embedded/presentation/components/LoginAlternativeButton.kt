@@ -123,22 +123,25 @@ internal fun LoginAlternativeMethods(
 
 /**
  * What "Continue with …" says for this method, on the first screen. The username path asks for a username first, and
- * only then for its password, so it says "Username"; a password alone is never a first screen.
+ * only then for its password, so it says "Username". Only an email, a phone number or a username is ever a first
+ * screen, so nothing else is asked for here.
  */
 @get:StringRes
 internal val LoginOption.continueWithTitle: Int
     get() = when (this) {
         LoginOption.PhoneOtp -> R.string.embedded_login_continue_with_phone
         LoginOption.Username -> R.string.embedded_login_continue_with_username
-        LoginOption.Password -> R.string.embedded_login_continue_with_password
         else -> R.string.embedded_login_continue_with_email
     }
 
-/** That button's icon: the envelope, the phone, or the masked password. */
+/**
+ * That button's icon: the envelope, the phone, or, for a username, the masked password: the library has no icon of a
+ * person yet.
+ */
 @get:DrawableRes
 internal val LoginOption.continueWithIcon: Int
     get() = when (this) {
         LoginOption.PhoneOtp -> R.drawable.ic_device
-        LoginOption.Username, LoginOption.Password -> R.drawable.ic_password
+        LoginOption.Username -> R.drawable.ic_password
         else -> R.drawable.ic_email
     }

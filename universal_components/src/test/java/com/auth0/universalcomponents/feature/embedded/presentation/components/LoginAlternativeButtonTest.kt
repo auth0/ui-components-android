@@ -19,11 +19,6 @@ class LoginAlternativeButtonTest {
     }
 
     @Test
-    fun `a password alone - keeps the password words, though it is never a first screen`() {
-        assertThat(LoginOption.Password.continueWithTitle).isEqualTo(R.string.embedded_login_continue_with_password)
-    }
-
-    @Test
     fun `no two ways on the first screen - share a button title`() {
         val titles = listOf(LoginOption.EmailOtp, LoginOption.PhoneOtp, LoginOption.Username)
             .map { it.continueWithTitle }

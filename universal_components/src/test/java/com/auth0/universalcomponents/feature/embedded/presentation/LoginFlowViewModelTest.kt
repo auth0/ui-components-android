@@ -1798,6 +1798,61 @@ class LoginFlowViewModelTest {
         assertThat(viewModel.typedPassword.value).isEmpty()
     }
 
+    // The host also empties it once the screen is left, but an app that swaps the screen out inside `onAuthenticated`
+    // never draws that frame, and the ViewModel outlives the screen: it has to forget the password itself.
+    @Test
+    fun `submit password - accepted - the ViewModel forgets it, with no screen left to do so`() = runTest {
+        startAtPassword()
+        viewModel.typedPassword.value = PASSWORD
+        coEvery { repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD) } returns
+            Result.Success(mockk<Credentials>())
+
+        viewModel.send(LoginIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(LoginState.Authenticated)
+        assertThat(viewModel.typedPassword.value).isEmpty()
+    }
+
+    @Test
+    fun `submit password - a second factor is asked - the ViewModel forgets it`() = runTest {
+        startAtPassword()
+        viewModel.typedPassword.value = PASSWORD
+        coEvery { repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD) } returns
+            failure(EmbeddedLoginError.MfaRequired(listOf(PHONE)))
+
+        viewModel.send(LoginIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+
+        assertThat(viewModel.typedPassword.value).isEmpty()
+    }
+
+    @Test
+    fun `submit password - fails on the full-screen error - the ViewModel forgets it`() = runTest {
+        startAtPassword()
+        viewModel.typedPassword.value = PASSWORD
+        coEvery { repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD) } returns
+            failure(EmbeddedLoginError.Network)
+
+        viewModel.send(LoginIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+
+        assertThat(viewModel.typedPassword.value).isEmpty()
+    }
+
+    @Test
+    fun `submit password - no longer offered by the server - the ViewModel forgets it`() = runTest {
+        startAtPassword()
+        viewModel.typedPassword.value = PASSWORD
+        coEvery { repository.verifyPassword(LoginOption.EmailOtp, EMAIL, PASSWORD) } returns
+            failure(EmbeddedLoginError.PasswordNotAvailable)
+
+        viewModel.send(LoginIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+
+        assertThat(viewModel.typedPassword.value).isEmpty()
+    }
+
     @Test
     fun `submit password - wrong, then another - checks again on the same step`() = runTest {
         startAtPassword()

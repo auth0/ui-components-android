@@ -716,6 +716,18 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
+    fun `preference code - a phone number - leads with its code, whichever the server lists first`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns
+            step(NextAction.VerifyPassword, challengePhone(at = 0, TEXT))
+        val preferring = repositoryPreferring(EmbeddedLoginPreference.Code)
+        preferring.discover()
+
+        val offer = (preferring.identify(LoginOption.PhoneOtp, PHONE) as Result.Success).data
+
+        assertThat(offer).containsExactly(LoginOption.PhoneOtp, LoginOption.Password).inOrder()
+    }
+
+    @Test
     fun `preference password - a phone number - leads with its password`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             step(NextAction.VerifyPassword, challengePhone(at = 0, TEXT))
@@ -1172,6 +1184,58 @@ class EmbeddedLoginRepositoryImplTest {
             assertThat(failure.error).isEqualTo(EmbeddedLoginError.PasswordNotAvailable)
             verify(exactly = 1) { client.verifyPassword(PASSWORD) }
         }
+
+    @Test
+    fun `verifyPassword - a phone's password accepted - returns the credentials on the session identify opened`() =
+        runTest {
+            val credentials = mockk<Credentials>()
+            every { client.identify(PHONE, IdentifierType.PHONE) } returns
+                step(NextAction.VerifyPassword, challengePhone(at = 0, TEXT))
+            every { client.verifyPassword(PASSWORD) } returns FakeRequestImpl(response = credentials)
+            repository.discover()
+            repository.identify(LoginOption.PhoneOtp, PHONE)
+
+            val result = repository.verifyPassword(LoginOption.PhoneOtp, PHONE, PASSWORD)
+
+            assertThat(result).isEqualTo(Result.Success(credentials))
+            verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
+            verify(exactly = 1) { client.identify(PHONE, IdentifierType.PHONE) }
+        }
+
+    @Test
+    fun `sessions - a phone's code after a wrong password - opens a new session and texts the code`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns
+            step(NextAction.VerifyPassword, challengePhone(at = 0, TEXT))
+        every { client.verifyPassword(PASSWORD) } returns
+            step(NextAction.VerifyPassword, reason = Reason.INVALID_IDENTIFIER_OR_PASSWORD)
+        every { client.challengePhone(0, PhoneDeliveryMethod.TEXT) } returns step(verifyOtp(OtpChannel.SMS, null))
+        repository.discover()
+        repository.identify(LoginOption.PhoneOtp, PHONE)
+        repository.verifyPassword(LoginOption.PhoneOtp, PHONE, PASSWORD)
+
+        repository.startOtp(LoginOption.PhoneOtp, PHONE)
+
+        verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
+        verify(exactly = 2) { client.identify(PHONE, IdentifierType.PHONE) }
+        verify(exactly = 1) { client.challengePhone(0, PhoneDeliveryMethod.TEXT) }
+    }
+
+    @Test
+    fun `verifyPassword - a phone's sign-in opened again offers no password - fails as not available`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returnsMany
+            listOf(step(NextAction.VerifyPassword, challengePhone(at = 0, TEXT)), step(challengePhone(at = 0, TEXT)))
+        every { client.verifyPassword(PASSWORD) } returns
+            failingWith(EmbeddedAuthError.TooManyAttempts, statusCode = 429)
+        repository.discover()
+        repository.identify(LoginOption.PhoneOtp, PHONE)
+        // The rate limit ends the sign-in, so the next try opens a new one.
+        repository.verifyPassword(LoginOption.PhoneOtp, PHONE, PASSWORD)
+
+        val failure = repository.verifyPassword(LoginOption.PhoneOtp, PHONE, PASSWORD).failure()
+
+        assertThat(failure.error).isEqualTo(EmbeddedLoginError.PasswordNotAvailable)
+        verify(exactly = 1) { client.verifyPassword(PASSWORD) }
+    }
 
     @Test
     fun `verifyPassword - a username's sign-in opened again offers no password - fails like a wrong password`() =

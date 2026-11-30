@@ -453,7 +453,7 @@ When the connection offers a phone number, `EmbeddedLoginScreen` signs users in 
 - **Email and phone both offered:** the first screen asks for whichever the tenant lists first. A **Continue with Phone** (or **Continue with Email**) button under **OR** opens the other method's own screen, and Back returns to the first one.
 - **Only phone offered:** it is the first screen, and Back calls `onExit`.
 - **The phone field** starts on the country the device is set to (the United States if the list has none like it), with a picker for the rest. The country the user picks is kept when they come back with **Edit** or **Try again**. The number is sent in international form, for example `+14233530900`.
-- **The code** is sent by text message, or by a call when that is all the server can do for the number. If several phones are listed, the first one that can take a text gets the code.
+- **The code** is sent by text message, or by a call when that is all the server can do for the number (unless the tenant also lists a password for it: see [Sign in with a Password](#sign-in-with-a-password)). If several phones are listed, the first one that can take a text gets the code.
 - **The code screen** shows the number the way the server hides it ("From ***-***-**0128"), or the number the user typed if the server shows none. **Edit** changes it.
 - **A number the server can't send a code to** shows "We couldn't send your code. Please confirm the phone number is correct and try again." under the field.
 
@@ -468,7 +468,7 @@ A phone number can also sign in with a password: see [Sign in with a Password](#
 - **An email or a phone number** is sent to the server first. Then whichever the server lists first, a code or a password, leads (unless you pass `preference`, below):
   - **A code first:** it is sent at once, and the code screen shows **Continue with a password** under **Resend**.
   - **A password first:** nothing is sent, and the password screen shows **Email me a code** (**Text me a code** for a phone number) under **Continue**.
-- **A phone number** only gets a code, whatever the server lists.
+- **A phone number that only takes calls**, on a tenant that also lists a password for it, is offered the password only, with no code or call to fall back on. With no password listed, it gets the call.
 
 **The password screen**
 
