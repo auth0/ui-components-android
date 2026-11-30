@@ -50,7 +50,7 @@ internal class LoginFlowViewModel(
     val loginState: StateFlow<LoginState> = _loginState.asStateFlow()
 
     /**
-     * What is typed on the password screen. Here so a rotation doesn't lose it, as on iOS, and only in memory: it is never
+     * What is typed on the password screen. Here so a rotation doesn't lose it, and only in memory: it is never
      * in the saved state, so it goes with the process. Kept, hidden, while the password is being checked; emptied when
      * the server rejects it, and once that screen is left: by the host when it sees the step change, and here, as the
      * sign-in ends, fails or moves to MFA, because an app that swaps the screen out inside `onAuthenticated` never draws

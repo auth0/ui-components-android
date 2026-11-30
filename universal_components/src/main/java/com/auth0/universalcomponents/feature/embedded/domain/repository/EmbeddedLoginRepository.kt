@@ -36,8 +36,8 @@ internal interface EmbeddedLoginRepository {
     /**
      * Sends a code to [identifier], an email address or an E.164 phone number as [method] says. Straight after
      * [identify] it goes on the same session; a resend, an edited identifier or a code after a wrong password opens a
-     * new one first. A phone gets it by [delivery], the way the user chose; null is the first way the server lists, as
-     * on iOS. An email ignores it.
+     * new one first. A phone gets it by [delivery], the way the user chose; null is the first way the server lists. An email
+     * ignores it.
      *
      * Returns where the code went and how ([CodeSent]).
      */

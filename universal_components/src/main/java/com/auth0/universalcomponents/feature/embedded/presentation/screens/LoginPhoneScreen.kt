@@ -182,7 +182,7 @@ private fun CountryChip(country: Country, enabled: Boolean, onClick: () -> Unit)
 /**
  * Splits an E.164 [phone] into its country and the number after the dial code: the longest dial code that fits. When
  * several countries share it (+1 is shared by many), [fallback] if it is one of them, else the United States, else the
- * first listed, as on iOS. A [phone] with no `+` is taken as typed, in [fallback].
+ * first listed. A [phone] with no `+` is taken as typed, in [fallback].
  */
 internal fun splitPhone(phone: String, fallback: Country): Pair<Country, String> {
     val matches = Country.countries.filter { phone.startsWith(it.phoneCode) }

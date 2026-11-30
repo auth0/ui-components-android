@@ -259,14 +259,7 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
         is ScreenPlan.OtpCode -> LoginCodeScreen(
             // Where the server says the code went, as it hides it; else what the user typed, as it is. A call says who it
             // is calling, a text where it is from.
-            subtitle = stringResource(
-                if (plan.delivery == PhoneDeliveryMethod.VOICE) {
-                    R.string.embedded_login_code_calling
-                } else {
-                    R.string.embedded_login_code_from
-                },
-                plan.sentTo?.forDisplay() ?: plan.identifier,
-            ),
+            subtitle = stringResource(plan.delivery.subtitleRes, plan.sentTo?.forDisplay() ?: plan.identifier),
             subtitleFontFeatures = NO_CONTEXTUAL_ALTERNATES.takeIf { plan.sentTo != null },
             isLoading = plan.isSubmitting,
             isResending = plan.isResending,
@@ -277,6 +270,7 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
             onVerify = { context.dispatch(LoginIntent.SubmitOtp(it)) },
             onEdit = context.back,
             onResend = { context.dispatch(LoginIntent.Resend) },
+            resendTitle = stringResource(plan.delivery.resendTitleRes),
             onUsePassword = if (plan.canUsePassword) {
                 { context.dispatch(LoginIntent.UsePassword) }
             } else {
@@ -406,11 +400,23 @@ internal val LoginOption.sendCodeTitle: Int
     }
 
 /** The same, for a phone whose code goes by [delivery]: a call says so ("Call me with a code"). */
-internal fun LoginOption.sendCodeTitle(delivery: PhoneDeliveryMethod?): Int =
-    if (this == LoginOption.PhoneOtp && delivery == PhoneDeliveryMethod.VOICE) {
-        R.string.embedded_login_send_code_call
-    } else {
-        sendCodeTitle
+internal fun LoginOption.sendCodeTitle(delivery: PhoneDeliveryMethod?): Int = when (delivery) {
+    PhoneDeliveryMethod.VOICE -> if (this == LoginOption.PhoneOtp) R.string.embedded_login_send_code_call else sendCodeTitle
+    PhoneDeliveryMethod.TEXT, null -> sendCodeTitle
+}
+
+/** Under the title of the code screen: where the code is from, or who is calling. Exhaustive, so a new way is not read as a text. */
+internal val PhoneDeliveryMethod?.subtitleRes: Int
+    get() = when (this) {
+        PhoneDeliveryMethod.VOICE -> R.string.embedded_login_code_calling
+        PhoneDeliveryMethod.TEXT, null -> R.string.embedded_login_code_from
+    }
+
+/** What the resend button says for a code sent this way: "Call again" for a call, else "Resend Code". */
+internal val PhoneDeliveryMethod?.resendTitleRes: Int
+    get() = when (this) {
+        PhoneDeliveryMethod.VOICE -> R.string.embedded_login_call_again
+        PhoneDeliveryMethod.TEXT, null -> R.string.embedded_login_resend
     }
 
 /**

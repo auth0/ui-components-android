@@ -230,7 +230,7 @@ internal fun SignupChallenge.shownFor(typed: SignupIdentifier): String = sentTo?
 
 /**
  * The code screen says the code expired, when no other error is shown. The line is gone while a new code is on its way,
- * as on iOS, and back if that fails and the user tries again.
+ * and back if that fails and the user tries again.
  */
 internal val SignupState.Code.showsExpired: Boolean
     get() = isExpired && error == null && phase == CodePhase.Ready

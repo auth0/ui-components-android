@@ -479,7 +479,7 @@ class LoginFlowViewModelTest {
             .isEqualTo(LoginState.CollectOtpCode(NUMBER, LoginOption.PhoneOtp, resendSecondsLeft = COOLDOWN_SECONDS))
     }
 
-    // Voice codes (iOS #107): a number that takes a text and a call is asked how, in the server's order.
+    // Voice codes: a number that takes a text and a call is asked how, in the server's order.
 
     @Test
     fun `submit phone - takes a text and a call - asks how to get the code, and sends nothing yet`() = runTest {

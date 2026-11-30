@@ -7,20 +7,24 @@ import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.presentation.ui.flow.FlowTextButton
 import com.auth0.universalcomponents.theme.Auth0Theme
 
-/** "Resend Code", or the wait left while [secondsLeft] counts down; the ViewModel owns the countdown. */
+/**
+ * [title] ("Resend Code", or "Call again" for a call), or the wait left while [secondsLeft] counts down; the ViewModel
+ * owns the countdown.
+ */
 @Composable
 internal fun LoginResendButton(
     secondsLeft: Int,
     isBusy: Boolean,
     onResend: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.embedded_login_resend),
 ) {
     val isCoolingDown = secondsLeft > 0
     FlowTextButton(
         title = if (isCoolingDown) {
             stringResource(R.string.embedded_login_resend_in, secondsLeft)
         } else {
-            stringResource(R.string.embedded_login_resend)
+            title
         },
         onClick = onResend,
         modifier = modifier,

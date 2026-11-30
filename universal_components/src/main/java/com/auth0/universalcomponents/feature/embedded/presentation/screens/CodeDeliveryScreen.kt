@@ -1,6 +1,7 @@
 package com.auth0.universalcomponents.feature.embedded.presentation.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -15,9 +16,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginAlternativeButton
@@ -73,27 +76,13 @@ internal fun CodeDeliveryScreen(
         },
         content = {
             LoginFieldLabel(question)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
-                    .selectableGroup()
-                    // The question above is plain text: on the group, a screen reader says what the choices answer.
-                    .semantics { contentDescription = question },
-                horizontalArrangement = Arrangement.spacedBy(Auth0Theme.dimensions.spacingMd),
-            ) {
-                ways.forEach { way ->
-                    LoginChoiceButton(
-                        title = stringResource(way.titleRes),
-                        isSelected = way == chosen,
-                        onClick = { chosen = way },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        enabled = !isBusy,
-                    )
-                }
-            }
+            DeliveryChoices(
+                ways = ways,
+                chosen = chosen,
+                onChoose = { chosen = it },
+                question = question,
+                enabled = !isBusy,
+            )
             errorMessage?.let { LoginInlineError(it) }
         },
         primaryAction = {
@@ -121,6 +110,69 @@ internal fun CodeDeliveryScreen(
         },
         pinActionsToBottom = pinActionsToBottom,
     )
+}
+
+/**
+ * The ways side by side, as in the design, and one under the other when the longest name no longer fits in its share of
+ * the width on one line (a large font, a narrow screen, a long translation).
+ * It measures the real text rather than guessing a font size. Marked as one group, so a screen reader says what the
+ * choices answer.
+ */
+@Composable
+private fun DeliveryChoices(
+    ways: List<PhoneDeliveryMethod>,
+    chosen: PhoneDeliveryMethod,
+    onChoose: (PhoneDeliveryMethod) -> Unit,
+    question: String,
+    enabled: Boolean,
+) {
+    val dimensions = Auth0Theme.dimensions
+    val measurer = rememberTextMeasurer()
+    val style = Auth0Theme.typography.label
+    val titles = ways.map { stringResource(it.titleRes) }
+    val group = Modifier
+        .fillMaxWidth()
+        .selectableGroup()
+        // The question above is plain text: on the group, a screen reader says what the choices answer.
+        .semantics { contentDescription = question }
+    BoxWithConstraints {
+        val density = LocalDensity.current
+        val share = (maxWidth - dimensions.spacingMd * (ways.size - 1)) / ways.size
+        val widest = with(density) {
+            titles.maxOf { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width.toDp() }
+        }
+        // A button pads its name on both sides.
+        if (widest + dimensions.spacingSm * 2 <= share) {
+            Row(
+                modifier = group.height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMd),
+            ) {
+                ways.forEachIndexed { index, way ->
+                    LoginChoiceButton(
+                        title = titles[index],
+                        isSelected = way == chosen,
+                        onClick = { onChoose(way) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        enabled = enabled,
+                    )
+                }
+            }
+        } else {
+            Column(modifier = group, verticalArrangement = Arrangement.spacedBy(dimensions.spacingSm)) {
+                ways.forEachIndexed { index, way ->
+                    LoginChoiceButton(
+                        title = titles[index],
+                        isSelected = way == chosen,
+                        onClick = { onChoose(way) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = enabled,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** The choice's name on its button. */

@@ -341,7 +341,7 @@ class EmbeddedLoginRepositoryImplTest {
             .isEqualTo(Result.Success(CodeSent(null, TEXT)))
     }
 
-    // Voice codes (iOS #107): the server's order decides, and the user's choice is sent as it is.
+    // Voice codes: the server's order decides, and the user's choice is sent as it is.
 
     @Test
     fun `phoneCodeChoice - a phone that takes both - the server's ways in its order, with the hidden number`() =
@@ -433,7 +433,7 @@ class EmbeddedLoginRepositoryImplTest {
 
         repository.startOtp(LoginOption.PhoneOtp, PHONE, null)
 
-        // As on iOS: nothing prefers a text, so the first phone the server lists gets its first way.
+        // Nothing prefers a text, so the first phone the server lists gets its first way.
         verify(exactly = 1) { client.challengePhone(0, PhoneDeliveryMethod.VOICE) }
         verify(exactly = 0) { client.challengePhone(1, any()) }
     }
@@ -896,7 +896,7 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
-    fun `identify - phone that only takes calls, with a password listed - offers the call too, as on iOS`() = runTest {
+    fun `identify - phone that only takes calls, with a password listed - offers the call too`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             step(challengePhone(at = 0, VOICE), NextAction.VerifyPassword)
         repository.discover()

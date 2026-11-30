@@ -191,7 +191,7 @@ internal class EmbeddedLoginRepositoryImpl(
             }
             return when {
                 rejection == null -> failure
-                // A username has no format to blame, so what the server said about it is shown as it came, as on iOS.
+                // A username has no format to blame, so what the server said about it is shown as it came.
                 identity.method == LoginOption.Username -> rejection.description.takeIf(String::isNotBlank)
                     ?.let { LoginFailure(EmbeddedLoginError.Server(it), cause = rejection) } ?: failure
 
@@ -206,8 +206,8 @@ internal class EmbeddedLoginRepositoryImpl(
     /**
      * What the server offers [method]: a code to this email or phone, and a password, for the methods in
      * [PASSWORD_METHODS]. A password the server lists for any other method is left out, as if it had not been offered.
-     * A phone is offered its code whichever ways it takes, a call only too, as on iOS. In the server's order, unless the
-     * app's [preference] puts the other first (see [led]).
+     * A phone is offered its code whichever ways it takes, a call only too. In the server's order, unless the app's
+     * [preference] puts the other first (see [led]).
      */
     private fun offerTo(method: LoginOption): List<LoginOption> {
         val hasPassword = method in PASSWORD_METHODS && lastNextActions.any { it is NextAction.VerifyPassword }
@@ -267,7 +267,7 @@ internal class EmbeddedLoginRepositoryImpl(
 
     /**
      * How a phone's code goes: [requested], when the user chose; else the first way the server lists for the first
-     * phone, as on iOS (nothing prefers a text); else the way the server already sent one. Null when there is none.
+     * phone (nothing prefers a text); else the way the server already sent one. Null when there is none.
      */
     private fun List<NextAction>.phoneWay(requested: PhoneDeliveryMethod?): PhoneDeliveryMethod? =
         requested

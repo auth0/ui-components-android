@@ -249,6 +249,16 @@ class LoginRendererTest {
     }
 
     @Test
+    fun `subtitle and resend title - a call - says Calling and Call again, and a text or an email keep their words`() {
+        assertThat(PhoneDeliveryMethod.VOICE.subtitleRes).isEqualTo(R.string.embedded_login_code_calling)
+        assertThat(PhoneDeliveryMethod.VOICE.resendTitleRes).isEqualTo(R.string.embedded_login_call_again)
+        listOf(PhoneDeliveryMethod.TEXT, null).forEach { way ->
+            assertThat(way.subtitleRes).isEqualTo(R.string.embedded_login_code_from)
+            assertThat(way.resendTitleRes).isEqualTo(R.string.embedded_login_resend)
+        }
+    }
+
+    @Test
     fun `needsNewCode - only a code that can't be checked any more`() {
         assertThat(EmbeddedLoginError.CodeExpired.needsNewCode).isTrue()
         assertThat(EmbeddedLoginError.CodeNoLongerValid.needsNewCode).isTrue()
