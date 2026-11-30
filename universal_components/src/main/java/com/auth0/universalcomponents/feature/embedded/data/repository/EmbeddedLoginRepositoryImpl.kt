@@ -195,8 +195,9 @@ internal class EmbeddedLoginRepositoryImpl(
     /**
      * What the server offers [method]: a code to this email or phone, and a password, for the methods in
      * [PASSWORD_METHODS]. A password the server lists for any other method is left out, as if it had not been offered.
-     * A number that only takes calls counts as a code only when no password is offered (the call is the way left), which
-     * for a phone is always. In the server's order, unless the app's [preference] puts the other first (see [led]).
+     * A number that only takes calls counts as a code only when no password is offered (the call is the way left). With a password listed,
+     * that number is offered the password only. In the server's order, unless the app's [preference] puts the other first
+     * (see [led]).
      */
     private fun offerTo(method: LoginOption): List<LoginOption> {
         val hasPassword = method in PASSWORD_METHODS && lastNextActions.any { it is NextAction.VerifyPassword }
@@ -407,12 +408,8 @@ internal class EmbeddedLoginRepositoryImpl(
 
         val PHONE_CHANNELS = setOf(OtpChannel.SMS, OtpChannel.VOICE)
 
-        /**
-         * The methods a password can be offered for. A phone number's password is not supported yet: the server may list
-         * one for it, but a phone is offered its code only. Adding [LoginOption.PhoneOtp] here is what turns it back on;
-         * the screens, the ViewModel and the wording for it are still in place.
-         */
-        val PASSWORD_METHODS = setOf(LoginOption.EmailOtp, LoginOption.Username)
+        /** The methods a password can be offered for: an email or a phone number, beside its code, and a username, alone. */
+        val PASSWORD_METHODS = setOf(LoginOption.EmailOtp, LoginOption.PhoneOtp, LoginOption.Username)
 
         /** The reason the server gives when the username or password was wrong; it doesn't say which. */
         val INVALID_PASSWORD_REASONS = setOf(Reason.INVALID_IDENTIFIER_OR_PASSWORD)
