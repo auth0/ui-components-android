@@ -9,6 +9,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 
 /*
  * A sign-up is a loop, as MFA is: an input goes into [SignupReducer], which returns a [SignupUpdate]; [SignupViewModel]
@@ -22,10 +23,54 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
  * screens, and may need rules of its own, as a phone's choice of how to get the code and its expired code did: the
  * compiler lists the exhaustive `when`s on [SignupKind], but not the plain comparisons (`recoversExpiredCode`, a
  * delivery of `null` for an email) that must be checked by hand.
+ *
+ * When a sign-up asks for more than one identifier, they are all typed on one form but sent one at a time, because the
+ * server keeps one code on its way at a time. The rest wait in the [SignupDraft] and are sent by the reducer once the
+ * one before is verified. Back and Edit keep what was typed and send nothing.
  */
 
 /** The seconds a code has to wait before another may be asked for, as on the login's code screen. */
 internal val RESEND_WAIT_SECONDS = CodeCooldown.DEFAULT_WAIT.inWholeSeconds.toInt()
+
+/**
+ * What one sign-up has collected so far: what it asks for ([roles]), the server's latest word on what comes next
+ * ([next]), what the user typed, in sending order, and the kinds already verified.
+ */
+internal data class SignupDraft(
+    val roles: SignupRoles,
+    val next: SignupNext,
+    val typed: List<SignupIdentifier> = emptyList(),
+    val verified: Set<SignupKind> = emptySet(),
+) {
+    /** More than one kind is asked for: one form for all of them, and Edit may return to the code it left. */
+    val isSeveral: Boolean get() = roles.all.size > 1
+
+    /** What was typed and isn't verified yet, in sending order. */
+    val pending: List<SignupIdentifier> get() = typed.filter { it.kind !in verified }
+
+    fun valueOf(kind: SignupKind): String = typed.firstOrNull { it.kind == kind }?.value.orEmpty()
+
+    /** The account can be created without [kind]: it is optional, every required kind is verified, and the server agrees. */
+    fun canSkip(kind: SignupKind): Boolean = isSeveral && kind in roles.optional &&
+        verified.containsAll(roles.required) && next is SignupNext.ReadyToCreate
+}
+
+/** What the server turned down on the form, and the field it belongs to. */
+internal data class SignupFieldError(val kind: SignupKind, val error: SignupError.Fixable)
+
+/** The screen Edit or Back left, to come back to when the value it waits on is unchanged; only what it needs to redraw. */
+internal sealed interface SignupLeftScreen {
+    val identifier: SignupIdentifier
+
+    data class Delivery(override val identifier: SignupIdentifier, val challenge: SignupChallenge) : SignupLeftScreen
+
+    data class Code(
+        override val identifier: SignupIdentifier,
+        val challenge: SignupChallenge,
+        val delivery: PhoneDeliveryMethod?,
+        val isExpired: Boolean,
+    ) : SignupLeftScreen
+}
 
 /** The sign-up screen on show, with everything it draws; the states are mutually exclusive, one per screen. */
 internal sealed interface SignupState {
@@ -37,26 +82,25 @@ internal sealed interface SignupState {
     data object Loading : SignupState
 
     /**
-     * The account is being created with no code screen to hold the spinner: after "Try again", or when the server
-     * needs nothing more to create it. Back waits, because leaving now would make the account and drop its credentials.
+     * The account is being created with no code screen to hold the spinner: after "Try again", after a skip, or when the
+     * server needs nothing more to create it. Back waits, because leaving now would make the account and drop its
+     * credentials.
      */
     data object Creating : SignupState
 
     /**
-     * Asks for one [kind]. [value] pre-fills the field with what was last submitted, so Edit, Back from the code screen
-     * and Try again keep it; empty at first. [isSubmitting] spins Continue while the request is on its way, and [error]
-     * is what the user can fix here, shown under the field.
+     * Asks for every kind the sign-up needs, each filled with what was last submitted; a verified one can't change.
+     * [entryKind] set means only that kind is asked for, on its own entry screen: with one identifier, or when the server
+     * asked for it after a code. [isSubmitting] spins Continue, and [error] is the server's word on one field.
+     * [leftScreen] is the screen Edit or Back came from, shown again when Continue finds its value unchanged.
      */
-    data class Entry(
-        val kind: SignupKind,
-        val value: String = "",
+    data class Form(
+        val draft: SignupDraft,
+        val entryKind: SignupKind? = null,
         val isSubmitting: Boolean = false,
-        val error: SignupError.Fixable? = null,
-    ) : SignupState {
-
-        /** [value] is what the user typed, personal data, so it is left out. */
-        override fun toString(): String = "Entry(kind=$kind, isSubmitting=$isSubmitting, error=$error)"
-    }
+        val error: SignupFieldError? = null,
+        val leftScreen: SignupLeftScreen? = null,
+    ) : SignupState
 
     /**
      * A phone [identifier] was accepted and its [challenge] lists more than one way to send the code, so the user
@@ -66,6 +110,7 @@ internal sealed interface SignupState {
     data class Delivery(
         val identifier: SignupIdentifier,
         val challenge: SignupChallenge,
+        val draft: SignupDraft,
         val isSubmitting: Boolean = false,
         val error: SignupError.Fixable? = null,
     ) : SignupState
@@ -73,13 +118,14 @@ internal sealed interface SignupState {
     /**
      * A [challenge] code went out to [identifier], the way [delivery] says (null for an email). [phase] says what is on
      * its way, and [error] is what the user can fix here, shown under the field. [resendSecondsLeft] counts down from
-     * each code sent; Resend opens at zero. [isExpired] means the code timed out, which a phone's code screen survives:
-     * only a new code helps, so Verify stays off and Resend is open at once.
+     * each code sent; Resend opens at zero. [isExpired] means the code timed out, which a phone's code screen survives
+     * while nothing else is verified: only a new code helps, so Verify stays off and Resend is open at once.
      */
     data class Code(
         val identifier: SignupIdentifier,
         val challenge: SignupChallenge,
         val delivery: PhoneDeliveryMethod?,
+        val draft: SignupDraft,
         val phase: CodePhase = CodePhase.Ready,
         val error: SignupError.Fixable? = null,
         val resendSecondsLeft: Int = RESEND_WAIT_SECONDS,
@@ -94,9 +140,14 @@ internal sealed interface SignupState {
 
     /**
      * The sign-up couldn't go on, for [error], which is never one the user can fix on a field. [retry] says what
-     * "Try again" does; null means the sign-up is over and only "Start over" follows.
+     * "Try again" does; null means the sign-up is over and only "Start over" follows. [skip] is an optional kind the
+     * account can be created without instead.
      */
-    data class Failed(val error: SignupError, val retry: SignupRetry? = null) : SignupState
+    data class Failed(
+        val error: SignupError,
+        val retry: SignupRetry? = null,
+        val skip: SignupKind? = null,
+    ) : SignupState
 }
 
 /** What is on its way for the code screen on show; only one at a time. */
@@ -110,6 +161,9 @@ internal enum class CodePhase {
 
     /** The code is being sent again. */
     Resending,
+
+    /** The code was accepted, and the next identifier the user typed is being sent. */
+    SendingNext,
 }
 
 /** Where "Try again" leads from [SignupState.Failed]. */
@@ -121,6 +175,9 @@ internal sealed interface SignupRetry {
     /** The last code was verified and only the account is missing, so it is created again, without asking for the code. */
     data object CreateAccount : SignupRetry
 
+    /** The code on [from] was verified, but sending the next identifier failed, so it is sent again. */
+    data class ContinueAfterVerified(val from: SignupState.Code) : SignupRetry
+
     /** Nothing to go back to: the sign-up opens again. */
     data object Reopen : SignupRetry
 }
@@ -131,8 +188,8 @@ internal sealed interface SignupIntent {
     /** The screen appeared. Counts once: a repeat while the sign-up runs changes nothing. */
     data object Start : SignupIntent
 
-    /** Continue on the entry screen; counts only on the entry for [identifier]'s kind. */
-    data class SubmitIdentifier(val identifier: SignupIdentifier) : SignupIntent
+    /** Continue on the form, with what was typed; an optional field left empty is left out. */
+    data class SubmitForm(val identifiers: List<SignupIdentifier>) : SignupIntent
 
     /** Sends the code the user typed. A live credential, so [toString] leaves it out. */
     data class SubmitCode(val code: String) : SignupIntent {
@@ -148,6 +205,9 @@ internal sealed interface SignupIntent {
     /** The button on the error screen, "Try again" or "Start over". */
     data object Retry : SignupIntent
 
+    /** Creates the account without the optional identifier on show. */
+    data object Skip : SignupIntent
+
     /** System back, the top-bar arrow, Edit on the code screen, or "Go back" when sign-up is unavailable. */
     data object Back : SignupIntent
 
@@ -161,7 +221,7 @@ internal sealed interface SignupIntent {
  */
 internal sealed interface SignupOutcome {
 
-    data class Opened(val next: SignupNext) : SignupOutcome
+    data class Opened(val roles: SignupRoles, val next: SignupNext) : SignupOutcome
 
     data class OpenFailed(val error: SignupError) : SignupOutcome
 
@@ -182,7 +242,7 @@ internal sealed interface SignupOutcome {
         override fun toString(): String = "AccountCreated"
     }
 
-    /** A request from the entry, delivery or code screen failed: an identifier sent, a code sent, or a code checked. */
+    /** A request from the form, delivery or code screen failed: an identifier sent, a code sent, or a code checked. */
     data class RequestFailed(val error: SignupError) : SignupOutcome
 
     data class CreateFailed(val error: SignupError) : SignupOutcome
@@ -248,7 +308,7 @@ internal data class SignupUpdate(
 /** A request is on its way, so Back waits and the screen fades what can't be tapped. */
 internal val SignupState.isBusy: Boolean
     get() = when (this) {
-        is SignupState.Entry -> isSubmitting
+        is SignupState.Form -> isSubmitting
         is SignupState.Delivery -> isSubmitting
         is SignupState.Code -> phase != CodePhase.Ready
         SignupState.Creating -> true

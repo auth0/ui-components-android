@@ -22,8 +22,9 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
-import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupOpened
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.auth0.universalcomponents.feature.embedded.signup.domain.repository.EmbeddedSignupRepository
 import com.auth0.universalcomponents.utils.logging.Logger
 import kotlinx.coroutines.sync.Mutex
@@ -44,8 +45,8 @@ internal class EmbeddedSignupRepositoryImpl(
     /** One call from the screens at a time, from its first SDK step to its last. A public function never calls another. */
     private val oneAtATime = Mutex()
 
-    /** The kinds the sign-up being run requires, so each menu asks for those first. Read and set only under [oneAtATime]. */
-    private var required: List<SignupKind> = emptyList()
+    /** What the sign-up being run asks for, so each menu asks for the required kinds first. Only under [oneAtATime]. */
+    private var roles = SignupRoles(required = emptyList())
 
     /**
      * The SDK has ended its session, so the next step would find none: it does so on every failure but a continuation, a
@@ -55,7 +56,7 @@ internal class EmbeddedSignupRepositoryImpl(
      */
     private var sessionEnded = false
 
-    override suspend fun open(): Result<SignupNext, SignupFailure> = oneAtATime.withLock { openSignup() }
+    override suspend fun open(): Result<SignupOpened, SignupFailure> = oneAtATime.withLock { openSignup() }
 
     override suspend fun identify(identifier: SignupIdentifier): Result<SignupChallenge, SignupFailure> =
         oneAtATime.withLock { identifyAs(identifier) }
@@ -87,7 +88,7 @@ internal class EmbeddedSignupRepositoryImpl(
             // Credentials here mean the identifier already had an account: the server signed that user in.
             is StepAnswer.Done -> Result.Success(SignupProgress.SignedIn(answer.value))
             is StepAnswer.Next -> answer.toSignupFailure()?.let(::failed)
-                ?: Result.Success(SignupProgress.Continue(answer.actions.toSignupMenu(required).next))
+                ?: Result.Success(SignupProgress.Continue(answer.actions.toSignupMenu(roles.required).next))
 
             is StepAnswer.Failed -> failed(answer.toSignupFailure())
         }
@@ -105,7 +106,7 @@ internal class EmbeddedSignupRepositoryImpl(
 
     // The steps below run under [oneAtATime], held by the public function that called them.
 
-    private suspend fun openSignup(): Result<SignupNext, SignupFailure> {
+    private suspend fun openSignup(): Result<SignupOpened, SignupFailure> {
         // Authorizing replaces the SDK's session, so until the new one is open there is none to rely on.
         sessionEnded = true
         if (connection.isBlank()) return failed(SignupFailure(SignupError.ConnectionMissing))
@@ -114,15 +115,15 @@ internal class EmbeddedSignupRepositoryImpl(
             is Result.Success -> authorized.data.toSignupOffer()
         }
         if (offered?.isSupported != true) {
-            Logger.w(TAG, "No sign-up this flow can finish is offered; required: ${offered?.required}")
+            Logger.w(TAG, "No sign-up this flow can finish is offered; required: ${offered?.roles?.required}")
             return Result.Error(SignupFailure(SignupError.Unavailable))
         }
-        required = offered.required
+        roles = offered.roles
         return when (val menu = menuAfter { signup() }) {
             is Result.Error -> menu
             is Result.Success -> {
                 sessionEnded = false
-                Result.Success(menu.data.toSignupMenu(required).next)
+                Result.Success(SignupOpened(roles, menu.data.toSignupMenu(roles.required).next))
             }
         }
     }
@@ -135,7 +136,7 @@ internal class EmbeddedSignupRepositoryImpl(
         val type = identifier.kind.identifierType
         return when (val menu = menuAfter { identify(identifier.value, type) }) {
             is Result.Error -> menu
-            is Result.Success -> menu.data.toSignupMenu().challenge?.let { Result.Success(it) }
+            is Result.Success -> menu.data.toSignupMenu().challengeFor(identifier.kind)?.let { Result.Success(it) }
                 ?: failed(SignupFailure(SignupError.CodeNotSent))
         }
     }

@@ -133,28 +133,34 @@ private fun SignupScreen(
         // Drawn alike, so the first frame, before Start, is already the spinner.
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> FlowLoadingScreen()
 
-        is SignupState.Entry -> when (state.kind) {
-            SignupKind.Email -> LoginEmailScreen(
-                email = state.value,
-                isLoading = state.isSubmitting,
-                errorMessage = state.error?.text(state.kind),
-                isEntry = true,
-                role = EntryRole.SignUp(onLogIn),
-                onContinue = { send(SignupIntent.SubmitIdentifier(SignupIdentifier(state.kind, it))) },
-            )
+        is SignupState.Form -> {
+            // The form of several kinds comes with the screens for it; until then every form asks for one.
+            val kind = state.entryKind ?: state.draft.roles.all.first()
+            val value = state.draft.valueOf(kind)
+            val error = state.error?.takeIf { it.kind == kind }?.error?.text(kind)
+            when (kind) {
+                SignupKind.Email -> LoginEmailScreen(
+                    email = value,
+                    isLoading = state.isSubmitting,
+                    errorMessage = error,
+                    isEntry = true,
+                    role = EntryRole.SignUp(onLogIn),
+                    onContinue = { send(SignupIntent.SubmitForm(listOf(SignupIdentifier(kind, it)))) },
+                )
 
-            SignupKind.Phone -> LoginPhoneScreen(
-                phone = state.value,
-                country = typedCountry.keptFor(state.value),
-                isLoading = state.isSubmitting,
-                errorMessage = state.error?.text(state.kind),
-                isEntry = true,
-                role = EntryRole.SignUp(onLogIn),
-                onContinue = { number, country ->
-                    onCountryTyped(country)
-                    send(SignupIntent.SubmitIdentifier(SignupIdentifier(state.kind, number)))
-                },
-            )
+                SignupKind.Phone -> LoginPhoneScreen(
+                    phone = value,
+                    country = typedCountry.keptFor(value),
+                    isLoading = state.isSubmitting,
+                    errorMessage = error,
+                    isEntry = true,
+                    role = EntryRole.SignUp(onLogIn),
+                    onContinue = { number, country ->
+                        onCountryTyped(country)
+                        send(SignupIntent.SubmitForm(listOf(SignupIdentifier(kind, number))))
+                    },
+                )
+            }
         }
 
         is SignupState.Delivery -> CodeDeliveryScreen(
@@ -178,7 +184,8 @@ private fun SignupScreen(
                 state.challenge.shownFor(state.identifier),
             ),
             subtitleFontFeatures = state.challenge.fontFeatures,
-            isLoading = state.phase == CodePhase.Verifying,
+            // The spinner stays on Verify while the account is made, and while the next identifier is sent.
+            isLoading = state.phase == CodePhase.Verifying || state.phase == CodePhase.SendingNext,
             isResending = state.phase == CodePhase.Resending,
             resendSecondsLeft = state.resendSecondsLeft,
             errorMessage = if (state.showsExpired) {
@@ -244,9 +251,9 @@ private val SignupChallenge.fontFeatures: String?
 private val SignupState.transitionIdentity: String
     get() = when (this) {
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> "loading"
-        is SignupState.Entry -> "entry:$kind"
+        is SignupState.Form -> "form"
         is SignupState.Delivery -> "delivery"
-        is SignupState.Code -> "code"
+        is SignupState.Code -> "code:${identifier.kind.name}"
         SignupState.Authenticated -> "authenticated"
         SignupState.Unavailable -> "unavailable"
         is SignupState.Failed -> "failed"
@@ -256,7 +263,7 @@ private val SignupState.transitionIdentity: String
 private val SignupState.navigationDepth: Int
     get() = when (this) {
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> 0
-        is SignupState.Entry -> 1
+        is SignupState.Form -> 1
         is SignupState.Delivery -> 2
         is SignupState.Code -> 3
         SignupState.Authenticated, SignupState.Unavailable, is SignupState.Failed -> 4

@@ -8,6 +8,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.google.common.truth.Truth.assertThat
 import io.mockk.mockk
 import org.junit.Test
@@ -49,7 +50,7 @@ class SignupReducerTest {
 
     @Test
     fun `opened - the email is asked for - shows the entry screen for it`() {
-        val opened = SignupOutcome.Opened(SignupNext.AskFor(SignupKind.Email))
+        val opened = SignupOutcome.Opened(EMAIL_ROLES, SignupNext.AskFor(listOf(SignupKind.Email)))
 
         val update = reducer.handleOutcome(SignupState.Loading, opened)
 
@@ -59,7 +60,9 @@ class SignupReducerTest {
 
     @Test
     fun `opened - every identifier already verified - creates the account at once`() {
-        val update = reducer.handleOutcome(SignupState.Loading, SignupOutcome.Opened(SignupNext.ReadyToCreate))
+        val opened = SignupOutcome.Opened(EMAIL_ROLES, SignupNext.ReadyToCreate())
+
+        val update = reducer.handleOutcome(SignupState.Loading, opened)
 
         assertThat(update.state).isEqualTo(SignupState.Creating)
         assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
@@ -67,7 +70,9 @@ class SignupReducerTest {
 
     @Test
     fun `opened - the server asks for nothing this flow can give - fails with only start over`() {
-        val update = reducer.handleOutcome(SignupState.Loading, SignupOutcome.Opened(SignupNext.NothingToDo))
+        val opened = SignupOutcome.Opened(EMAIL_ROLES, SignupNext.NothingToDo)
+
+        val update = reducer.handleOutcome(SignupState.Loading, opened)
 
         val failed = update.state as SignupState.Failed
         assertThat(failed.error).isInstanceOf(SignupError.Unknown::class.java)
@@ -77,7 +82,8 @@ class SignupReducerTest {
     @Test
     fun `opened - when nothing is opening - is dropped`() {
         listOf(SignupState.Idle, entry(), code()).forEach { state ->
-            val update = reducer.handleOutcome(state, SignupOutcome.Opened(SignupNext.AskFor(SignupKind.Email)))
+            val opened = SignupOutcome.Opened(EMAIL_ROLES, SignupNext.AskFor(listOf(SignupKind.Email)))
+            val update = reducer.handleOutcome(state, opened)
 
             assertThat(update.state).isEqualTo(state)
         }
@@ -120,7 +126,7 @@ class SignupReducerTest {
 
     @Test
     fun `submit email - on the entry screen - spins Continue and identifies it`() {
-        val update = reducer.handleIntent(entry(), SignupIntent.SubmitIdentifier(IDENTIFIER))
+        val update = reducer.handleIntent(entry(), SignupIntent.SubmitForm(listOf(IDENTIFIER)))
 
         assertThat(update.state).isEqualTo(entry(value = ADDRESS, isSubmitting = true))
         assertThat(update.commands).containsExactly(SignupCommand.Identify(IDENTIFIER))
@@ -130,16 +136,16 @@ class SignupReducerTest {
     fun `submit email - clears the error that was showing`() {
         val update = reducer.handleIntent(
             entry(error = SignupError.InvalidEmail),
-            SignupIntent.SubmitIdentifier(IDENTIFIER),
+            SignupIntent.SubmitForm(listOf(IDENTIFIER)),
         )
 
-        assertThat((update.state as SignupState.Entry).error).isNull()
+        assertThat((update.state as SignupState.Form).error).isNull()
     }
 
     @Test
     fun `submit email - while one is on its way, or on any other screen - is dropped`() {
         listOf(entry(isSubmitting = true), SignupState.Loading, code(), SignupState.Idle).forEach { state ->
-            val update = reducer.handleIntent(state, SignupIntent.SubmitIdentifier(IDENTIFIER))
+            val update = reducer.handleIntent(state, SignupIntent.SubmitForm(listOf(IDENTIFIER)))
 
             assertThat(update.state).isEqualTo(state)
             assertThat(update.commands).isEmpty()
@@ -173,7 +179,7 @@ class SignupReducerTest {
             SignupOutcome.CodeSent(IDENTIFIER, CHALLENGE, delivery = null),
         )
 
-        assertThat(update.state).isEqualTo(SignupState.Code(IDENTIFIER, CHALLENGE, delivery = null))
+        assertThat(update.state).isEqualTo(code())
         assertThat((update.state as SignupState.Code).resendSecondsLeft).isEqualTo(RESEND_WAIT_SECONDS)
         assertThat(update.commands).containsExactly(SignupCommand.CountDownResend)
     }
@@ -291,10 +297,11 @@ class SignupReducerTest {
 
         val update = reducer.handleOutcome(
             verifying,
-            SignupOutcome.Verified(SignupProgress.Continue(SignupNext.ReadyToCreate)),
+            SignupOutcome.Verified(SignupProgress.Continue(SignupNext.ReadyToCreate())),
         )
 
-        assertThat(update.state).isEqualTo(verifying)
+        val verified = verifying.draft.copy(next = SignupNext.ReadyToCreate(), verified = setOf(SignupKind.Email))
+        assertThat(update.state).isEqualTo(verifying.copy(draft = verified))
         assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
     }
 
@@ -302,10 +309,12 @@ class SignupReducerTest {
     fun `verified - the email is asked for again - back to its entry, with what was typed`() {
         val update = reducer.handleOutcome(
             code(phase = CodePhase.Verifying),
-            SignupOutcome.Verified(SignupProgress.Continue(SignupNext.AskFor(SignupKind.Email))),
+            SignupOutcome.Verified(SignupProgress.Continue(SignupNext.AskFor(listOf(SignupKind.Email)))),
         )
 
-        assertThat(update.state).isEqualTo(entry(value = ADDRESS))
+        val entry = entry(value = ADDRESS)
+        // Still verified to the form; only typing it again on its entry screen makes it unverified.
+        assertThat(update.state).isEqualTo(entry.copy(draft = entry.draft.copy(verified = setOf(SignupKind.Email))))
     }
 
     @Test
@@ -686,7 +695,7 @@ class SignupReducerTest {
             SignupOutcome.Identified(PHONE, BOTH_WAYS),
         )
 
-        assertThat(update.state).isEqualTo(SignupState.Delivery(PHONE, BOTH_WAYS))
+        assertThat(update.state).isEqualTo(delivery())
         assertThat(update.commands).isEmpty()
     }
 
@@ -867,10 +876,12 @@ class SignupReducerTest {
 
         val update = reducer.handleOutcome(
             verifying,
-            SignupOutcome.Verified(SignupProgress.Continue(SignupNext.AskFor(SignupKind.Email))),
+            SignupOutcome.Verified(SignupProgress.Continue(SignupNext.AskFor(listOf(SignupKind.Email)))),
         )
 
-        assertThat(update.state).isEqualTo(SignupState.Entry(SignupKind.Email))
+        val form = update.state as SignupState.Form
+        assertThat(form.entryKind).isEqualTo(SignupKind.Email)
+        assertThat(form.draft.valueOf(SignupKind.Email)).isEmpty()
     }
 
     // endregion
@@ -929,7 +940,7 @@ class SignupReducerTest {
         val update = reducer.handleOutcome(resending, SignupOutcome.CodeSent(PHONE, fresh, PhoneDeliveryMethod.VOICE))
 
         assertThat(update.state).isEqualTo(
-            SignupState.Code(PHONE, fresh, PhoneDeliveryMethod.VOICE, resendSecondsLeft = RESEND_WAIT_SECONDS),
+            phoneCode(delivery = PhoneDeliveryMethod.VOICE).copy(challenge = fresh),
         )
         assertThat(update.commands).containsExactly(SignupCommand.CountDownResend)
     }
@@ -1025,7 +1036,7 @@ class SignupReducerTest {
             IDENTIFIER,
             typed,
             code(),
-            SignupIntent.SubmitIdentifier(IDENTIFIER),
+            SignupIntent.SubmitForm(listOf(IDENTIFIER)),
             SignupCommand.Identify(IDENTIFIER),
             SignupCommand.SendCode(IDENTIFIER, CHALLENGE, delivery = null),
             SignupOutcome.Identified(IDENTIFIER, CHALLENGE),
@@ -1058,7 +1069,7 @@ class SignupReducerTest {
             typed,
             delivery(),
             phoneCode(),
-            SignupIntent.SubmitIdentifier(PHONE),
+            SignupIntent.SubmitForm(listOf(PHONE)),
             SignupCommand.Identify(PHONE),
             SignupCommand.SendCode(PHONE, BOTH_WAYS, PhoneDeliveryMethod.TEXT),
             SignupCommand.ReplaceExpiredCode(PHONE, PhoneDeliveryMethod.TEXT),
@@ -1067,11 +1078,37 @@ class SignupReducerTest {
         ).forEach { assertThat(it.toString()).doesNotContain(NUMBER) }
     }
 
+    private fun draft(kind: SignupKind, value: String = "") = SignupDraft(
+        SignupRoles(listOf(kind)),
+        SignupNext.AskFor(listOf(kind)),
+        typed = listOfNotNull(SignupIdentifier(kind, value).takeIf { value.isNotEmpty() }),
+    )
+
+    private fun emailDraft() = draft(SignupKind.Email, ADDRESS)
+
+    private fun phoneDraft() = draft(SignupKind.Phone, NUMBER)
+
+    /** A form that is sending always holds what it sent. */
+    private fun form(
+        kind: SignupKind,
+        value: String,
+        isSubmitting: Boolean,
+        error: SignupError.Fixable?,
+    ): SignupState.Form {
+        val sent = if (kind == SignupKind.Email) ADDRESS else NUMBER
+        return SignupState.Form(
+            draft(kind, value.ifEmpty { if (isSubmitting) sent else "" }),
+            entryKind = kind,
+            isSubmitting = isSubmitting,
+            error = error?.let { SignupFieldError(kind, it) },
+        )
+    }
+
     private fun entry(
         value: String = "",
         isSubmitting: Boolean = false,
         error: SignupError.Fixable? = null,
-    ) = SignupState.Entry(SignupKind.Email, value, isSubmitting, error)
+    ) = form(SignupKind.Email, value, isSubmitting, error)
 
     private fun code(
         phase: CodePhase = CodePhase.Ready,
@@ -1081,6 +1118,7 @@ class SignupReducerTest {
         IDENTIFIER,
         CHALLENGE,
         delivery = null,
+        draft = emailDraft(),
         phase = phase,
         error = error,
         resendSecondsLeft = secondsLeft,
@@ -1090,13 +1128,13 @@ class SignupReducerTest {
         value: String = "",
         isSubmitting: Boolean = false,
         error: SignupError.Fixable? = null,
-    ) = SignupState.Entry(SignupKind.Phone, value, isSubmitting, error)
+    ) = form(SignupKind.Phone, value, isSubmitting, error)
 
     private fun delivery(
         challenge: SignupChallenge = BOTH_WAYS,
         isSubmitting: Boolean = false,
         error: SignupError.Fixable? = null,
-    ) = SignupState.Delivery(PHONE, challenge, isSubmitting, error)
+    ) = SignupState.Delivery(PHONE, challenge, phoneDraft(), isSubmitting, error)
 
     private fun phoneCode(
         delivery: PhoneDeliveryMethod? = PhoneDeliveryMethod.TEXT,
@@ -1107,6 +1145,7 @@ class SignupReducerTest {
         PHONE,
         BOTH_WAYS,
         delivery,
+        phoneDraft(),
         phase,
         resendSecondsLeft = secondsLeft,
         isExpired = isExpired,
@@ -1121,5 +1160,6 @@ class SignupReducerTest {
         const val MASKED_NUMBER = "+1******4567"
         val PHONE = SignupIdentifier(SignupKind.Phone, NUMBER)
         val BOTH_WAYS = SignupChallenge(1, MASKED_NUMBER, listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))
+        val EMAIL_ROLES = SignupRoles(listOf(SignupKind.Email))
     }
 }

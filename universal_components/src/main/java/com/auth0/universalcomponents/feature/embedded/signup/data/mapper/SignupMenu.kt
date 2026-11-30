@@ -7,6 +7,7 @@ import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 
 // How the server's menu (`nextActions`) is read for sign-up. This is the only file that looks inside a `NextAction`
 // for it, so a new kind of identifier changes it and the screens, and nothing in between.
@@ -61,44 +62,48 @@ private fun NextAction.toSignupChallenge(): SignupChallenge? = when (this) {
     else -> null
 }
 
-/** What one sign-up requires, from `NextAction.Signup`. */
+/** What one sign-up asks for, from `NextAction.Signup`. */
 internal data class SignupOffer(
-    /** The required kinds this flow can render. */
-    val required: List<SignupKind>,
+    val roles: SignupRoles,
     /** The server requires a kind this flow has no screens for, so the sign-up can't be finished here. */
     val requiresUnsupportedKind: Boolean,
 ) {
-    /**
-     * Whether this flow can take the user to a created account. Exactly one identifier may be required until several
-     * are supported. An optional one is left out: the server lets the account be created without it.
-     */
-    val isSupported: Boolean get() = !requiresUnsupportedKind && required.size == 1
+    /** Whether this flow can take the user to a created account. Exactly one identifier may be required for now. */
+    val isSupported: Boolean get() = !requiresUnsupportedKind && roles.required.size == 1
 }
 
-/** The sign-up the server's menu offers, or null when it offers none. */
+/** The sign-up the server's menu offers, or null when it offers none. Optional kinds are left out for now. */
 internal fun List<NextAction>.toSignupOffer(): SignupOffer? {
     val signup = filterIsInstance<NextAction.Signup>().firstOrNull() ?: return null
     val required = signup.identifiers.filter { it.required }.map { it.type.toSignupKind() }
-    return SignupOffer(required.filterNotNull(), requiresUnsupportedKind = null in required)
+    return SignupOffer(
+        SignupRoles(required = SignupKind.entries.filter { it in required }),
+        requiresUnsupportedKind = null in required,
+    )
+}
+
+/** The kind a code goes to, when this action is an offer to send one. */
+private fun NextAction.challengeKind(): SignupKind? = when (this) {
+    is NextAction.ChallengeEmail -> SignupKind.Email
+    is NextAction.ChallengePhone -> SignupKind.Phone
+    else -> null
 }
 
 /** The server's menu, read for sign-up. */
 internal data class SignupMenu(
-    /**
-     * Kinds the server will take an entry for, the required ones first. Includes one still being verified: entering it
-     * again corrects it.
-     */
+    /** Kinds the server will take an entry for, the required ones first. Includes one still being verified. */
     val askedFor: List<SignupKind>,
-    /** A code the server will send now, or again. */
-    val challenge: SignupChallenge?,
+    /** The code the server will send for each kind it offers one for. */
+    val challenges: Map<SignupKind, SignupChallenge>,
     /** Every required identifier is verified: the account can be created. */
     val canConfirm: Boolean,
 ) {
-    /** One rule for every menu: create the account once it can be, else ask for what is still to be entered. */
+    fun challengeFor(kind: SignupKind): SignupChallenge? = challenges[kind]
+
     val next: SignupNext
         get() = when {
-            canConfirm -> SignupNext.ReadyToCreate
-            askedFor.isNotEmpty() -> SignupNext.AskFor(askedFor.first())
+            canConfirm -> SignupNext.ReadyToCreate(stillAskedFor = askedFor)
+            askedFor.isNotEmpty() -> SignupNext.AskFor(askedFor)
             else -> SignupNext.NothingToDo
         }
 }
@@ -107,8 +112,16 @@ internal data class SignupMenu(
  * [required] are the kinds this sign-up requires: the ones asked for first, since a connection that requires a phone and
  * allows an email must not start on the email.
  */
-internal fun List<NextAction>.toSignupMenu(required: List<SignupKind> = emptyList()): SignupMenu = SignupMenu(
-    askedFor = SignupKind.entries.filter { kind -> any { it.asksFor(kind) } }.sortedBy { it !in required },
-    challenge = firstNotNullOfOrNull { it.toSignupChallenge() },
-    canConfirm = any { it is NextAction.ConfirmSignup },
-)
+internal fun List<NextAction>.toSignupMenu(required: List<SignupKind> = emptyList()): SignupMenu {
+    val actions = this
+    return SignupMenu(
+        askedFor = SignupKind.entries.filter { kind -> actions.any { it.asksFor(kind) } }.sortedBy { it !in required },
+        challenges = buildMap {
+            actions.forEach { action ->
+                val kind = action.challengeKind() ?: return@forEach
+                if (kind !in this) action.toSignupChallenge()?.let { put(kind, it) }
+            }
+        },
+        canConfirm = actions.any { it is NextAction.ConfirmSignup },
+    )
+}
