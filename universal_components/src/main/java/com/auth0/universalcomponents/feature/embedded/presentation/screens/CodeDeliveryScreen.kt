@@ -34,11 +34,11 @@ import com.auth0.universalcomponents.presentation.ui.flow.FlowStepLayout
 import com.auth0.universalcomponents.theme.Auth0Theme
 
 /**
- * Asked once a phone number is accepted and takes both a text and a call: how does the user want the code? Sign-in and
- * sign-up show the same screen. The first of [ways] is chosen to begin with; [onContinue] gets the one chosen. [sentTo]
- * is the number as the server hid it, or what was typed, and [sentToFontFeatures] sets how it is drawn. [errorMessage]
- * sits under the choices. While [isLoading] the code is on its way: the choices and Edit are off and Continue spins. A
- * null [onEdit] hides Edit.
+ * Asked once a phone number is accepted and the server offers both a text and a call: how does the user want the code?
+ * Sign-in and sign-up show the same screen. The first of [ways] is chosen to begin with; [onContinue] gets the one
+ * chosen. [sentTo] is the number as the server hid it, or what was typed, and [sentToFontFeatures] sets how it is
+ * drawn. [errorMessage] sits under the choices. While [isLoading] the code is on its way: the choices and Edit are off
+ * and Continue spins. A null [onEdit] hides Edit.
  *
  * [onUsePassword] adds "OR" and "Continue with a password" under Continue, as on the code screen; [isOpeningPassword]
  * spins that button, and turns everything else off, while the password is on its way. [pinActionsToBottom] keeps

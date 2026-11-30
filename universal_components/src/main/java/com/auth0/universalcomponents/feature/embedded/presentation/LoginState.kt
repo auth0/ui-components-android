@@ -64,7 +64,7 @@ internal sealed interface LoginState {
     ) : LoginState
 
     /**
-     * A phone number that takes both a text and a call: the user chooses how to get the code, and Continue sends it that
+     * A phone offered both a text and a call: the user chooses how to get the code, and Continue sends it that
      * way. Shown instead of sending at once, so nothing goes out before the user asks. [ways] are in the server's order,
      * the first chosen to begin with. [sentTo] is as on the code screen. [canUsePassword] is whether the server also
      * offers a password, which the screen then offers instead, and [isOpeningPassword] spins that button; [isSubmitting]

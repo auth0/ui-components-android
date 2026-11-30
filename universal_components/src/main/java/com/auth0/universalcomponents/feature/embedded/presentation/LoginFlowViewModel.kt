@@ -228,7 +228,7 @@ internal class LoginFlowViewModel(
     }
 
     /**
-     * A phone number that takes both a text and a call is asked how it wants its code first; with one way, the code
+     * A phone offered both a text and a call is asked how it wants its code first; with one way, the code
      * goes that way at once.
      */
     private suspend fun follow(offer: List<LoginOption>, method: LoginOption, identifier: String) {
