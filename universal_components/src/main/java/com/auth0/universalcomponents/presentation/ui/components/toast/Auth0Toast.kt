@@ -72,19 +72,23 @@ internal fun ToastContent(
     // The card is the design's toast: full width up to a limit, at least 56 dp high, lifted. The compact one is only as
     // big as its words, with smaller corners and no shadow.
     val shape = if (isCard) Auth0Theme.shapes.large else Auth0Theme.shapes.small
-    val frame = if (isCard) {
+    // What goes outside the background, the background, then what goes inside it.
+    val outside = if (isCard) {
         Modifier
             .widthIn(max = sizes.toastMaxWidth)
             .fillMaxWidth()
             .shadow(ToastElevation, shape)
-            .background(surface, shape)
+    } else {
+        Modifier
+    }
+    val inside = if (isCard) {
+        Modifier
             .heightIn(min = sizes.toastMinHeight)
             .padding(horizontal = dimensions.spacingMd, vertical = dimensions.spacingSm)
     } else {
-        Modifier
-            .background(surface, shape)
-            .padding(dimensions.spacingMd)
+        Modifier.padding(dimensions.spacingMd)
     }
+    val frame = outside.background(surface, shape).then(inside)
 
     Row(
         // One thing to a screen reader: the words. The icon says nothing the words don't.
