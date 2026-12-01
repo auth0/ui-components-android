@@ -109,8 +109,8 @@ class EmbeddedSignupRepositoryImplTest {
         val opened = repository.open()
 
         assertThat(opened.next()).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Email)))
-        // Optional kinds aren't asked for yet.
-        assertThat((opened as Result.Success).data.roles).isEqualTo(SignupRoles(required = listOf(SignupKind.Email)))
+        assertThat((opened as Result.Success).data.roles)
+            .isEqualTo(SignupRoles(required = listOf(SignupKind.Email), optional = listOf(SignupKind.Phone)))
     }
 
     @Test
@@ -159,11 +159,15 @@ class EmbeddedSignupRepositoryImplTest {
     }
 
     @Test
-    fun `open - an email and a phone both required - is unavailable`() = runTest {
+    fun `open - an email and a phone both required - starts it, with both required`() = runTest {
         every { client.authorize(CONNECTION, any(), any(), any()) } returns
             step(signup(EMAIL to true, PHONE to true))
 
-        assertThat(repository.open().failure().error).isEqualTo(SignupError.Unavailable)
+        val opened = repository.open()
+
+        assertThat((opened as Result.Success).data.roles)
+            .isEqualTo(SignupRoles(required = listOf(SignupKind.Email, SignupKind.Phone)))
+        verify(exactly = 1) { client.signup() }
     }
 
     @Test

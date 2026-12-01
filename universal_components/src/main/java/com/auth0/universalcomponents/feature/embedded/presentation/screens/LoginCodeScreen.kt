@@ -21,6 +21,7 @@ import com.auth0.universalcomponents.feature.embedded.presentation.components.Lo
 import com.auth0.universalcomponents.presentation.ui.flow.FlowPrimaryButton
 import com.auth0.universalcomponents.presentation.ui.flow.FlowScreenHeader
 import com.auth0.universalcomponents.presentation.ui.flow.FlowStepLayout
+import com.auth0.universalcomponents.presentation.ui.flow.FlowTextButton
 import com.auth0.universalcomponents.theme.Auth0Theme
 
 /**
@@ -31,7 +32,8 @@ import com.auth0.universalcomponents.theme.Auth0Theme
  * [isResending] and [isOpeningPassword] lock the boxes and Verify while a new code or the password is on its way. Verify
  * and the password button spin when they are the request; Resend never does: it is off until the new code is out
  * and its wait starts again. [resendSecondsLeft] is the wait before Resend opens.
- * [onUsePassword] adds "OR" and "Continue with a password" under Resend. [subtitleFontFeatures] sets the subtitle's OpenType
+ * [onUsePassword] adds "OR" and "Continue with a password" under Resend. [onSkip] adds a quieter "Skip for now" link under
+ * Resend, off while a request is on its way. [subtitleFontFeatures] sets the subtitle's OpenType
  * features, to draw a number the server hid (`*********0128`) with every `*` the same size.
  */
 @Composable
@@ -53,6 +55,7 @@ internal fun LoginCodeScreen(
     onResend: (() -> Unit)? = null,
     resendTitle: String = stringResource(R.string.embedded_login_resend),
     onUsePassword: (() -> Unit)? = null,
+    onSkip: (() -> Unit)? = null,
 ) {
     var code by rememberSaveable { mutableStateOf("") }
     // Hidden once the user types after a refused code, shown again by the next Verify. Kept across a rotation, so a
@@ -101,7 +104,7 @@ internal fun LoginCodeScreen(
                 enabled = code.length == digitCount && !isBusy && !needsNewCode,
             )
         },
-        secondaryAction = if (onResend != null || onUsePassword != null) {
+        secondaryAction = if (onResend != null || onUsePassword != null || onSkip != null) {
             {
                 Column {
                     if (onResend != null) {
@@ -114,6 +117,15 @@ internal fun LoginCodeScreen(
                                 if (needsNewCode) code = ""
                                 onResend()
                             },
+                        )
+                    }
+                    if (onSkip != null) {
+                        FlowTextButton(
+                            title = stringResource(R.string.embedded_signup_skip),
+                            onClick = onSkip,
+                            enabled = !isBusy,
+                            style = Auth0Theme.typography.bodySmall,
+                            color = Auth0Theme.colors.foregroundLinkPrimary,
                         )
                     }
                     if (onUsePassword != null) {

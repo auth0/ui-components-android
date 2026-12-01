@@ -42,13 +42,13 @@ import java.util.Locale
 private const val MAX_PHONE_DIGITS = 15
 
 /** How many digits the number may have after [Country]'s dial code (which starts with a "+"). */
-private fun Country.maxNumberDigits(): Int = MAX_PHONE_DIGITS - (phoneCode.length - 1)
+internal fun Country.maxNumberDigits(): Int = MAX_PHONE_DIGITS - (phoneCode.length - 1)
 
 /** The country the field starts on when the device's is not in the list, as in the design. */
 private const val FALLBACK_COUNTRY_ISO = "US"
 
 /** The country the device is set to, or the one in [FALLBACK_COUNTRY_ISO] when the list has none like it. */
-private fun deviceCountry(): Country =
+internal fun deviceCountry(): Country =
     Country.forIso(Locale.getDefault().country)
         ?: Country.forIso(FALLBACK_COUNTRY_ISO)
         ?: Country.countries.first()
@@ -156,26 +156,30 @@ internal fun LoginPhoneScreen(
     }
 }
 
-/** The flag and dial code of the chosen country, with a chevron: tapping it opens the list. */
+/**
+ * The flag and dial code of the chosen country, with a chevron: tapping it opens the list. With no [onClick] the country
+ * is fixed, so it has neither the chevron nor a tap.
+ */
 @Composable
-private fun CountryChip(country: Country, enabled: Boolean, onClick: () -> Unit) {
+internal fun CountryChip(country: Country, enabled: Boolean, onClick: (() -> Unit)?) {
     val dimensions = Auth0Theme.dimensions
     val color = Auth0Theme.colors.textBold
+    val tap = onClick?.let { Modifier.clickable(enabled = enabled, role = Role.Button, onClick = it) } ?: Modifier
     Row(
-        modifier = Modifier
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(end = dimensions.spacingMd),
+        modifier = tap.padding(end = dimensions.spacingMd),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(dimensions.spacingXs),
     ) {
         Text(text = country.flagEmoji, fontSize = 20.sp)
         Text(text = country.phoneCode, style = Auth0Theme.typography.body, color = color)
-        Icon(
-            painter = painterResource(R.drawable.ic_chevron_down),
-            contentDescription = stringResource(R.string.select_country),
-            modifier = Modifier.size(dimensions.spacingMd),
-            tint = color,
-        )
+        if (onClick != null) {
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_down),
+                contentDescription = stringResource(R.string.select_country),
+                modifier = Modifier.size(dimensions.spacingMd),
+                tint = color,
+            )
+        }
     }
 }
 

@@ -68,17 +68,18 @@ internal data class SignupOffer(
     /** The server requires a kind this flow has no screens for, so the sign-up can't be finished here. */
     val requiresUnsupportedKind: Boolean,
 ) {
-    /** Whether this flow can take the user to a created account. Exactly one identifier may be required for now. */
-    val isSupported: Boolean get() = !requiresUnsupportedKind && roles.required.size == 1
+    /** Whether this flow can take the user to a created account: a kind is required, and each has screens here. */
+    val isSupported: Boolean get() = !requiresUnsupportedKind && roles.required.isNotEmpty()
 }
 
-/** The sign-up the server's menu offers, or null when it offers none. Optional kinds are left out for now. */
+/** The sign-up the server's menu offers, or null when it offers none. A kind with no screens here is left out. */
 internal fun List<NextAction>.toSignupOffer(): SignupOffer? {
     val signup = filterIsInstance<NextAction.Signup>().firstOrNull() ?: return null
     val required = signup.identifiers.filter { it.required }.map { it.type.toSignupKind() }
     // A kind listed twice counts once: SignupRoles keeps each kind once, in order.
+    val optional = signup.identifiers.filterNot { it.required }.mapNotNull { it.type.toSignupKind() }
     return SignupOffer(
-        SignupRoles(required = required.filterNotNull()),
+        SignupRoles(required = required.filterNotNull(), optional = optional),
         requiresUnsupportedKind = null in required,
     )
 }
