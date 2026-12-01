@@ -254,8 +254,9 @@ internal class SignupReducer {
     }
 
     /**
-     * What follows a verified code: the next identifier the user typed, sent by itself while the server still takes it;
-     * else the account, with the spinner kept on Verify; else the entry screen of the kind the server asks for.
+     * What follows a verified code. The next identifier the user typed is sent by itself while the server still takes it.
+     * With none left, the server's menu decides: the entry screen of a kind it asks for, or the account (the spinner
+     * stays on Verify), or nothing this flow can do.
      */
     private fun planNext(code: SignupState.Code): SignupUpdate {
         val next = code.draft.next

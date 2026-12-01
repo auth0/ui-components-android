@@ -346,6 +346,25 @@ class SignupFlowControlTest {
     }
 
     @Test
+    fun `the connection drops sending the held one - the verified code's resend never opens, so no wait is lost`() {
+        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
+        journey.outcome(SignupOutcome.RequestFailed(SignupError.Network))
+        val failed = journey.state
+
+        // Nothing waits behind the error screen: the verified code is never shown ready again.
+        val ticked = reducer.handleSecondsPassed(failed, seconds = 1)
+        assertThat(ticked.state).isEqualTo(failed)
+        assertThat(ticked.commands).isEmpty()
+
+        // After Try again the next identifier is on its way, so the old code's Resend can't be pressed.
+        journey.intent(SignupIntent.Retry)
+        val sending = journey.state
+        assertThat(journey.intent(SignupIntent.Resend).state).isEqualTo(sending)
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.Identify(PHONE))
+    }
+
+    @Test
     fun `the sign-up ends while the held one is sent - only start over follows`() {
         val journey = Journey().open(EMAIL_REQUIRED_PHONE_OPTIONAL).submit(EMAIL, PHONE).emailCodeSent()
         journey.verify(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Phone)))

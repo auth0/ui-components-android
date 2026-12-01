@@ -294,6 +294,25 @@ class EmbeddedSignupRepositoryImplTest {
     }
 
     @Test
+    fun `identify - a code on offer only for the other kind - fails with code not sent`() = runTest {
+        every { client.identify(ADDRESS, IdentifierType.EMAIL) } returns
+            step(challengePhone(at = 1, PhoneDeliveryMethod.TEXT))
+
+        assertThat(repository.identify(EMAIL_ADDRESS).failure().error).isEqualTo(SignupError.CodeNotSent)
+    }
+
+    @Test
+    fun `identify - a code on offer for each kind - returns the one for the kind identified`() = runTest {
+        every { client.identify(NUMBER, IdentifierType.PHONE) } returns
+            step(challengeEmail(at = 0), challengePhone(at = 1, PhoneDeliveryMethod.TEXT))
+
+        val challenge = (repository.identify(PHONE_NUMBER) as Result.Success).data
+
+        assertThat(challenge.index).isEqualTo(1)
+        assertThat(challenge.deliveries).containsExactly(PhoneDeliveryMethod.TEXT)
+    }
+
+    @Test
     fun `identify - the server calls the phone invalid - fails with invalid phone`() = runTest {
         every { client.identify(NUMBER, IdentifierType.PHONE) } returns failingWith(
             EmbeddedAuthError.InsufficientAuthorization(listOf(NextAction.IdentifyPhone), Reason.NONE),

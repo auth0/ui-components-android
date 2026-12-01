@@ -48,16 +48,16 @@ private fun NextAction.asksFor(kind: SignupKind): Boolean = when (kind) {
 }
 
 /**
- * The server's offer to send a code, when this action is one. A phone that lists no way to send it is no offer: there is
- * nothing to send. (The login treats that as a text.)
+ * The kind a code goes to and the server's offer to send it, when this action is one. A phone that lists no way to send
+ * it is no offer: there is nothing to send. (The login treats that as a text.)
  */
-private fun NextAction.toSignupChallenge(): SignupChallenge? = when (this) {
-    is NextAction.ChallengeEmail -> SignupChallenge(index)
+private fun NextAction.toSignupChallenge(): Pair<SignupKind, SignupChallenge>? = when (this) {
+    is NextAction.ChallengeEmail -> SignupKind.Email to SignupChallenge(index)
     is NextAction.ChallengePhone -> {
         val ways = PhoneDeliveryMethod.entries.filter { it in deliveryMethods }
         // A number the server hid completely (`*********`) tells the user nothing, so the screen shows what was typed.
         val named = identifier.takeIf { shown -> shown.any(Char::isDigit) }
-        if (ways.isEmpty()) null else SignupChallenge(index, sentTo = named, deliveries = ways)
+        if (ways.isEmpty()) null else SignupKind.Phone to SignupChallenge(index, sentTo = named, deliveries = ways)
     }
     else -> null
 }
@@ -76,17 +76,11 @@ internal data class SignupOffer(
 internal fun List<NextAction>.toSignupOffer(): SignupOffer? {
     val signup = filterIsInstance<NextAction.Signup>().firstOrNull() ?: return null
     val required = signup.identifiers.filter { it.required }.map { it.type.toSignupKind() }
+    // A kind listed twice counts once: SignupRoles keeps each kind once, in order.
     return SignupOffer(
-        SignupRoles(required = SignupKind.entries.filter { it in required }),
+        SignupRoles(required = required.filterNotNull()),
         requiresUnsupportedKind = null in required,
     )
-}
-
-/** The kind a code goes to, when this action is an offer to send one. */
-private fun NextAction.challengeKind(): SignupKind? = when (this) {
-    is NextAction.ChallengeEmail -> SignupKind.Email
-    is NextAction.ChallengePhone -> SignupKind.Phone
-    else -> null
 }
 
 /** The server's menu, read for sign-up. */
@@ -117,9 +111,9 @@ internal fun List<NextAction>.toSignupMenu(required: List<SignupKind> = emptyLis
     return SignupMenu(
         askedFor = SignupKind.entries.filter { kind -> actions.any { it.asksFor(kind) } }.sortedBy { it !in required },
         challenges = buildMap {
+            // The first offer for a kind is the one used.
             actions.forEach { action ->
-                val kind = action.challengeKind() ?: return@forEach
-                if (kind !in this) action.toSignupChallenge()?.let { put(kind, it) }
+                action.toSignupChallenge()?.let { (kind, challenge) -> if (kind !in this) put(kind, challenge) }
             }
         },
         canConfirm = actions.any { it is NextAction.ConfirmSignup },

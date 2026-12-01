@@ -23,6 +23,14 @@ class SignupMenuTest {
     }
 
     @Test
+    fun `offer - the same kind required twice - counts once`() {
+        val offer = listOf(signup(EMAIL to true, EMAIL to true)).toSignupOffer()
+
+        assertThat(offer?.roles?.required).containsExactly(SignupKind.Email)
+        assertThat(offer?.isSupported).isTrue()
+    }
+
+    @Test
     fun `offer - an email required - it can be finished here`() {
         val offer = listOf(signup(EMAIL to true)).toSignupOffer()
 

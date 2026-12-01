@@ -322,6 +322,74 @@ class SignupViewModelTest {
         coVerify(exactly = 1) { repository.replaceExpiredCode(PHONE, PhoneDeliveryMethod.TEXT) }
     }
 
+    @Test
+    fun `two identifiers - each code in turn - the second is sent by itself, then the account is created`() =
+        runTest {
+            twoRequired()
+            val effects = collectEffects()
+
+            startAtEmailCode()
+            viewModel.send(SignupIntent.SubmitCode(CODE))
+            advanceUntilIdle()
+
+            val phoneCode = viewModel.state.value as SignupState.Code
+            assertThat(phoneCode.identifier).isEqualTo(PHONE)
+            assertThat(phoneCode.challenge).isEqualTo(PHONE_CHALLENGE)
+            assertThat(phoneCode.draft.verified).containsExactly(SignupKind.Email)
+            coVerify(exactly = 0) { repository.createAccount() }
+
+            viewModel.send(SignupIntent.SubmitCode(CODE))
+            advanceUntilIdle()
+
+            assertThat(effects).containsExactly(SignupEffect.Authenticated(credentials))
+            coVerify(exactly = 1) { repository.identify(IDENTIFIER) }
+            coVerify(exactly = 1) { repository.identify(PHONE) }
+            coVerify(exactly = 1) { repository.createAccount() }
+        }
+
+    @Test
+    fun `two identifiers - the connection drops sending the second - try again sends it, not the first`() = runTest {
+        twoRequired()
+        coEvery { repository.identify(PHONE) } returnsMany listOf<Result<SignupChallenge, SignupFailure>>(
+            failure(SignupError.Network),
+            Result.Success(PHONE_CHALLENGE),
+        )
+
+        startAtEmailCode()
+        viewModel.send(SignupIntent.SubmitCode(CODE))
+        advanceUntilIdle()
+
+        val failed = viewModel.state.value as SignupState.Failed
+        assertThat(failed.retry).isInstanceOf(SignupRetry.ContinueAfterVerified::class.java)
+
+        viewModel.send(SignupIntent.Retry)
+        advanceUntilIdle()
+
+        assertThat((viewModel.state.value as SignupState.Code).identifier).isEqualTo(PHONE)
+        coVerify(exactly = 1) { repository.identify(IDENTIFIER) }
+        coVerify(exactly = 2) { repository.identify(PHONE) }
+    }
+
+    /** An email and a phone, both required: the email's code is checked first, and the phone's second. */
+    private fun twoRequired() {
+        val roles = SignupRoles(listOf(SignupKind.Email, SignupKind.Phone))
+        coEvery { repository.open() } returns Result.Success(SignupOpened(roles, SignupNext.AskFor(roles.all)))
+        coEvery { repository.identify(PHONE) } returns Result.Success(PHONE_CHALLENGE)
+        coEvery { repository.sendCode(PHONE_CHALLENGE, PhoneDeliveryMethod.TEXT) } returns Result.Success(Unit)
+        coEvery { repository.verify(CODE) } returnsMany listOf(
+            Result.Success(SignupProgress.Continue(SignupNext.AskFor(listOf(SignupKind.Phone)))),
+            Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate())),
+        )
+    }
+
+    /** The form is filled with both identifiers, and the email's code is on screen. */
+    private suspend fun kotlinx.coroutines.test.TestScope.startAtEmailCode() {
+        startAtEntry()
+        viewModel.send(SignupIntent.SubmitForm(listOf(IDENTIFIER, PHONE)))
+        advanceUntilIdle()
+        assertThat((viewModel.state.value as SignupState.Code).identifier).isEqualTo(IDENTIFIER)
+    }
+
     private fun opened(kind: SignupKind) =
         Result.Success(SignupOpened(SignupRoles(listOf(kind)), SignupNext.AskFor(listOf(kind))))
 
@@ -368,6 +436,11 @@ class SignupViewModelTest {
         val IDENTIFIER = SignupIdentifier(SignupKind.Email, ADDRESS)
         val CHALLENGE = SignupChallenge(index = 1)
         val PHONE = SignupIdentifier(SignupKind.Phone, "+15551234567")
+        val PHONE_CHALLENGE = SignupChallenge(
+            index = 2,
+            sentTo = "+1XXXXXX4567",
+            deliveries = listOf(PhoneDeliveryMethod.TEXT),
+        )
         val BOTH_WAYS = SignupChallenge(
             index = 1,
             sentTo = "+1XXXXXX4567",
