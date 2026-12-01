@@ -165,6 +165,7 @@ private fun SignupScreen(
             isLoading = state.isSubmitting,
             errorMessage = state.error?.text(state.identifier.kind),
             onEdit = onBack,
+            pinActionsToBottom = true,
         )
 
         is SignupState.Code -> LoginCodeScreen(

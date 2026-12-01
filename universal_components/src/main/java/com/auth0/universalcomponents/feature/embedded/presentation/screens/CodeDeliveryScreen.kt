@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,7 +43,7 @@ import com.auth0.universalcomponents.theme.Auth0Theme
  *
  * [onUsePassword] adds "OR" and "Continue with a password" under Continue, as on the code screen; [isOpeningPassword]
  * spins that button, and turns everything else off, while the password is on its way. [pinActionsToBottom] keeps
- * Continue at the foot of the screen, as sign-up has it; the login's screens put it under the choices.
+ * Continue at the foot of the screen, as sign-up has it; by default it sits under the choices, as on the login screens.
  */
 @Composable
 internal fun CodeDeliveryScreen(
@@ -56,7 +57,7 @@ internal fun CodeDeliveryScreen(
     onEdit: (() -> Unit)? = null,
     onUsePassword: (() -> Unit)? = null,
     isOpeningPassword: Boolean = false,
-    pinActionsToBottom: Boolean = true,
+    pinActionsToBottom: Boolean = false,
 ) {
     var chosen by rememberSaveable(ways) { mutableStateOf(ways.firstOrNull() ?: PhoneDeliveryMethod.TEXT) }
     val question = stringResource(R.string.embedded_signup_delivery_label)
@@ -130,6 +131,10 @@ private fun DeliveryChoices(
     val measurer = rememberTextMeasurer()
     val style = Auth0Theme.typography.label
     val titles = ways.map { stringResource(it.titleRes) }
+    // Measured again only when a name, the style or the density changes, not on every recomposition.
+    val widestPx = remember(titles, style, measurer) {
+        titles.maxOf { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width }
+    }
     val group = Modifier
         .fillMaxWidth()
         .selectableGroup()
@@ -138,9 +143,7 @@ private fun DeliveryChoices(
     BoxWithConstraints {
         val density = LocalDensity.current
         val share = (maxWidth - dimensions.spacingMd * (ways.size - 1)) / ways.size
-        val widest = with(density) {
-            titles.maxOf { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width.toDp() }
-        }
+        val widest = with(density) { widestPx.toDp() }
         // A button pads its name on both sides.
         if (widest + dimensions.spacingSm * 2 <= share) {
             Row(

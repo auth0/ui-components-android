@@ -253,7 +253,6 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
                 null
             },
             isOpeningPassword = plan.isOpeningPassword,
-            pinActionsToBottom = false,
         )
 
         is ScreenPlan.OtpCode -> LoginCodeScreen(

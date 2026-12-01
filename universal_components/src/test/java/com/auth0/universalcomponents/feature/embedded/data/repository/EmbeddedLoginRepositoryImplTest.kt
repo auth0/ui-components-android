@@ -426,6 +426,23 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
+    fun `startOtp - texted, then a call chosen instead - opens a new sign-in and calls`() = runTest {
+        every { client.identify(PHONE, IdentifierType.PHONE) } returns step(challengePhone(at = 3, TEXT, VOICE))
+        every { client.challengePhone(3, TEXT) } returns step(verifyOtp(OtpChannel.SMS, MASKED_PHONE))
+        every { client.challengePhone(3, VOICE) } returns step(verifyOtp(OtpChannel.VOICE, MASKED_PHONE))
+        repository.discover()
+        repository.identify(LoginOption.PhoneOtp, PHONE)
+        repository.startOtp(LoginOption.PhoneOtp, PHONE, TEXT)
+
+        assertThat(repository.startOtp(LoginOption.PhoneOtp, PHONE, VOICE))
+            .isEqualTo(Result.Success(CodeSent(MASKED_PHONE, VOICE)))
+
+        verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
+        verify(exactly = 1) { client.challengePhone(3, TEXT) }
+        verify(exactly = 1) { client.challengePhone(3, VOICE) }
+    }
+
+    @Test
     fun `startOtp - two phones, the first only takes calls - calls the first, as the server lists it`() = runTest {
         every { client.identify(PHONE, IdentifierType.PHONE) } returns
             step(challengePhone(at = 0, VOICE), challengePhone(at = 1, TEXT, VOICE))
