@@ -185,9 +185,8 @@
     <string name="embedded_signup_code_title_phone">Verify your phone number</string>
     <string name="embedded_signup_code_label_email">Email verification code</string>
     <string name="embedded_signup_code_label_phone">Phone verification code</string>
-    <string name="embedded_signup_skip">Skip for now</string>
-    <string name="embedded_signup_continue_without_email">Continue without the email address</string>
-    <string name="embedded_signup_continue_without_phone">Continue without the phone number</string>
+    <string name="embedded_signup_toast_email_verified">Email verified</string>
+    <string name="embedded_signup_toast_phone_verified">Phone number verified</string>
     <string name="embedded_signup_field_required">%1$s*</string>
     <string name="embedded_signup_field_optional">%1$s (Optional)</string>
     <string name="embedded_signup_field_required_description">%1$s, required</string>
@@ -206,6 +205,8 @@
     <string name="embedded_signup_error_too_many_codes_requested">Too many codes were requested. Please start again later.</string>
     <string name="embedded_signup_error_denied">We couldn\'t create your account. Please try again later.</string>
     <string name="embedded_signup_error_ended">We couldn\'t finish creating your account. Please start again.</string>
+    <string name="embedded_signup_error_identifier_rejected_email">That email address isn\'t valid. Please start again.</string>
+    <string name="embedded_signup_error_identifier_rejected_phone">That phone number isn\'t valid. Please start again.</string>
 
     <!-- MFA strings -->
     <string name="auth0_mfa_authenticator_list_headers_challenge_title">Verify it\'s you</string>

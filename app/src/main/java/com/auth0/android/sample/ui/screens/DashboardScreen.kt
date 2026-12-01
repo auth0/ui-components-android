@@ -31,6 +31,8 @@ import com.auth0.android.sample.R
 import com.auth0.android.sample.ui.components.NavigationGridCard
 import com.auth0.android.sample.ui.components.SectionHeader
 import com.auth0.android.sample.ui.theme.auth0ScreenBackground
+import com.auth0.universalcomponents.presentation.ui.components.toast.Auth0ToastHost
+import com.auth0.universalcomponents.presentation.ui.components.toast.Auth0ToastMessage
 import com.auth0.universalcomponents.theme.Auth0Theme
 
 enum class DashboardDestination(val label: String, val icon: Int) {
@@ -54,7 +56,9 @@ enum class DashboardDestination(val label: String, val icon: Int) {
 fun DashboardScreen(
     userName: String = "User",
     onNavigate: (DashboardDestination) -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    toast: Auth0ToastMessage? = null,
+    onToastDismiss: (Auth0ToastMessage) -> Unit = {}
 ) {
     val colors = Auth0Theme.colors
     val typography = Auth0Theme.typography
@@ -108,5 +112,7 @@ fun DashboardScreen(
                 )
             }
         }
+
+        Auth0ToastHost(message = toast, onDismiss = onToastDismiss)
     }
 }

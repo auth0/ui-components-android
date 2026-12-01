@@ -41,6 +41,9 @@ internal sealed interface SignupError {
     /** Refused before the account existed, for example by a pre-registration Action. */
     data object Denied : Fatal
 
+    /** The server closed its session over an email address or phone number it found wrong: nothing to fix on a screen. */
+    data class IdentifierRejected(val kind: SignupKind) : Fatal
+
     /** Anything else that closed the session, or an answer this flow has no screen for. */
     data object Ended : Fatal
 

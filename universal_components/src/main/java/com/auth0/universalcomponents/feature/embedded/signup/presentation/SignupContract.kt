@@ -49,10 +49,6 @@ internal data class SignupDraft(
     val pending: List<SignupIdentifier> get() = typed.filter { it.kind !in verified }
 
     fun valueOf(kind: SignupKind): String = typed.firstOrNull { it.kind == kind }?.value.orEmpty()
-
-    /** The account can be created without [kind]: it is optional, every required kind is verified, and the server agrees. */
-    fun canSkip(kind: SignupKind): Boolean = isSeveral && kind in roles.optional &&
-        verified.containsAll(roles.required) && next is SignupNext.ReadyToCreate
 }
 
 /** What the server turned down on the form, and the field it belongs to. */
@@ -82,8 +78,8 @@ internal sealed interface SignupState {
     data object Loading : SignupState
 
     /**
-     * The account is being created with no code screen to hold the spinner: after "Try again", after a skip, or when the
-     * server needs nothing more to create it. Back waits, because leaving now would make the account and drop its
+     * The account is being created with no code screen to hold the spinner: after "Try again", or when the server
+     * needs nothing more to create it. Back waits, because leaving now would make the account and drop its
      * credentials.
      */
     data object Creating : SignupState
@@ -140,13 +136,11 @@ internal sealed interface SignupState {
 
     /**
      * The sign-up couldn't go on, for [error], which is never one the user can fix on a field. [retry] says what
-     * "Try again" does; null means the sign-up is over and only "Start over" follows. [skip] is an optional kind the
-     * account can be created without instead.
+     * "Try again" does; null means the sign-up is over and only "Start over" follows.
      */
     data class Failed(
         val error: SignupError,
         val retry: SignupRetry? = null,
-        val skip: SignupKind? = null,
     ) : SignupState
 }
 
@@ -204,9 +198,6 @@ internal sealed interface SignupIntent {
 
     /** The button on the error screen, "Try again" or "Start over". */
     data object Retry : SignupIntent
-
-    /** Creates the account without the optional identifier on show. */
-    data object Skip : SignupIntent
 
     /** System back, the top-bar arrow, Edit on the code screen, or "Go back" when sign-up is unavailable. */
     data object Back : SignupIntent
@@ -289,10 +280,18 @@ internal sealed interface SignupCommand {
 /** What the host must do, once; sign-up never navigates. */
 internal sealed interface SignupEffect {
 
-    /** The account exists, or the identifier already had one: the credentials go to the app. */
-    data class Authenticated(val credentials: Credentials) : SignupEffect {
-        override fun toString(): String = "Authenticated"
+    /** The identifier already had an account, so the server signed that user in: the credentials go to the app. */
+    data class SignedIn(val credentials: Credentials) : SignupEffect {
+        override fun toString(): String = "SignedIn"
     }
+
+    /** The account was just created: the credentials go to the app, and then the app is told it is a new one. */
+    data class AccountCreated(val credentials: Credentials) : SignupEffect {
+        override fun toString(): String = "AccountCreated"
+    }
+
+    /** A code was accepted and the sign-up went on to another identifier: the screen that follows says so. */
+    data class Verified(val kind: SignupKind) : SignupEffect
 
     /** The user leaves sign-up: back to the login when it was opened from there, else out of the flow. */
     data object Exit : SignupEffect

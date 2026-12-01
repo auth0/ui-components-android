@@ -28,6 +28,12 @@ import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
  * identifiers included: the next one starts again.
  *
  * It looks as the login does, for the same [themeConfiguration] and [entry].
+ *
+ * [onAccountCreated] lets the app say an account was created on its next screen, for example with an
+ * "Account created" toast (`Auth0ToastHost`). It is called on the main thread, once, right after [onAuthenticated]
+ * returned with the credentials of an account the user just created, by every way one is created. It is not called
+ * when the server signed an existing user in instead, or when [onAuthenticated] throws. The default tells the app
+ * nothing. It is the last parameter, so a lambda written after the closing parenthesis is this one.
  */
 @Composable
 fun EmbeddedSignupScreen(
@@ -37,6 +43,7 @@ fun EmbeddedSignupScreen(
     modifier: Modifier = Modifier,
     themeConfiguration: Auth0ThemeConfiguration = Auth0ThemeConfiguration.Default,
     entry: EmbeddedEntryConfiguration = EmbeddedEntryConfiguration.Default,
+    onAccountCreated: () -> Unit = {},
 ) {
     Auth0Theme(configuration = themeConfiguration) {
         val viewModel: SignupViewModel = viewModel(
@@ -49,6 +56,7 @@ fun EmbeddedSignupScreen(
                 onAuthenticated = onAuthenticated,
                 onExit = onExit,
                 modifier = modifier,
+                onAccountCreated = onAccountCreated,
             )
         }
     }
