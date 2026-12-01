@@ -12,13 +12,13 @@ class Auth0ThemeTokensTest {
     private val dark = Auth0Color.dark()
 
     @Test
-    fun `light colors - the link and success colors of iOS`() {
+    fun `light colors - the link and success colors`() {
         assertThat(light.foregroundLinkPrimary).isEqualTo(Color(0xFF9921FE))
         assertThat(light.foregroundSuccess).isEqualTo(Color(0xFF218C4D))
     }
 
     @Test
-    fun `dark colors - lighter ones, as on iOS`() {
+    fun `dark colors - lighter ones`() {
         assertThat(dark.foregroundLinkPrimary).isEqualTo(Color(0xFFB570FF))
         assertThat(dark.foregroundSuccess).isEqualTo(Color(0xFF34D399))
     }
@@ -83,7 +83,7 @@ class Auth0ThemeTokensTest {
     }
 
     @Test
-    fun `default sizes - a 40 logo and a 44 status icon, as on iOS`() {
+    fun `default sizes - a 40 logo and a 44 status icon`() {
         val sizes = Auth0Sizes.default()
 
         assertThat(sizes.logoHeight).isEqualTo(40.dp)

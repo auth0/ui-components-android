@@ -12,6 +12,7 @@ fun EmbeddedLogin(
     onBack: () -> Unit,
     onAuthenticated: (Credentials) -> Unit,
     onMfaError: (MfaError) -> MfaErrorHandling,
+    onAccountCreated: () -> Unit,
     themeConfiguration: Auth0ThemeConfiguration,
 ) {
     EmbeddedLoginScreen(
@@ -20,6 +21,7 @@ fun EmbeddedLogin(
         onExit = onBack,
         themeConfiguration = themeConfiguration,
         onMfaError = onMfaError,
+        onAccountCreated = onAccountCreated,
     )
 }
 

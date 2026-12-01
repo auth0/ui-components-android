@@ -19,7 +19,7 @@ import com.auth0.universalcomponents.feature.embedded.presentation.components.re
 import com.auth0.universalcomponents.presentation.ui.flow.FlowPrimaryButton
 
 /** Lenient on purpose; the server has the final say. */
-private val EMAIL_PATTERN = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+internal val EMAIL_PATTERN = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
 
 /**
  * Collects the email the code or password is for. [onContinue] receives the trimmed email once it looks valid.

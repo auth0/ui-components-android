@@ -8,6 +8,7 @@ import com.auth0.universalcomponents.data.embeddedauth.StepAnswer
 import com.auth0.universalcomponents.data.embeddedauth.sdkException
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -41,6 +42,20 @@ class SignupErrorMapperTest {
         val sentence = "An error occurred when trying to authenticate with the server."
 
         assertThat(next(Reason.NONE, sentence).toSignupFailure()).isNull()
+    }
+
+    @Test
+    fun `a continuation with no reason and a sentence naming the value - is a wrong email or phone number`() {
+        val phone = next(Reason.NONE, "Invalid phone format.").toSignupFailure()
+        val email = next(Reason.NONE, "Invalid email address.").toSignupFailure()
+
+        assertThat(phone?.error).isEqualTo(SignupError.InvalidPhone)
+        assertThat(email?.error).isEqualTo(SignupError.InvalidEmail)
+    }
+
+    @Test
+    fun `a continuation about a code that mentions the email - is just the next menu`() {
+        assertThat(next(Reason.NONE, "Invalid code. Check your email.").toSignupFailure()).isNull()
     }
 
     @Test
@@ -112,6 +127,24 @@ class SignupErrorMapperTest {
             EmbeddedAuthError.SessionExpired,
             EmbeddedAuthError.NoEligibleFactors,
         ).forEach { assertThat(failed(it).error).isEqualTo(SignupError.Ended) }
+    }
+
+    @Test
+    fun `a bad request naming the phone number or the email - ends the sign-up in that value's words`() {
+        val phone = failed(EmbeddedAuthError.InvalidRequest, description = "Invalid phone format.")
+        val email = failed(EmbeddedAuthError.InvalidRequest, description = "invalid email")
+
+        assertThat(phone.error).isEqualTo(SignupError.IdentifierRejected(SignupKind.Phone))
+        assertThat(email.error).isEqualTo(SignupError.IdentifierRejected(SignupKind.Email))
+        assertThat(phone.error).isInstanceOf(SignupError.Fatal::class.java)
+        assertThat(phone.cause).isInstanceOf(EmbeddedAuthException::class.java)
+    }
+
+    @Test
+    fun `a bad request about a code that mentions the email - still ends the sign-up the general way`() {
+        val failure = failed(EmbeddedAuthError.InvalidRequest, description = "Invalid code. Check your email.")
+
+        assertThat(failure.error).isEqualTo(SignupError.Ended)
     }
 
     @Test

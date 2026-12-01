@@ -23,18 +23,27 @@ class SignupMenuTest {
     }
 
     @Test
-    fun `offer - an email required - it can be finished here`() {
-        val offer = listOf(signup(EMAIL to true)).toSignupOffer()
+    fun `offer - the same kind required twice - counts once`() {
+        val offer = listOf(signup(EMAIL to true, EMAIL to true)).toSignupOffer()
 
-        assertThat(offer?.required).containsExactly(SignupKind.Email)
+        assertThat(offer?.roles?.required).containsExactly(SignupKind.Email)
         assertThat(offer?.isSupported).isTrue()
     }
 
     @Test
-    fun `offer - an optional kind besides the required email - is left out`() {
+    fun `offer - an email required - it can be finished here`() {
+        val offer = listOf(signup(EMAIL to true)).toSignupOffer()
+
+        assertThat(offer?.roles?.required).containsExactly(SignupKind.Email)
+        assertThat(offer?.isSupported).isTrue()
+    }
+
+    @Test
+    fun `offer - an optional kind besides the required email - is read, and one with no screens is left out`() {
         val offer = listOf(signup(EMAIL to true, PHONE to false, USERNAME to false)).toSignupOffer()
 
-        assertThat(offer?.required).containsExactly(SignupKind.Email)
+        assertThat(offer?.roles?.required).containsExactly(SignupKind.Email)
+        assertThat(offer?.roles?.optional).containsExactly(SignupKind.Phone)
         assertThat(offer?.isSupported).isTrue()
     }
 
@@ -42,7 +51,7 @@ class SignupMenuTest {
     fun `offer - a phone required - it can be finished here`() {
         val offer = listOf(signup(PHONE to true)).toSignupOffer()
 
-        assertThat(offer?.required).containsExactly(SignupKind.Phone)
+        assertThat(offer?.roles?.required).containsExactly(SignupKind.Phone)
         assertThat(offer?.isSupported).isTrue()
     }
 
@@ -50,7 +59,8 @@ class SignupMenuTest {
     fun `offer - a phone required and an email allowed - only the phone is required`() {
         val offer = listOf(signup(EMAIL to false, PHONE to true)).toSignupOffer()
 
-        assertThat(offer?.required).containsExactly(SignupKind.Phone)
+        assertThat(offer?.roles?.required).containsExactly(SignupKind.Phone)
+        assertThat(offer?.roles?.optional).containsExactly(SignupKind.Email)
         assertThat(offer?.isSupported).isTrue()
     }
 
@@ -63,8 +73,11 @@ class SignupMenuTest {
     }
 
     @Test
-    fun `offer - an email and a phone both required - it can't be finished here`() {
-        assertThat(listOf(signup(EMAIL to true, PHONE to true)).toSignupOffer()?.isSupported).isFalse()
+    fun `offer - an email and a phone both required - it can be finished here`() {
+        val offer = listOf(signup(EMAIL to true, PHONE to true)).toSignupOffer()
+
+        assertThat(offer?.roles?.required).containsExactly(SignupKind.Email, SignupKind.Phone).inOrder()
+        assertThat(offer?.isSupported).isTrue()
     }
 
     @Test
@@ -81,21 +94,53 @@ class SignupMenuTest {
         val menu = listOf<NextAction>(NextAction.IdentifyEmail).toSignupMenu()
 
         assertThat(menu.askedFor).containsExactly(SignupKind.Email)
-        assertThat(menu.next).isEqualTo(SignupNext.AskFor(SignupKind.Email))
+        assertThat(menu.next).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Email)))
     }
 
     @Test
     fun `menu - a code the server will send - is found`() {
         val menu = listOf<NextAction>(challengeEmail(at = 3)).toSignupMenu()
 
-        assertThat(menu.challenge).isEqualTo(SignupChallenge(index = 3))
+        assertThat(menu.challengeFor(SignupKind.Email)).isEqualTo(SignupChallenge(index = 3))
     }
 
     @Test
     fun `menu - the first code on offer - is the one`() {
         val menu = listOf<NextAction>(challengeEmail(at = 1), challengeEmail(at = 2)).toSignupMenu()
 
-        assertThat(menu.challenge).isEqualTo(SignupChallenge(index = 1))
+        assertThat(menu.challengeFor(SignupKind.Email)).isEqualTo(SignupChallenge(index = 1))
+    }
+
+    @Test
+    fun `menu - a code on offer for each kind - each is found by the kind it goes to`() {
+        val menu = listOf(challengePhone(1, PhoneDeliveryMethod.TEXT), challengeEmail(at = 0)).toSignupMenu()
+
+        assertThat(menu.challengeFor(SignupKind.Email)).isEqualTo(SignupChallenge(index = 0))
+        assertThat(menu.challengeFor(SignupKind.Phone)?.index).isEqualTo(1)
+    }
+
+    @Test
+    fun `menu - both required and both asked for - the form asks for both, the email first`() {
+        val menu = listOf<NextAction>(NextAction.IdentifyPhone, NextAction.IdentifyEmail)
+            .toSignupMenu(required = listOf(SignupKind.Email, SignupKind.Phone))
+
+        assertThat(menu.next).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Email, SignupKind.Phone)))
+    }
+
+    @Test
+    fun `menu - one required and one optional - asks for the required one first`() {
+        val actions = listOf<NextAction>(NextAction.IdentifyEmail, NextAction.IdentifyPhone)
+
+        assertThat(actions.toSignupMenu(required = listOf(SignupKind.Phone)).next)
+            .isEqualTo(SignupNext.AskFor(listOf(SignupKind.Phone, SignupKind.Email)))
+    }
+
+    @Test
+    fun `menu - the first of two required is verified - only the other is asked for`() {
+        val menu = listOf<NextAction>(NextAction.IdentifyPhone)
+            .toSignupMenu(required = listOf(SignupKind.Email, SignupKind.Phone))
+
+        assertThat(menu.next).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Phone)))
     }
 
     @Test
@@ -103,8 +148,8 @@ class SignupMenuTest {
         val menu = listOf<NextAction>(NextAction.IdentifyPhone).toSignupMenu()
 
         assertThat(menu.askedFor).containsExactly(SignupKind.Phone)
-        assertThat(menu.challenge).isNull()
-        assertThat(menu.next).isEqualTo(SignupNext.AskFor(SignupKind.Phone))
+        assertThat(menu.challengeFor(SignupKind.Phone)).isNull()
+        assertThat(menu.next).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Phone)))
     }
 
     @Test
@@ -112,33 +157,33 @@ class SignupMenuTest {
         val ways = arrayOf(PhoneDeliveryMethod.VOICE, PhoneDeliveryMethod.TEXT)
         val menu = listOf(challengePhone(2, *ways), NextAction.IdentifyPhone).toSignupMenu()
 
-        assertThat(menu.challenge).isEqualTo(
+        assertThat(menu.challengeFor(SignupKind.Phone)).isEqualTo(
             SignupChallenge(
                 index = 2,
                 sentTo = MASKED_NUMBER,
                 deliveries = listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE),
             ),
         )
-        assertThat(menu.challenge?.firstDelivery).isEqualTo(PhoneDeliveryMethod.TEXT)
+        assertThat(menu.challengeFor(SignupKind.Phone)?.firstDelivery).isEqualTo(PhoneDeliveryMethod.TEXT)
     }
 
     @Test
     fun `menu - a number that only takes calls - is called first`() {
         val menu = listOf<NextAction>(challengePhone(0, PhoneDeliveryMethod.VOICE)).toSignupMenu()
 
-        assertThat(menu.challenge?.firstDelivery).isEqualTo(PhoneDeliveryMethod.VOICE)
+        assertThat(menu.challengeFor(SignupKind.Phone)?.firstDelivery).isEqualTo(PhoneDeliveryMethod.VOICE)
     }
 
     @Test
     fun `menu - a phone code listing no way to send it - is no offer`() {
-        assertThat(listOf<NextAction>(challengePhone(0)).toSignupMenu().challenge).isNull()
+        assertThat(listOf<NextAction>(challengePhone(0)).toSignupMenu().challengeFor(SignupKind.Phone)).isNull()
     }
 
     @Test
     fun `menu - a number the server hid completely - names none`() {
         val hidden = challengePhone(0, PhoneDeliveryMethod.TEXT, masked = "+*********")
 
-        assertThat(listOf<NextAction>(hidden).toSignupMenu().challenge?.sentTo).isNull()
+        assertThat(listOf<NextAction>(hidden).toSignupMenu().challengeFor(SignupKind.Phone)?.sentTo).isNull()
     }
 
     @Test
@@ -149,7 +194,7 @@ class SignupMenuTest {
         assertThat(actions.toSignupMenu(required = listOf(SignupKind.Phone)).askedFor)
             .containsExactly(SignupKind.Phone, SignupKind.Email).inOrder()
         assertThat(actions.toSignupMenu(required = listOf(SignupKind.Phone)).next)
-            .isEqualTo(SignupNext.AskFor(SignupKind.Phone))
+            .isEqualTo(SignupNext.AskFor(listOf(SignupKind.Phone, SignupKind.Email)))
     }
 
     @Test
@@ -157,7 +202,7 @@ class SignupMenuTest {
         val menu = listOf(NextAction.IdentifyEmail, NextAction.ConfirmSignup).toSignupMenu()
 
         assertThat(menu.canConfirm).isTrue()
-        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate)
+        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Email)))
     }
 
     @Test
@@ -165,7 +210,7 @@ class SignupMenuTest {
         val menu = listOf(NextAction.IdentifyUsername).toSignupMenu()
 
         assertThat(menu.askedFor).isEmpty()
-        assertThat(menu.challenge).isNull()
+        assertThat(menu.challenges).isEmpty()
         assertThat(menu.next).isEqualTo(SignupNext.NothingToDo)
     }
 

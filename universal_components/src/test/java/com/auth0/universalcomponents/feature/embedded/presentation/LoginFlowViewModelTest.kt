@@ -1,10 +1,13 @@
 package com.auth0.universalcomponents.feature.embedded.presentation
 
+import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.domain.network.Result
+import com.auth0.universalcomponents.feature.embedded.domain.model.CodeSent
 import com.auth0.universalcomponents.feature.embedded.domain.model.EmbeddedLoginError
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginFailure
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
+import com.auth0.universalcomponents.feature.embedded.domain.model.PhoneCodeChoice
 import com.auth0.universalcomponents.feature.embedded.domain.repository.EmbeddedLoginRepository
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.MfaErrorHandling
@@ -63,7 +66,8 @@ class LoginFlowViewModelTest {
         Dispatchers.setMain(testDispatcher)
         repository = mockk()
         coEvery { repository.discover() } returns Result.Success(listOf(LoginOption.EmailOtp))
-        coEvery { repository.startOtp(any(), any()) } returns Result.Success(null)
+        coEvery { repository.startOtp(any(), any(), any()) } returns Result.Success(CodeSent())
+        coEvery { repository.phoneCodeChoice() } returns null
         // Who is identified decides what the server offers: a code to an email or a phone, a password to a username.
         coEvery { repository.identify(LoginOption.EmailOtp, any()) } returns Result.Success(listOf(LoginOption.EmailOtp))
         coEvery { repository.identify(LoginOption.PhoneOtp, any()) } returns Result.Success(listOf(LoginOption.PhoneOtp))
@@ -212,15 +216,15 @@ class LoginFlowViewModelTest {
     @Test
     fun `submit email - while sending - stays on email with Continue spinning`() = runTest {
         startAtEmail()
-        val sent = CompletableDeferred<String?>()
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } coAnswers { Result.Success(sent.await()) }
+        val sent = CompletableDeferred<CodeSent>()
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } coAnswers { Result.Success(sent.await()) }
 
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.EmailOtp, EMAIL))
         runCurrent()
 
         assertThat(viewModel.loginState.value)
             .isEqualTo(LoginState.CollectOtpIdentifier(value = EMAIL, isSubmitting = true))
-        sent.complete(null)
+        sent.complete(CodeSent())
         advanceUntilIdle()
     }
 
@@ -233,13 +237,14 @@ class LoginFlowViewModelTest {
 
         assertThat(viewModel.loginState.value)
             .isEqualTo(LoginState.CollectOtpCode(EMAIL, resendSecondsLeft = COOLDOWN_SECONDS))
-        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) }
     }
 
     @Test
     fun `submit email - fails for good - retry returns to email with the typed email`() = runTest {
         startAtEmail()
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } returns failure(EmbeddedLoginError.Unknown("debug output"))
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } returns
+            failure(EmbeddedLoginError.Unknown("debug output"))
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.EmailOtp, EMAIL))
         advanceUntilIdle()
         assertThat(viewModel.loginState.value).isInstanceOf(LoginState.Failed::class.java)
@@ -257,7 +262,7 @@ class LoginFlowViewModelTest {
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.EmailOtp, OTHER_EMAIL))
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { repository.startOtp(LoginOption.EmailOtp, OTHER_EMAIL) }
+        coVerify(exactly = 0) { repository.startOtp(LoginOption.EmailOtp, OTHER_EMAIL, any()) }
     }
 
     // endregion
@@ -301,13 +306,13 @@ class LoginFlowViewModelTest {
     @Test
     fun `switch - while the email code is being sent - is ignored`() = runTest {
         startWithMethods(LoginOption.EmailOtp, LoginOption.PhoneOtp)
-        val sent = CompletableDeferred<String?>()
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } coAnswers { Result.Success(sent.await()) }
+        val sent = CompletableDeferred<CodeSent>()
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } coAnswers { Result.Success(sent.await()) }
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.EmailOtp, EMAIL))
         runCurrent()
 
         viewModel.send(LoginIntent.SwitchMethod(LoginOption.PhoneOtp))
-        sent.complete(null)
+        sent.complete(CodeSent())
         runCurrent()
 
         assertThat(viewModel.loginState.value)
@@ -337,7 +342,7 @@ class LoginFlowViewModelTest {
 
         assertThat(viewModel.loginState.value)
             .isEqualTo(LoginState.CollectOtpCode(NUMBER, LoginOption.PhoneOtp, resendSecondsLeft = COOLDOWN_SECONDS))
-        coVerify(exactly = 1) { repository.startOtp(LoginOption.PhoneOtp, NUMBER) }
+        coVerify(exactly = 1) { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) }
     }
 
     @Test
@@ -347,7 +352,7 @@ class LoginFlowViewModelTest {
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.EmailOtp, EMAIL))
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { repository.startOtp(any(), any()) }
+        coVerify(exactly = 0) { repository.startOtp(any(), any(), any()) }
         assertThat(viewModel.loginState.value)
             .isEqualTo(LoginState.CollectOtpIdentifier(LoginOption.PhoneOtp, isFirst = false))
     }
@@ -356,7 +361,7 @@ class LoginFlowViewModelTest {
     fun `submit phone - fails for good - retry returns to phone with the number kept`() = runTest {
         startAtPhone()
         val error = EmbeddedLoginError.Unknown("debug output")
-        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER) } returns failure(error)
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } returns failure(error)
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
         advanceUntilIdle()
         assertThat(viewModel.loginState.value).isInstanceOf(LoginState.Failed::class.java)
@@ -372,7 +377,7 @@ class LoginFlowViewModelTest {
     fun `submit phone - server refuses the number - shows it full-screen, retry returns to phone with the number kept`() = runTest {
         startAtPhone()
         val error = EmbeddedLoginError.InvalidIdentifier(LoginOption.PhoneOtp)
-        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER) } returns failure(error)
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } returns failure(error)
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
         advanceUntilIdle()
         assertThat(viewModel.loginState.value).isInstanceOf(LoginState.Failed::class.java)
@@ -400,7 +405,7 @@ class LoginFlowViewModelTest {
     fun `submit phone - with a country, fails for good - retry shows that country again`() = runTest {
         startAtPhone()
         val error = EmbeddedLoginError.Unknown("debug output")
-        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER) } returns failure(error)
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } returns failure(error)
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER, CANADA))
         advanceUntilIdle()
 
@@ -414,7 +419,8 @@ class LoginFlowViewModelTest {
     @Test
     fun `submit phone - code sent - the code step carries where the server says it went`() = runTest {
         startAtPhone()
-        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER) } returns Result.Success("XXXXXXXXX0128")
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } returns
+            Result.Success(CodeSent("XXXXXXXXX0128", PhoneDeliveryMethod.TEXT))
 
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
         runCurrent()
@@ -425,6 +431,7 @@ class LoginFlowViewModelTest {
                 LoginOption.PhoneOtp,
                 resendSecondsLeft = COOLDOWN_SECONDS,
                 sentTo = "XXXXXXXXX0128",
+                delivery = PhoneDeliveryMethod.TEXT,
             ),
         )
     }
@@ -432,7 +439,8 @@ class LoginFlowViewModelTest {
     @Test
     fun `submit phone - code step - keeps where it went through a failed check and Try again`() = runTest {
         startAtPhone()
-        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER) } returns Result.Success("XXXXXXXXX0128")
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } returns
+            Result.Success(CodeSent("XXXXXXXXX0128", PhoneDeliveryMethod.TEXT))
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
         advanceUntilIdle()
         coEvery { repository.verifyOtp(CODE) } returns failure(EmbeddedLoginError.Network, canRetryStep = true)
@@ -448,7 +456,8 @@ class LoginFlowViewModelTest {
     @Test
     fun `resend - phone code - keeps where it went`() = runTest {
         startAtPhone()
-        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER) } returns Result.Success("XXXXXXXXX0128")
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } returns
+            Result.Success(CodeSent("XXXXXXXXX0128", PhoneDeliveryMethod.TEXT))
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
         advanceUntilIdle()
 
@@ -465,9 +474,168 @@ class LoginFlowViewModelTest {
         viewModel.send(LoginIntent.Resend)
         runCurrent()
 
-        coVerify(exactly = 2) { repository.startOtp(LoginOption.PhoneOtp, NUMBER) }
+        coVerify(exactly = 2) { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) }
         assertThat(viewModel.loginState.value)
             .isEqualTo(LoginState.CollectOtpCode(NUMBER, LoginOption.PhoneOtp, resendSecondsLeft = COOLDOWN_SECONDS))
+    }
+
+    // Voice codes: a number that takes a text and a call is asked how, in the server's order.
+
+    @Test
+    fun `submit phone - takes a text and a call - asks how to get the code, and sends nothing yet`() = runTest {
+        startAtPhone()
+        offerBothWays()
+
+        viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(CHOICE)
+        coVerify(exactly = 0) { repository.startOtp(any(), any(), any()) }
+    }
+
+    @Test
+    fun `submit phone - takes only calls - calls it at once, with no choice to make`() = runTest {
+        startAtPhone()
+        coEvery { repository.phoneCodeChoice() } returns PhoneCodeChoice(MASKED, listOf(PhoneDeliveryMethod.VOICE))
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, null) } returns
+            Result.Success(CodeSent(MASKED, PhoneDeliveryMethod.VOICE))
+
+        viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
+        runCurrent()
+
+        val step = viewModel.loginState.value as LoginState.CollectOtpCode
+        assertThat(step.delivery).isEqualTo(PhoneDeliveryMethod.VOICE)
+        assertThat(step.askedIn).isNull()
+    }
+
+    @Test
+    fun `choose delivery - a call - sends it that way, and the code step says so`() = runTest {
+        startAtChoice()
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, PhoneDeliveryMethod.VOICE) } returns
+            Result.Success(CodeSent(MASKED, PhoneDeliveryMethod.VOICE))
+
+        viewModel.send(LoginIntent.ChooseDelivery(PhoneDeliveryMethod.VOICE))
+        runCurrent()
+
+        assertThat(viewModel.loginState.value).isEqualTo(
+            LoginState.CollectOtpCode(
+                NUMBER,
+                LoginOption.PhoneOtp,
+                resendSecondsLeft = COOLDOWN_SECONDS,
+                sentTo = MASKED,
+                delivery = PhoneDeliveryMethod.VOICE,
+                askedIn = CHOICE,
+            ),
+        )
+    }
+
+    @Test
+    fun `choose delivery - while it is being sent - a second tap sends nothing more`() = runTest {
+        startAtChoice()
+        val sent = CompletableDeferred<CodeSent>()
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } coAnswers { Result.Success(sent.await()) }
+
+        viewModel.send(LoginIntent.ChooseDelivery(PhoneDeliveryMethod.TEXT))
+        runCurrent()
+        assertThat(viewModel.loginState.value).isEqualTo(CHOICE.copy(isSubmitting = true))
+        viewModel.send(LoginIntent.ChooseDelivery(PhoneDeliveryMethod.VOICE))
+        sent.complete(CodeSent(MASKED, PhoneDeliveryMethod.TEXT))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { repository.startOtp(any(), any(), any()) }
+    }
+
+    @Test
+    fun `choose delivery - too many attempts - stays on the choice with the error`() = runTest {
+        startAtChoice()
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, PhoneDeliveryMethod.VOICE) } returns
+            failure(EmbeddedLoginError.TooManyAttempts)
+
+        viewModel.send(LoginIntent.ChooseDelivery(PhoneDeliveryMethod.VOICE))
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(CHOICE.copy(error = EmbeddedLoginError.TooManyAttempts))
+    }
+
+    @Test
+    fun `resend - after a call - calls again`() = runTest {
+        startAtChoice()
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, PhoneDeliveryMethod.VOICE) } returns
+            Result.Success(CodeSent(MASKED, PhoneDeliveryMethod.VOICE))
+        viewModel.send(LoginIntent.ChooseDelivery(PhoneDeliveryMethod.VOICE))
+        advanceUntilIdle()
+
+        viewModel.send(LoginIntent.Resend)
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { repository.startOtp(LoginOption.PhoneOtp, NUMBER, PhoneDeliveryMethod.VOICE) }
+        assertThat((viewModel.loginState.value as LoginState.CollectOtpCode).askedIn).isEqualTo(CHOICE)
+    }
+
+    @Test
+    fun `back - from a code the user chose how to get - returns to the choice, then to the number`() = runTest {
+        startAtChoice()
+        viewModel.send(LoginIntent.ChooseDelivery(PhoneDeliveryMethod.TEXT))
+        advanceUntilIdle()
+
+        assertThat(viewModel.goBack()).isTrue()
+        assertThat(viewModel.loginState.value).isEqualTo(CHOICE)
+
+        assertThat(viewModel.goBack()).isTrue()
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(LoginState.CollectOtpIdentifier(LoginOption.PhoneOtp, NUMBER, isFirst = false))
+    }
+
+    @Test
+    fun `use password - on the choice - asks for the password on a new sign-in`() = runTest {
+        startAtChoice(offer = listOf(LoginOption.PhoneOtp, LoginOption.Password))
+
+        viewModel.send(LoginIntent.UsePassword)
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(
+            LoginState.CollectPassword(
+                NUMBER,
+                LoginOption.PhoneOtp,
+                canSendCode = true,
+                codeDelivery = PhoneDeliveryMethod.TEXT,
+            ),
+        )
+        coVerify(exactly = 2) { repository.identify(LoginOption.PhoneOtp, NUMBER) }
+        coVerify(exactly = 0) { repository.startOtp(any(), any(), any()) }
+    }
+
+    @Test
+    fun `use password - on a choice with no password offered - is ignored`() = runTest {
+        startAtChoice()
+
+        viewModel.send(LoginIntent.UsePassword)
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(CHOICE)
+        coVerify(exactly = 1) { repository.identify(LoginOption.PhoneOtp, NUMBER) }
+    }
+
+    @Test
+    fun `submit phone - password leads, calls first - the code button calls, with no choice to make`() = runTest {
+        startAtPhone()
+        coEvery { repository.identify(LoginOption.PhoneOtp, NUMBER) } returns
+            Result.Success(listOf(LoginOption.Password, LoginOption.PhoneOtp))
+        coEvery { repository.phoneCodeChoice() } returns
+            PhoneCodeChoice(MASKED, listOf(PhoneDeliveryMethod.VOICE, PhoneDeliveryMethod.TEXT))
+        viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
+        advanceUntilIdle()
+        assertThat((viewModel.loginState.value as LoginState.CollectPassword).codeDelivery)
+            .isEqualTo(PhoneDeliveryMethod.VOICE)
+
+        viewModel.send(LoginIntent.SendCode)
+        advanceUntilIdle()
+
+        // The server's first way, as the button said; Back from that code skips a choice the user never saw.
+        coVerify(exactly = 1) { repository.startOtp(LoginOption.PhoneOtp, NUMBER, null) }
+        assertThat(viewModel.goBack()).isTrue()
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(LoginState.CollectOtpIdentifier(LoginOption.PhoneOtp, NUMBER, isFirst = false))
     }
 
     @Test
@@ -495,8 +663,8 @@ class LoginFlowViewModelTest {
     @Test
     fun `back - while the phone code is being sent - stays in the flow`() = runTest {
         startAtPhone()
-        val sent = CompletableDeferred<String?>()
-        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER) } coAnswers { Result.Success(sent.await()) }
+        val sent = CompletableDeferred<CodeSent>()
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } coAnswers { Result.Success(sent.await()) }
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
         runCurrent()
 
@@ -506,7 +674,7 @@ class LoginFlowViewModelTest {
                 LoginState.CollectOtpIdentifier(LoginOption.PhoneOtp, NUMBER, isSubmitting = true, isFirst = false),
             )
 
-        sent.complete(null)
+        sent.complete(CodeSent())
         advanceUntilIdle()
 
         assertThat(viewModel.loginState.value).isInstanceOf(LoginState.CollectOtpCode::class.java)
@@ -967,26 +1135,26 @@ class LoginFlowViewModelTest {
     @Test
     fun `resend - while sending - keeps the code step with only the resend row busy`() = runTest {
         startAtCode()
-        val sent = CompletableDeferred<String?>()
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } coAnswers { Result.Success(sent.await()) }
+        val sent = CompletableDeferred<CodeSent>()
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } coAnswers { Result.Success(sent.await()) }
 
         viewModel.send(LoginIntent.Resend)
         runCurrent()
 
         assertThat(viewModel.loginState.value).isEqualTo(LoginState.CollectOtpCode(EMAIL, isResending = true))
 
-        sent.complete(null)
+        sent.complete(CodeSent())
         advanceUntilIdle()
 
         assertThat(viewModel.loginState.value).isEqualTo(LoginState.CollectOtpCode(EMAIL))
-        coVerify(exactly = 2) { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        coVerify(exactly = 2) { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) }
     }
 
     @Test
     fun `resend - fails for good - shows it full-screen, retry returns to email`() = runTest {
         startAtCode()
         val error = EmbeddedLoginError.Unknown("debug output")
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } returns failure(error)
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } returns failure(error)
 
         viewModel.send(LoginIntent.Resend)
         advanceUntilIdle()
@@ -1013,7 +1181,7 @@ class LoginFlowViewModelTest {
         viewModel.send(LoginIntent.Resend)
         runCurrent()
 
-        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) }
     }
 
     // endregion
@@ -1218,7 +1386,7 @@ class LoginFlowViewModelTest {
             )
             coVerifyOrder {
                 repository.identify(LoginOption.EmailOtp, EMAIL)
-                repository.startOtp(LoginOption.EmailOtp, EMAIL)
+                repository.startOtp(LoginOption.EmailOtp, EMAIL, any())
             }
         }
 
@@ -1232,7 +1400,7 @@ class LoginFlowViewModelTest {
 
         assertThat(viewModel.loginState.value)
             .isEqualTo(LoginState.CollectPassword(EMAIL, LoginOption.EmailOtp, canSendCode = true))
-        coVerify(exactly = 0) { repository.startOtp(any(), any()) }
+        coVerify(exactly = 0) { repository.startOtp(any(), any(), any()) }
     }
 
     @Test
@@ -1255,7 +1423,7 @@ class LoginFlowViewModelTest {
         advanceUntilIdle()
 
         assertThat(viewModel.loginState.value).isEqualTo(LoginState.CollectPassword(NUMBER, LoginOption.PhoneOtp))
-        coVerify(exactly = 0) { repository.startOtp(any(), any()) }
+        coVerify(exactly = 0) { repository.startOtp(any(), any(), any()) }
     }
 
     @Test
@@ -1269,7 +1437,7 @@ class LoginFlowViewModelTest {
 
         assertThat(viewModel.loginState.value)
             .isEqualTo(LoginState.CollectPassword(NUMBER, LoginOption.PhoneOtp, canSendCode = true))
-        coVerify(exactly = 0) { repository.startOtp(any(), any()) }
+        coVerify(exactly = 0) { repository.startOtp(any(), any(), any()) }
     }
 
     @Test
@@ -1315,7 +1483,7 @@ class LoginFlowViewModelTest {
         advanceUntilIdle()
 
         assertThat(viewModel.loginState.value).isEqualTo(LoginState.CollectPassword(USERNAME, LoginOption.Username))
-        coVerify(exactly = 0) { repository.startOtp(any(), any()) }
+        coVerify(exactly = 0) { repository.startOtp(any(), any(), any()) }
     }
 
     @Test
@@ -1383,7 +1551,7 @@ class LoginFlowViewModelTest {
     fun `submit email - code not sent - says so under the email field`() = runTest {
         startAtEmail()
         val error = EmbeddedLoginError.CodeNotSent(LoginOption.EmailOtp)
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } returns failure(error)
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } returns failure(error)
 
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.EmailOtp, EMAIL))
         advanceUntilIdle()
@@ -1396,7 +1564,7 @@ class LoginFlowViewModelTest {
     fun `submit phone - code not sent - says so under the phone field, with the number and country kept`() = runTest {
         startAtPhone()
         val error = EmbeddedLoginError.CodeNotSent(LoginOption.PhoneOtp)
-        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER) } returns failure(error)
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } returns failure(error)
 
         viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER, CANADA))
         advanceUntilIdle()
@@ -1416,7 +1584,7 @@ class LoginFlowViewModelTest {
     fun `resend - code not sent - says so on the identifier screen`() = runTest {
         startAtCode()
         val error = EmbeddedLoginError.CodeNotSent(LoginOption.EmailOtp)
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } returns failure(error)
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } returns failure(error)
 
         viewModel.send(LoginIntent.Resend)
         advanceUntilIdle()
@@ -1428,7 +1596,7 @@ class LoginFlowViewModelTest {
     @Test
     fun `resend - too many attempts - stays on the code step with the error`() = runTest {
         startAtCode()
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } returns failure(EmbeddedLoginError.TooManyAttempts)
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } returns failure(EmbeddedLoginError.TooManyAttempts)
 
         viewModel.send(LoginIntent.Resend)
         advanceUntilIdle()
@@ -1447,7 +1615,7 @@ class LoginFlowViewModelTest {
         viewModel.send(LoginIntent.Resend)
         runCurrent()
 
-        coVerify(exactly = 2) { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        coVerify(exactly = 2) { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) }
     }
 
     // endregion
@@ -1579,14 +1747,14 @@ class LoginFlowViewModelTest {
         assertThat(viewModel.loginState.value).isEqualTo(
             LoginState.CollectOtpCode(EMAIL, resendSecondsLeft = COOLDOWN_SECONDS, canUsePassword = true),
         )
-        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) }
     }
 
     @Test
     fun `send code - while it is on its way - only that button is busy`() = runTest {
         startAtPassword(canSendCode = true)
-        val sent = CompletableDeferred<String?>()
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } coAnswers { Result.Success(sent.await()) }
+        val sent = CompletableDeferred<CodeSent>()
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } coAnswers { Result.Success(sent.await()) }
 
         viewModel.send(LoginIntent.SendCode)
         runCurrent()
@@ -1597,9 +1765,9 @@ class LoginFlowViewModelTest {
         viewModel.send(LoginIntent.SubmitPassword(PASSWORD))
         viewModel.send(LoginIntent.SendCode)
         assertThat(viewModel.goBack()).isTrue()
-        sent.complete(null)
+        sent.complete(CodeSent())
         advanceUntilIdle()
-        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) }
         coVerify(exactly = 0) { repository.verifyPassword(any(), any(), any()) }
     }
 
@@ -1611,7 +1779,7 @@ class LoginFlowViewModelTest {
 
         viewModel.send(LoginIntent.SendCode)
         runCurrent()
-        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        coVerify(exactly = 1) { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) }
 
         advanceTimeBy(COOLDOWN_SECONDS * ONE_SECOND_MILLIS)
         runCurrent()
@@ -1619,7 +1787,7 @@ class LoginFlowViewModelTest {
         viewModel.send(LoginIntent.SendCode)
         runCurrent()
 
-        coVerify(exactly = 2) { repository.startOtp(LoginOption.EmailOtp, EMAIL) }
+        coVerify(exactly = 2) { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) }
     }
 
     @Test
@@ -1664,7 +1832,7 @@ class LoginFlowViewModelTest {
     fun `send code - code not sent - says so on the identifier screen`() = runTest {
         startAtPassword(canSendCode = true)
         val error = EmbeddedLoginError.CodeNotSent(LoginOption.EmailOtp)
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } returns failure(error)
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } returns failure(error)
 
         viewModel.send(LoginIntent.SendCode)
         advanceUntilIdle()
@@ -1676,7 +1844,7 @@ class LoginFlowViewModelTest {
     @Test
     fun `send code - too many attempts - stays on the password step with the error`() = runTest {
         startAtPassword(canSendCode = true)
-        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL) } returns failure(EmbeddedLoginError.TooManyAttempts)
+        coEvery { repository.startOtp(LoginOption.EmailOtp, EMAIL, any()) } returns failure(EmbeddedLoginError.TooManyAttempts)
 
         viewModel.send(LoginIntent.SendCode)
         advanceUntilIdle()
@@ -1698,7 +1866,7 @@ class LoginFlowViewModelTest {
         viewModel.send(LoginIntent.SendCode)
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { repository.startOtp(any(), any()) }
+        coVerify(exactly = 0) { repository.startOtp(any(), any(), any()) }
     }
 
     // endregion
@@ -2068,6 +2236,28 @@ class LoginFlowViewModelTest {
         startAtEmail()
     }
 
+    /** The server lists a text and a call for the number, text first. */
+    private fun offerBothWays() {
+        coEvery { repository.phoneCodeChoice() } returns
+            PhoneCodeChoice(MASKED, listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))
+    }
+
+    /** On the choice of how a phone number gets its code, offered [ways] and, by the server, [offer]. */
+    private fun TestScope.startAtChoice(
+        ways: List<PhoneDeliveryMethod> = listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE),
+        offer: List<LoginOption> = listOf(LoginOption.PhoneOtp),
+    ) {
+        startAtPhone()
+        coEvery { repository.identify(LoginOption.PhoneOtp, NUMBER) } returns Result.Success(offer)
+        coEvery { repository.phoneCodeChoice() } returns PhoneCodeChoice(MASKED, ways)
+        coEvery { repository.startOtp(LoginOption.PhoneOtp, NUMBER, any()) } answers {
+            Result.Success(CodeSent(MASKED, thirdArg()))
+        }
+        viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.PhoneOtp, NUMBER))
+        advanceUntilIdle()
+        assertThat(viewModel.loginState.value).isInstanceOf(LoginState.CollectCodeDelivery::class.java)
+    }
+
     /** On the phone entry, reached from the email screen. */
     private fun TestScope.startAtPhone() {
         startWithMethods(LoginOption.EmailOtp, LoginOption.PhoneOtp)
@@ -2125,6 +2315,12 @@ class LoginFlowViewModelTest {
         const val NUMBER = "+14233530900"
         const val CODE = "123456"
         const val COOLDOWN_SECONDS = 60
+        const val MASKED = "XXXXXXXXX0900"
+        val CHOICE = LoginState.CollectCodeDelivery(
+            NUMBER,
+            ways = listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE),
+            sentTo = MASKED,
+        )
         const val ONE_SECOND_MILLIS = 1_000L
         const val PUSH_POLL_MS = 3_000L
 

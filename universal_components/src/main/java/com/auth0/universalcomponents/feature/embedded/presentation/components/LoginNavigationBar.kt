@@ -1,5 +1,9 @@
 package com.auth0.universalcomponents.feature.embedded.presentation.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +28,7 @@ import com.auth0.universalcomponents.theme.Auth0Theme
 
 private const val BACK_DISABLED_ALPHA = 0.4f
 
-/** The top bar with the back arrow and the [title], "Log in" unless the screen says otherwise. */
+/** The top bar with the back arrow and the [title], "Log in" unless the screen says otherwise. No title when empty. */
 @Composable
 internal fun LoginNavigationBar(
     onBack: () -> Unit,
@@ -47,12 +51,17 @@ internal fun LoginNavigationBar(
                 modifier = Modifier.size(Auth0Theme.sizes.iconMedium),
             )
         }
-        Text(
-            text = title,
-            style = Auth0Theme.typography.title,
-            color = colors.textBold,
+        // The title fades in and out as the screen changes, and an old one stays until it has faded.
+        AnimatedContent(
+            targetState = title,
             modifier = Modifier.align(Alignment.Center),
-        )
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "barTitle",
+        ) { shown ->
+            if (shown.isNotEmpty()) {
+                Text(text = shown, style = Auth0Theme.typography.title, color = colors.textBold)
+            }
+        }
     }
 }
 

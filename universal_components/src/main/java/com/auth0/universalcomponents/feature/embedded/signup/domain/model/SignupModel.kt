@@ -28,6 +28,30 @@ internal data class SignupIdentifier(val kind: SignupKind, val value: String) {
 }
 
 /**
+ * Which kinds a sign-up asks for, read once when it opens. However it is built, each kind appears once, in kind order
+ * (email before phone), and a required kind is never also optional.
+ */
+@ConsistentCopyVisibility
+internal data class SignupRoles private constructor(
+    val required: List<SignupKind>,
+    val optional: List<SignupKind>,
+) {
+    /** Every kind the sign-up asks for, in the order they are sent: required first. */
+    val all: List<SignupKind> get() = required + optional
+
+    companion object {
+        operator fun invoke(required: List<SignupKind>, optional: List<SignupKind> = emptyList()): SignupRoles =
+            SignupRoles(
+                required = SignupKind.entries.filter { it in required },
+                optional = SignupKind.entries.filter { it in optional && it !in required },
+            )
+    }
+}
+
+/** A sign-up that just opened: what it asks for, and what to do first. */
+internal data class SignupOpened(val roles: SignupRoles, val next: SignupNext)
+
+/**
  * A code the server will send. [index] is the server's, passed back unchanged. [sentTo] is the number where the server
  * says the code goes, as it hid it; null for an email, and for a number it hid completely, so the screen shows what was
  * typed. [deliveries] are the ways it will send the code, text first; empty for an email, which is only ever emailed.
@@ -48,11 +72,17 @@ internal data class SignupChallenge(
 /** What the server asks for next in a sign-up. It is read the same way after opening one and after a code. */
 internal sealed interface SignupNext {
 
-    /** Enter this kind. Includes one still being verified: entering it again corrects it. */
-    data class AskFor(val kind: SignupKind) : SignupNext
+    /**
+     * Enter these kinds, the required ones first. A kind still being verified is one of them, because entering it again
+     * corrects it.
+     */
+    data class AskFor(val kinds: List<SignupKind>) : SignupNext
 
-    /** Every required identifier is verified: the account can be created. */
-    data object ReadyToCreate : SignupNext
+    /**
+     * Every required identifier is verified: the account can be created. [stillAskedFor] are the kinds the server would
+     * still take an entry for, so an optional one the user already typed is sent before the account is created.
+     */
+    data class ReadyToCreate(val stillAskedFor: List<SignupKind> = emptyList()) : SignupNext
 
     /** The server asks for nothing this flow can give. */
     data object NothingToDo : SignupNext

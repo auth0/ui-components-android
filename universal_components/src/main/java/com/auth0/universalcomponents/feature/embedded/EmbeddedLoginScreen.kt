@@ -48,6 +48,13 @@ import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
  * default, which also changes its title to name both ways. The link opens sign-up in this same screen, with the same
  * [entry] and theme, and [onAuthenticated] is called when the account is created, as it is after a sign-in. Changing it
  * starts the sign-in again. Use [EmbeddedSignupScreen] to open sign-up on its own.
+ *
+ * [onAccountCreated] lets the app say an account was created on its next screen, for example with an
+ * "Account created" toast (`Auth0ToastHost`). It is called on the main thread, once, right after [onAuthenticated]
+ * returned with the credentials of an account the user just created from the "Sign up" link. It is not called for a
+ * sign-in, when sign-up finds an existing account and signs that user in, when [onAuthenticated] throws, or with
+ * `signup = Hidden`. The default tells the app nothing. It is the last parameter, so a lambda written after the closing
+ * parenthesis is this one.
  */
 @Composable
 fun EmbeddedLoginScreen(
@@ -61,6 +68,7 @@ fun EmbeddedLoginScreen(
     preference: EmbeddedLoginPreference = EmbeddedLoginPreference.Server,
     entry: EmbeddedEntryConfiguration = EmbeddedEntryConfiguration.Default,
     signup: EmbeddedLoginSignup = EmbeddedLoginSignup.Offered,
+    onAccountCreated: () -> Unit = {},
 ) {
     Auth0Theme(configuration = themeConfiguration) {
         // Remembered so a recomposition doesn't build an SDK client that's never used.
@@ -85,6 +93,7 @@ fun EmbeddedLoginScreen(
                     modifier = modifier,
                     onMfaError = onMfaError,
                     mfa = mfa,
+                    onAccountCreated = onAccountCreated,
                 )
             } else {
                 // Nothing to slide to, so the login is drawn on its own, as it was before sign-up existed.
@@ -119,6 +128,7 @@ private fun LoginWithSignup(
     modifier: Modifier,
     onMfaError: (MfaError) -> MfaErrorHandling,
     mfa: MfaConfiguration,
+    onAccountCreated: () -> Unit,
 ) {
     // A change of connection, preference or sign-up setting starts a new login (see the ViewModel's key), and a new
     // login starts on the login, not on a sign-up opened over the one before it.
@@ -159,6 +169,7 @@ private fun LoginWithSignup(
                         onAuthenticated = onAuthenticated,
                         onExit = leaveSignup,
                         onLogIn = leaveSignup,
+                        onAccountCreated = onAccountCreated,
                     )
                 }
             }

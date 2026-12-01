@@ -5,7 +5,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,7 +38,9 @@ import com.auth0.universalcomponents.theme.Auth0Theme
  * The cursor starts at the end, so a pre-filled value (after Edit or Try again) is ready to edit. [trailing] sits after
  * the text (the eye of a hidden field), and [visualTransformation] draws what is typed as something else (dots).
  * [focusRequester] lets a screen take the focus back, as the password screen does after a rejection. Done keeps the
- * focus (and the keyboard) when [clearFocusOnDone] is false, for a field that is tried again at once.
+ * focus (and the keyboard) when [clearFocusOnDone] is false, for a field that is tried again at once. A field that is not
+ * the last of a form takes [ImeAction.Next] as its [imeAction] and moves on in [onNext]; only one field of a form takes
+ * the focus when it appears, so the others set [requestFocusOnAppear] to false. It grows with large text.
  */
 @Composable
 internal fun LoginInputField(
@@ -55,13 +57,16 @@ internal fun LoginInputField(
     onDone: () -> Unit = {},
     focusRequester: FocusRequester = remember { FocusRequester() },
     clearFocusOnDone: Boolean = true,
+    imeAction: ImeAction = ImeAction.Done,
+    onNext: () -> Unit = {},
+    requestFocusOnAppear: Boolean = true,
 ) {
     val colors = Auth0Theme.colors
     val shape = Auth0Theme.shapes.medium
     val textColor = if (isInvalid) colors.textOnError else colors.textBold
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) { if (requestFocusOnAppear) focusRequester.requestFocus() }
     val focusManager = LocalFocusManager.current
     // A plain String field would start the cursor at 0; keeping the selection here lets it start at the end.
     var selection by remember { mutableStateOf(TextRange(value.length)) }
@@ -89,15 +94,18 @@ internal fun LoginInputField(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
             keyboardType = keyboardType,
-            imeAction = ImeAction.Done,
+            imeAction = imeAction,
         ),
-        keyboardActions = KeyboardActions(onDone = {
-            if (clearFocusOnDone) focusManager.clearFocus()
-            onDone()
-        }),
+        keyboardActions = KeyboardActions(
+            onDone = {
+                if (clearFocusOnDone) focusManager.clearFocus()
+                onDone()
+            },
+            onNext = { onNext() },
+        ),
         modifier = modifier
             .fillMaxWidth()
-            .height(Auth0Theme.sizes.codeContainerHeight)
+            .heightIn(min = Auth0Theme.sizes.codeContainerHeight)
             .focusRequester(focusRequester)
             .flowSurface(shape, isFocused = isFocused, isError = isInvalid),
         decorationBox = { innerTextField ->
@@ -113,7 +121,7 @@ internal fun LoginInputField(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty() && placeholder != null) {
-                        // The regular text colour, a step lighter than what is typed, as on iOS (`fieldPrompt`). The
+                        // The regular text colour, a step lighter than what is typed. The
                         // disabled colour is a dark grey in dark mode, almost the field's own background.
                         Text(text = placeholder, style = Auth0Theme.typography.body, color = colors.textDefault)
                     }

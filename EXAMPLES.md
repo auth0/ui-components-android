@@ -9,6 +9,7 @@ SDK in your application.
 - [Using Universal Components](#using-universal-components)
 - [Theme Customization](#theme-customization)
 - [Embedded Login](#embedded-login)
+- [Toast](#toast)
 - [Support](#support)
 
 
@@ -433,28 +434,85 @@ fun CreateAccountScreen(
 ```
 
 - `EmbeddedLoginScreen` already links to this flow when the tenant offers sign-up, so a button of your own is only needed to start sign-up from somewhere else.
-- The server decides what it asks for. A connection that requires something this screen can't ask for yet, such as two identifiers, shows "Sign-up isn't available".
+- The server decides what it asks for. A connection that requires something this screen can't ask for, such as a username, shows "Sign-up isn't available".
 - If the email already has an account, the server signs that user in, and `onAuthenticated` is called the same way.
 - A wrong code stays on the code screen. Too many wrong codes, or too many codes requested, end the sign-up with **Start over**.
 - Back calls `onExit` from the first screen, and from the loading, error and success screens.
 
 ### Sign up with a Phone Number
 
-The same `EmbeddedSignupScreen` signs a user up with a phone number when the connection requires one: nothing changes in your code. The user picks a country and enters the number. A number that takes both a text and a call then asks "Choose how to get your code": **Text message** or **Voice call**, and **Continue** sends it. A number that takes only one is sent the code at once, by text, or by call when it only takes calls. The code screen shows the number as the server masked it, with **Edit**, and **Resend Code** once the wait is over, which sends it the same way again.
+The same `EmbeddedSignupScreen` signs a user up with a phone number when the connection requires one: nothing changes in your code. The user picks a country and enters the number. The code goes by text message or by voice call, whichever the tenant's phone provider and settings allow. When both are available, the screen asks "Choose how to get your code": **Text message** or **Voice call**, and **Continue** sends it. When only one is, the code is sent at once, that way. The code screen shows the number as the server masked it, with **Edit**, and **Resend Code** once the wait is over, which sends it the same way again.
 
-- A connection that requires a phone number and allows an email starts on the phone number.
+- A connection that requires a phone number and allows an email shows both: see [Sign up with an Email and a Phone Number](#sign-up-with-an-email-and-a-phone-number).
 - A code that timed out stays on the screen with "The code expired. Send a new one to continue." and **Resend Code** comes on at once. A new code starts the sign-up again for the same number, so the user doesn't type it again.
 - A number the server rejects stays on the entry screen with "Please enter a valid phone number."
 
+### Sign up with an Email and a Phone Number
+
+When the connection asks for an email and a phone number, the same `EmbeddedSignupScreen` starts on one form with a field for each, **Email** above **Phone number**. Nothing changes in your code. A required field is marked `*` and an optional one "(Optional)". **Continue** is on once every required field is filled in correctly and every optional field is empty or correct, and a field that holds something wrong says so when the user leaves it. An optional field left empty is left out. Once the user fills it in, it is treated like a required one: its code is asked for, and there is no way to go on without it.
+
+- The codes are sent one at a time, the required identifier first. When its code is verified, the next one is sent without a tap (a phone that takes text and voice first asks "Choose how to get your code"), and the account is created once the last one is verified.
+- A verified identifier stays on the form as a read-only field under its own label, and is never sent again. A screen reader says it is verified.
+- **Edit**, and Back, on a code screen return to the form with what was typed. When the value being verified is unchanged, **Continue** returns to its code screen without sending a new code, which would cancel the one already sent.
+- A phone's code that timed out, after another identifier was verified, ends the sign-up with **Start over**: a new code would start the sign-up again and lose the verified one.
+- When the first code is verified and the other identifier's screen comes next (the screen that asks how to get its code, its code screen, or an entry screen the server asks for), a toast at the top says "Email verified" (or "Phone number verified") over it. There is none when the code creates the account at once, when the form comes back to fix a value, or with one identifier. To change the words, declare strings with the names `embedded_signup_toast_email_verified` and `embedded_signup_toast_phone_verified`.
+- The form shows `entry.messages.signUpTitle` ("Create your account") as a plain title, with no logo and no "Log in" link, so a custom `entry.layout` doesn't apply to it.
+
+**Upgrading from an earlier version.** A connection that requires two identifiers used to show "Sign-up isn't available" and now signs users up. A connection with a required identifier and an optional one used to ask for the required one only, and now shows the form with both fields. The sign-up code screens now read "Verify your email" or "Verify your phone number", with the field "Email verification code" or "Phone verification code", instead of the login's words. To change them, declare strings with the names `embedded_signup_code_title_email`, `embedded_signup_code_title_phone`, `embedded_signup_code_label_email` and `embedded_signup_code_label_phone`; a string you declared as `embedded_login_code_title` or `embedded_login_code_label` no longer applies to sign-up.
+
+### Say "Account created" on Your Next Screen
+
+The sign-up ends on your app's screen, so the library can't say the account was created there. Pass `onAccountCreated` to `EmbeddedSignupScreen` (or to `EmbeddedLoginScreen`, for an account created from its "Sign up" link) and [show the toast yourself](#toast). It is called on the main thread, once, right after `onAuthenticated` returned with the credentials, and only for a new account: not for a sign-in, not when the server signed an existing account in, and not when `onAuthenticated` threw.
+
+Keep the message above both screens, and show it with `Auth0ToastHost` on the screen the user lands on. A message set before that screen is on show appears as soon as its host is composed:
+
+```kotlin
+@Composable
+fun App(credentialsManager: CredentialsManager) {
+    val navController = rememberNavController()
+    var toast by remember { mutableStateOf<Auth0ToastMessage?>(null) }
+
+    NavHost(navController, startDestination = "signup") {
+        composable("signup") {
+            EmbeddedSignupScreen(
+                connection = "Username-Password-Authentication",
+                onAuthenticated = { credentials ->
+                    credentialsManager.saveCredentials(credentials)
+                    navController.navigate("home") { popUpTo("signup") { inclusive = true } }
+                },
+                onExit = { navController.popBackStack() },
+                onAccountCreated = { toast = Auth0ToastMessage("Account created") },
+            )
+        }
+        composable("home") {
+            // Gone with the screen it was shown on, so a later sign-in does not show it again.
+            DisposableEffect(Unit) { onDispose { toast = null } }
+            Box(Modifier.fillMaxSize()) {
+                HomeScreen()
+                Auth0ToastHost(
+                    message = toast,
+                    onDismiss = { gone -> if (toast == gone) toast = null },
+                )
+            }
+        }
+    }
+}
+```
+
+- `onAccountCreated` is the last parameter, so a lambda written after the closing parenthesis is this one.
+- With `signup = EmbeddedLoginSignup.Hidden` the login never calls it.
+- It applies to every way an account is created: one identifier or two.
+- If your `onAuthenticated` throws, the exception is yours to handle and `onAccountCreated` isn't called.
+
 ### Sign in with a Phone Number
 
-When the connection offers a phone number, `EmbeddedLoginScreen` signs users in with a code sent to their phone. Nothing changes in your code: the screens follow what the tenant offers.
+When the connection offers a phone number, `EmbeddedLoginScreen` signs users in with a code sent to their phone by text message, or read out in a voice call. Nothing changes in your code: the screens follow what the tenant offers.
 
 - **Email and phone both offered:** the first screen asks for whichever the tenant lists first. A **Continue with Phone** (or **Continue with Email**) button under **OR** opens the other method's own screen, and Back returns to the first one.
 - **Only phone offered:** it is the first screen, and Back calls `onExit`.
 - **The phone field** starts on the country the device is set to (the United States if the list has none like it), with a picker for the rest. The country the user picks is kept when they come back with **Edit** or **Try again**. The number is sent in international form, for example `+14233530900`.
-- **The code** is sent by text message, or by a call when that is all the server can do for the number (unless the tenant also lists a password for it: see [Sign in with a Password](#sign-in-with-a-password)). If several phones are listed, the first one that can take a text gets the code.
-- **The code screen** shows the number the way the server hides it ("From ***-***-**0128"), or the number the user typed if the server shows none. **Edit** changes it.
+- **Text and voice:** the code is sent by text message or by a voice call, whichever the tenant's phone provider and settings allow. When both are available, **Choose how to get your code** shows **Text message** and **Voice call**, and **Continue** sends the code the way chosen; nothing is sent before that. A password the server also offers stays under **Continue**, as **Continue with a password**. When only one is available, the code is sent at once, that way.
+- **The code screen** shows the number the way the server hides it ("From ***-***-**0128" for a text, "Calling ***-***-**0128" for a call), or the number the user typed if the server shows none. **Edit** and Back go one step back: to the choice when the user was asked how to get the code, otherwise to the number, which can then be changed. **Resend Code** (**Call again** after a call) sends the new code the same way.
 - **A number the server can't send a code to** shows "We couldn't send your code. Please confirm the phone number is correct and try again." under the field.
 
 A phone number can also sign in with a password: see [Sign in with a Password](#sign-in-with-a-password).
@@ -476,8 +534,7 @@ When the connection offers a username, `EmbeddedLoginScreen` signs users in with
 - **A username** goes straight to the password screen: see [Sign in with a Username](#sign-in-with-a-username).
 - **An email or a phone number** is sent to the server first. Then whichever the server lists first, a code or a password, leads (unless you pass `preference`, below):
   - **A code first:** it is sent at once, and the code screen shows **Continue with a password** under **Resend**.
-  - **A password first:** nothing is sent, and the password screen shows **Email me a code** (**Text me a code** for a phone number) under **Continue**.
-- **A phone number that only takes calls**, on a tenant that also lists a password for it, is offered the password only, with no code or call to fall back on. With no password listed, it gets the call.
+  - **A password first:** nothing is sent, and the password screen shows **Email me a code** under **Continue**. For a phone number it says how the code will go, the first way the server lists: **Text me a code** or **Call me with a code**. It sends at once, with no choice to make.
 
 **The password screen**
 
@@ -491,7 +548,7 @@ When the connection offers a username, `EmbeddedLoginScreen` signs users in with
 **When something goes wrong**
 
 - **A wrong password** stays on the screen, with a message under the field, and the next try uses the same sign-in. A username the server has no password step for shows the same words ("Incorrect username or password. Please try again."), so the screen never tells an account that exists from one that doesn't.
-- **A username the server refuses** shows the server's own words on an error screen, as on iOS. **Try again** returns to the username screen.
+- **A username the server refuses** shows the server's own words on an error screen. **Try again** returns to the username screen.
 - **Too many attempts** stays on the same screen, with "Too many attempts. Please try again later." under the field. The next try opens a new sign-in quietly. If the new sign-in no longer offers a password, an email or a phone number returns to its screen with "A password isn't available for this account. Please use a code instead.", and a username reads as a wrong password.
 - **A password found in a data breach** shows a screen with its own message. **Try again** returns to the password screen.
 - **A second factor** after the password moves into MFA in place, as after a code. **Start over** returns to the first screen.
@@ -685,6 +742,48 @@ Adding `onMfaError`, `mfa`, `preference`, `entry` or `signup`, and the new prope
 - **While a request is in flight,** Back and **Edit** are ignored and repeated taps are dropped. This stops a sign-in from finishing after the user has left the screen. During MFA, Back is ignored only while a push or code is being sent again or a typed code is being checked.
 - **If the connection offers no way to start** with an email, a phone number or a username, the flow shows a screen saying no sign-in methods are available.
 - **The sign-in session lives in memory.** Rotation is safe, but if Android ends the app while the user is signing in, the flow starts again from the first screen when the app reopens.
+
+## Toast
+
+`Auth0Toast` is a toast: a short message (two lines at most), with an icon if its style has one, on a raised surface. `Auth0ToastHost` shows one over a screen. It is called inside a `Box` that fills the screen, last, so it covers the box without making it bigger. By default it sits at the top, below the status bar, over the content, and one shows at a time: a new message replaces the current one.
+
+```kotlin
+@Composable
+fun ProfileScreen() {
+    var toast by remember { mutableStateOf<Auth0ToastMessage?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+        Button(onClick = { toast = Auth0ToastMessage("Phone number verified") }) { Text("Verify phone") }
+
+        Auth0ToastHost(
+            message = toast,
+            // Clears only the toast that went: one set in the same moment stays.
+            onDismiss = { gone -> if (toast == gone) toast = null },
+        )
+    }
+}
+```
+
+- **Words.** Sentence case, no full stop: the object and the result ("Phone number verified"). A toast is for a step that needs no decision. Use inline errors or an error screen for anything the user must read or act on.
+- **Time.** It slides in, rests 4 s (5 s when the message wraps, at least 6 s while TalkBack is running, and as long as the system's "Time to take action" setting asks), and fades out. A swipe toward its edge, or TalkBack's **Dismiss** action, dismisses it early. With animations turned off in the system settings it appears without motion. Pass `duration` to set the rest yourself: it is kept between 0 and 60 s.
+- **Edge.** Toasts appear at the top by default. `Auth0ToastHost(edge = Auth0ToastEdge.Bottom)` makes the bottom the screen's default, above the keyboard and the navigation bar, and a message can choose its own, which wins: `Auth0ToastMessage("Copied", style = Auth0ToastStyle.Notice, edge = Auth0ToastEdge.Bottom)`. The edge sets where the toast rests, which way it slides in, and which swipe dismisses it (down at the bottom, up at the top). One screen can show both, one at a time.
+- **Icon.** `Auth0ToastMessage("Saved", icon = Auth0ToastIcon.Vector(Icons.Filled.Info))` replaces the check, and `icon = null` removes it. A tinted icon takes the style's icon color. TalkBack doesn't read the icon, so the words must say what it says.
+- **Style.** `Auth0ToastStyle.Notice` is a small toast in the brand's primary colors with no icon. `Auth0ToastStyle.Success` is the default. Start from either and change what you need, or build your own. Colors are functions of `Auth0Color`, so they follow a custom theme and dark mode:
+
+```kotlin
+val style = Auth0ToastStyle.Success.copy(
+    icon = Auth0ToastIcon.Vector(Icons.Filled.Warning),
+    iconColor = { Color(0xFFFF9500) },
+    layout = Auth0ToastStyle.Layout.Compact, // as big as its words; Card is the design's full-width toast
+)
+
+toast = Auth0ToastMessage("Check your connection", style = style)
+```
+
+- **Screens.** The toast belongs to the screen it is on, and goes when that screen leaves the composition. A rotation does not: a message you still hold, in a `ViewModel` say, is shown again from the start. Set the message on the screen the user lands on, not the one they are leaving. Create an `Auth0ToastMessage` in an event handler, never while composing: each one is a new toast. Inside a `Scaffold`, put the host outside it, or in its content with `Modifier.consumeWindowInsets(innerPadding)` on the parent, so the bars are not padded twice.
+- **TalkBack** announces the message, and focus stays where it was.
+- **Alone.** `Auth0Toast("Account created")` is the toast with no placement or timing, to use inside your own layout. It takes a `style` too.
+- **Theme.** Colors, type, spacing and shapes come from `Auth0Theme`; the card's sizes are `Auth0Theme.sizes.toastMinHeight` and `toastMaxWidth`.
 
 ## Support
 

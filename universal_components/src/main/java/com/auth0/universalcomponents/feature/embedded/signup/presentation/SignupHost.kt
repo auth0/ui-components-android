@@ -2,12 +2,14 @@ package com.auth0.universalcomponents.feature.embedded.signup.presentation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +23,8 @@ import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryRole
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginScreenFrame
+import com.auth0.universalcomponents.feature.embedded.presentation.resendTitleRes
+import com.auth0.universalcomponents.feature.embedded.presentation.screens.CodeDeliveryScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginCodeScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginEmailScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginPhoneScreen
@@ -30,6 +34,8 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.forDisplay
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.NO_CONTEXTUAL_ALTERNATES
+import com.auth0.universalcomponents.presentation.ui.components.toast.Auth0ToastHost
+import com.auth0.universalcomponents.presentation.ui.components.toast.Auth0ToastMessage
 import com.auth0.universalcomponents.presentation.ui.flow.FlowErrorScreen
 import com.auth0.universalcomponents.presentation.ui.flow.FlowLoadingScreen
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
@@ -41,11 +47,15 @@ import com.auth0.universalcomponents.utils.findActivity
  * Draws the sign-up's state with the login's own screens and sign-up's words, animates screen changes, and owns the
  * navigation bar, the one Back handler and the effects. It only draws: what each tap means is [SignupReducer]'s.
  *
- * [onAuthenticated] gets the credentials, once. [onExit] is the user leaving sign-up: Back from any screen but the code
- * screen and the choice of how to get it (which return to the entry), or "Go back"; Back waits while a request is
- * running. [onLogIn], when sign-up was opened from the login, adds "Already have an account? Log in" to the first
- * screen; it is what returns there. The sign-up is left, so the next visit opens a new one, when this leaves the
- * composition, unless it only leaves to be drawn again (a rotation).
+ * [onAuthenticated] gets the credentials, once. [onAccountCreated] follows it, once, only for an account the user just
+ * created (not when the server signed an existing user in) and only when [onAuthenticated] returned. "Email verified"
+ * and the like show as a toast over the screen of the next identifier, which the toast outlasts.
+ *
+ * [onExit] is the user leaving sign-up: Back from any screen but the code screen and the choice of how to get it (which
+ * return to the entry, or to the form when it asks for several identifiers), or "Go back"; Back waits while a request
+ * is running. [onLogIn], when sign-up was opened from the login, adds "Already have an account? Log in" to the entry of
+ * a single identifier; the form of several has no link, and the link is what returns there. The sign-up is left, so the
+ * next visit opens a new one, when this leaves the composition, unless it only leaves to be drawn again (a rotation).
  */
 @Composable
 internal fun SignupHost(
@@ -54,18 +64,27 @@ internal fun SignupHost(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
     onLogIn: (() -> Unit)? = null,
+    onAccountCreated: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val currentOnAuthenticated by rememberUpdatedState(onAuthenticated)
+    val currentOnAccountCreated by rememberUpdatedState(onAccountCreated)
     val currentOnExit by rememberUpdatedState(onExit)
+    // The host's, not the screen's: it stays through the change of screen it was asked for on. Only the kind is kept, so
+    // a rotation while the toast shows brings it back, from the start.
+    var verifiedKind by rememberSaveable { mutableStateOf<SignupKind?>(null) }
+    val verifiedTexts = SignupKind.entries.associateWith { stringResource(it.verifiedToast) }
+    val toast = remember(verifiedKind) { verifiedKind?.let { Auth0ToastMessage(verifiedTexts.getValue(it)) } }
 
     LaunchedEffect(viewModel) { viewModel.send(SignupIntent.Start) }
     // Keyed on the ViewModel: a new sign-up (another connection) has effects of its own.
     ObserveAsEvents(viewModel.effects, key1 = viewModel) { effect ->
-        when (effect) {
-            is SignupEffect.Authenticated -> currentOnAuthenticated(effect.credentials)
-            SignupEffect.Exit -> currentOnExit()
-        }
+        effect.handle(
+            onAuthenticated = currentOnAuthenticated,
+            onAccountCreated = currentOnAccountCreated,
+            onVerified = { kind -> verifiedKind = kind },
+            onExit = currentOnExit,
+        )
     }
     LeaveWhenDisposed(viewModel)
 
@@ -77,30 +96,54 @@ internal fun SignupHost(
     // screen would pick one of them itself. The host remembers the country the number was typed with, as the login does.
     var typedCountry by rememberSaveable { mutableIntStateOf(NO_COUNTRY) }
 
-    LoginScreenFrame(
-        onBack = onBack,
-        modifier = modifier,
-        title = stringResource(R.string.embedded_signup_title),
-        isBackEnabled = !state.isBusy,
-    ) {
-        AnimatedContent(
-            targetState = state,
-            contentKey = { it.transitionIdentity },
-            transitionSpec = {
-                stepTransition(isForward = targetState.navigationDepth >= initialState.navigationDepth)
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "signupState",
-        ) { shown ->
-            SignupScreen(
-                state = shown,
-                send = send,
-                onBack = onBack,
-                onLogIn = onLogIn,
-                typedCountry = Country.countries.getOrNull(typedCountry),
-                onCountryTyped = { typedCountry = Country.countries.indexOf(it) },
-            )
+    Box(modifier = modifier.fillMaxSize()) {
+        LoginScreenFrame(
+            onBack = onBack,
+            title = stringResource(R.string.embedded_signup_title),
+            isBackEnabled = !state.isBusy,
+        ) {
+            AnimatedContent(
+                targetState = state,
+                contentKey = { it.transitionIdentity },
+                transitionSpec = {
+                    stepTransition(isForward = targetState.navigationDepth >= initialState.navigationDepth)
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "signupState",
+            ) { shown ->
+                SignupScreen(
+                    state = shown,
+                    send = send,
+                    onBack = onBack,
+                    onLogIn = onLogIn,
+                    typedCountry = Country.countries.getOrNull(typedCountry),
+                    onCountryTyped = { typedCountry = Country.countries.indexOf(it) },
+                )
+            }
         }
+        // Last, so it is over the screen and its bar. Clears only the toast that went: one set in the same moment stays.
+        Auth0ToastHost(message = toast, onDismiss = { gone -> if (toast == gone) verifiedKind = null })
+    }
+}
+
+/**
+ * What the host does for one [SignupEffect]. The app is told its account was created only after [onAuthenticated]
+ * returned, so when that throws, as an app's own failure to save may, [onAccountCreated] is not called.
+ */
+internal fun SignupEffect.handle(
+    onAuthenticated: (Credentials) -> Unit,
+    onAccountCreated: () -> Unit,
+    onVerified: (SignupKind) -> Unit,
+    onExit: () -> Unit,
+) {
+    when (this) {
+        is SignupEffect.SignedIn -> onAuthenticated(credentials)
+        is SignupEffect.AccountCreated -> {
+            onAuthenticated(credentials)
+            onAccountCreated()
+        }
+        is SignupEffect.Verified -> onVerified(kind)
+        SignupEffect.Exit -> onExit()
     }
 }
 
@@ -132,31 +175,47 @@ private fun SignupScreen(
         // Drawn alike, so the first frame, before Start, is already the spinner.
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> FlowLoadingScreen()
 
-        is SignupState.Entry -> when (state.kind) {
-            SignupKind.Email -> LoginEmailScreen(
-                email = state.value,
-                isLoading = state.isSubmitting,
-                errorMessage = state.error?.text(state.kind),
-                isEntry = true,
-                role = EntryRole.SignUp(onLogIn),
-                onContinue = { send(SignupIntent.SubmitIdentifier(SignupIdentifier(state.kind, it))) },
+        is SignupState.Form -> if (state.entryKind == null) {
+            SignupFormScreen(
+                draft = state.draft,
+                isSubmitting = state.isSubmitting,
+                error = state.error,
+                returnedFrom = state.leftScreen?.identifier?.kind,
+                typedCountry = typedCountry,
+                onCountryTyped = onCountryTyped,
+                onContinue = { send(SignupIntent.SubmitForm(it)) },
             )
+        } else {
+            // One kind on its own screen: the only one the sign-up asks for, or the one the server asks for again.
+            val kind = state.entryKind
+            val value = state.draft.valueOf(kind)
+            val error = state.error?.takeIf { it.kind == kind }?.error?.text(kind)
+            when (kind) {
+                SignupKind.Email -> LoginEmailScreen(
+                    email = value,
+                    isLoading = state.isSubmitting,
+                    errorMessage = error,
+                    isEntry = true,
+                    role = EntryRole.SignUp(onLogIn),
+                    onContinue = { send(SignupIntent.SubmitForm(listOf(SignupIdentifier(kind, it)))) },
+                )
 
-            SignupKind.Phone -> LoginPhoneScreen(
-                phone = state.value,
-                country = typedCountry.keptFor(state.value),
-                isLoading = state.isSubmitting,
-                errorMessage = state.error?.text(state.kind),
-                isEntry = true,
-                role = EntryRole.SignUp(onLogIn),
-                onContinue = { number, country ->
-                    onCountryTyped(country)
-                    send(SignupIntent.SubmitIdentifier(SignupIdentifier(state.kind, number)))
-                },
-            )
+                SignupKind.Phone -> LoginPhoneScreen(
+                    phone = value,
+                    country = typedCountry.keptFor(value),
+                    isLoading = state.isSubmitting,
+                    errorMessage = error,
+                    isEntry = true,
+                    role = EntryRole.SignUp(onLogIn),
+                    onContinue = { number, country ->
+                        onCountryTyped(country)
+                        send(SignupIntent.SubmitForm(listOf(SignupIdentifier(kind, number))))
+                    },
+                )
+            }
         }
 
-        is SignupState.Delivery -> SignupDeliveryScreen(
+        is SignupState.Delivery -> CodeDeliveryScreen(
             sentTo = state.challenge.shownFor(state.identifier),
             ways = state.challenge.deliveries,
             onContinue = { send(SignupIntent.ChooseDelivery(it)) },
@@ -164,9 +223,12 @@ private fun SignupScreen(
             isLoading = state.isSubmitting,
             errorMessage = state.error?.text(state.identifier.kind),
             onEdit = onBack,
+            pinActionsToBottom = true,
         )
 
         is SignupState.Code -> LoginCodeScreen(
+            title = stringResource(state.identifier.kind.codeTitle),
+            fieldLabel = stringResource(state.identifier.kind.codeLabel),
             subtitle = stringResource(
                 if (state.delivery == PhoneDeliveryMethod.VOICE) {
                     R.string.embedded_signup_code_called
@@ -176,7 +238,8 @@ private fun SignupScreen(
                 state.challenge.shownFor(state.identifier),
             ),
             subtitleFontFeatures = state.challenge.fontFeatures,
-            isLoading = state.phase == CodePhase.Verifying,
+            // The spinner stays on Verify while the account is made, and while the next identifier is sent.
+            isLoading = state.phase == CodePhase.Verifying || state.phase == CodePhase.SendingNext,
             isResending = state.phase == CodePhase.Resending,
             resendSecondsLeft = state.resendSecondsLeft,
             errorMessage = if (state.showsExpired) {
@@ -188,6 +251,7 @@ private fun SignupScreen(
             onVerify = { send(SignupIntent.SubmitCode(it)) },
             onEdit = onBack,
             onResend = { send(SignupIntent.Resend) },
+            resendTitle = stringResource(state.delivery.resendTitleRes),
         )
 
         SignupState.Authenticated -> LoginSuccessScreen()
@@ -211,6 +275,26 @@ private fun SignupScreen(
     }
 }
 
+/** What the code screen is titled and its field labelled, by what is being verified. */
+private val SignupKind.codeTitle: Int
+    get() = when (this) {
+        SignupKind.Email -> R.string.embedded_signup_code_title_email
+        SignupKind.Phone -> R.string.embedded_signup_code_title_phone
+    }
+
+private val SignupKind.codeLabel: Int
+    get() = when (this) {
+        SignupKind.Email -> R.string.embedded_signup_code_label_email
+        SignupKind.Phone -> R.string.embedded_signup_code_label_phone
+    }
+
+/** The toast over the next identifier's screen, once this kind's code is accepted. */
+private val SignupKind.verifiedToast: Int
+    get() = when (this) {
+        SignupKind.Email -> R.string.embedded_signup_toast_email_verified
+        SignupKind.Phone -> R.string.embedded_signup_toast_phone_verified
+    }
+
 /** No country has been typed with yet. */
 private const val NO_COUNTRY = -1
 
@@ -229,7 +313,7 @@ internal fun SignupChallenge.shownFor(typed: SignupIdentifier): String = sentTo?
 
 /**
  * The code screen says the code expired, when no other error is shown. The line is gone while a new code is on its way,
- * as on iOS, and back if that fails and the user tries again.
+ * and back if that fails and the user tries again.
  */
 internal val SignupState.Code.showsExpired: Boolean
     get() = isExpired && error == null && phase == CodePhase.Ready
@@ -238,24 +322,32 @@ internal val SignupState.Code.showsExpired: Boolean
 private val SignupChallenge.fontFeatures: String?
     get() = NO_CONTEXTUAL_ALTERNATES.takeIf { sentTo != null }
 
-/** Names the screen and ignores its data, so a data-only change doesn't animate. */
-private val SignupState.transitionIdentity: String
+/**
+ * Names the screen and ignores its data, so a data-only change doesn't animate. An entry screen is named for its kind,
+ * as a code screen is, so the next one is a new screen: what was typed, focus and scroll don't carry over.
+ */
+internal val SignupState.transitionIdentity: String
     get() = when (this) {
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> "loading"
-        is SignupState.Entry -> "entry:$kind"
+        is SignupState.Form -> entryKind?.let { "entry:${it.name}" } ?: "form"
         is SignupState.Delivery -> "delivery"
-        is SignupState.Code -> "code"
+        is SignupState.Code -> "code:${identifier.kind.name}"
         SignupState.Authenticated -> "authenticated"
         SignupState.Unavailable -> "unavailable"
         is SignupState.Failed -> "failed"
     }
 
-/** Compared across a change: deeper pushes, shallower pops. */
-private val SignupState.navigationDepth: Int
+/**
+ * Compared across a change: deeper pushes, shallower pops. Each identifier owns two steps, its choice of how to get the
+ * code and its code screen, in the order the identifiers are sent, so going on to the next identifier slides forward.
+ */
+internal val SignupState.navigationDepth: Int
     get() = when (this) {
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> 0
-        is SignupState.Entry -> 1
-        is SignupState.Delivery -> 2
-        is SignupState.Code -> 3
-        SignupState.Authenticated, SignupState.Unavailable, is SignupState.Failed -> 4
+        is SignupState.Form -> 1
+        is SignupState.Delivery -> 2 * (draft.position(identifier.kind) + 1)
+        is SignupState.Code -> 2 * (draft.position(identifier.kind) + 1) + 1
+        SignupState.Authenticated, SignupState.Unavailable, is SignupState.Failed -> Int.MAX_VALUE
     }
+
+private fun SignupDraft.position(kind: SignupKind): Int = roles.all.indexOf(kind).coerceAtLeast(0)

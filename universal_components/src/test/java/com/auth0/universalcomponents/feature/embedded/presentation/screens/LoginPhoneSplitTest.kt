@@ -19,7 +19,7 @@ class LoginPhoneSplitTest {
 
     @Test
     fun `a number whose code several countries share - on a device outside them, comes back as the United States`() {
-        // Not the first listed (Antigua and Barbuda), as on iOS.
+        // Not the first listed (Antigua and Barbuda).
         assertThat(splitPhone("+14155550123", fallback = india)).isEqualTo(us to "4155550123")
     }
 

@@ -18,9 +18,11 @@ import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.EmbeddedLoginPreference
 import com.auth0.universalcomponents.feature.embedded.data.mapper.failure
 import com.auth0.universalcomponents.feature.embedded.data.mapper.toLoginOption
+import com.auth0.universalcomponents.feature.embedded.domain.model.CodeSent
 import com.auth0.universalcomponents.feature.embedded.domain.model.EmbeddedLoginError
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginFailure
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
+import com.auth0.universalcomponents.feature.embedded.domain.model.PhoneCodeChoice
 import com.auth0.universalcomponents.feature.embedded.domain.repository.EmbeddedLoginRepository
 import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.toMfaFactors
 import com.auth0.universalcomponents.utils.isAsciiDigit
@@ -118,10 +120,17 @@ internal class EmbeddedLoginRepositoryImpl(
         Result.Success(offer)
     }
 
+    override suspend fun phoneCodeChoice(): PhoneCodeChoice? = oneAtATime.withLock {
+        if (loop.identity?.method != LoginOption.PhoneOtp) return@withLock null
+        val phone = lastNextActions.firstNotNullOfOrNull { it as? NextAction.ChallengePhone } ?: return@withLock null
+        PhoneCodeChoice(sentTo = phone.identifier.takeIf { it.showsDigit() }, ways = phone.ways)
+    }
+
     override suspend fun startOtp(
         method: LoginOption,
         identifier: String,
-    ): Result<String?, LoginFailure> = oneAtATime.withLock {
+        delivery: PhoneDeliveryMethod?,
+    ): Result<CodeSent, LoginFailure> = oneAtATime.withLock {
         if (method != LoginOption.EmailOtp && method != LoginOption.PhoneOtp) {
             return@withLock Result.Error(LoginFailure(EmbeddedLoginError.CodeNotSent(method)))
         }
@@ -129,10 +138,12 @@ internal class EmbeddedLoginRepositoryImpl(
         // identify is good for one code: a code right after it goes on the same session, and anything else (a
         // resend, or a code after a wrong password or an ended session) starts over.
         if (loop != Loop.Identified(identity)) submit(identity)?.let { return@withLock Result.Error(it) }
-        val phone = lastNextActions.phoneToCode().takeIf { method == LoginOption.PhoneOtp }
-        val sent = when (method) {
-            LoginOption.PhoneOtp -> sendPhoneCode(lastNextActions)
-            else -> sendEmailCode(lastNextActions)
+        val way = lastNextActions.phoneWay(delivery).takeIf { method == LoginOption.PhoneOtp }
+        val phone = way?.let { lastNextActions.phoneTaking(it) }
+        val sent = when {
+            method == LoginOption.EmailOtp -> sendEmailCode(lastNextActions)
+            way != null -> sendPhoneCode(lastNextActions, way)
+            else -> null
         }
         when (sent) {
             // No code is on its way, so the code screen would wait for nothing.
@@ -146,7 +157,7 @@ internal class EmbeddedLoginRepositoryImpl(
             else -> {
                 if (sent is StepAnswer.Next) lastNextActions = sent.actions
                 loop = Loop.CodeSent(identity)
-                Result.Success(if (method == LoginOption.PhoneOtp) sentToPhone(phone) else null)
+                Result.Success(if (way != null) CodeSent(sentToPhone(phone, way), way) else CodeSent())
             }
         }
     }
@@ -180,7 +191,7 @@ internal class EmbeddedLoginRepositoryImpl(
             }
             return when {
                 rejection == null -> failure
-                // A username has no format to blame, so what the server said about it is shown as it came, as on iOS.
+                // A username has no format to blame, so what the server said about it is shown as it came.
                 identity.method == LoginOption.Username -> rejection.description.takeIf(String::isNotBlank)
                     ?.let { LoginFailure(EmbeddedLoginError.Server(it), cause = rejection) } ?: failure
 
@@ -195,9 +206,8 @@ internal class EmbeddedLoginRepositoryImpl(
     /**
      * What the server offers [method]: a code to this email or phone, and a password, for the methods in
      * [PASSWORD_METHODS]. A password the server lists for any other method is left out, as if it had not been offered.
-     * A number that only takes calls counts as a code only when no password is offered (the call is the way left). With a password listed,
-     * that number is offered the password only. In the server's order, unless the app's [preference] puts the other first
-     * (see [led]).
+     * A phone is offered its code whichever ways it takes, a call only too. In the server's order, unless the app's
+     * [preference] puts the other first (see [led]).
      */
     private fun offerTo(method: LoginOption): List<LoginOption> {
         val hasPassword = method in PASSWORD_METHODS && lastNextActions.any { it is NextAction.VerifyPassword }
@@ -211,8 +221,7 @@ internal class EmbeddedLoginRepositoryImpl(
                 method == LoginOption.PhoneOtp && action is NextAction.VerifyOtp && action.channel in PHONE_CHANNELS ->
                     LoginOption.PhoneOtp
 
-                method == LoginOption.PhoneOtp && action is NextAction.ChallengePhone &&
-                    (!hasPassword || action.canText) -> LoginOption.PhoneOtp
+                method == LoginOption.PhoneOtp && action is NextAction.ChallengePhone -> LoginOption.PhoneOtp
 
                 else -> null
             }
@@ -244,41 +253,40 @@ internal class EmbeddedLoginRepositoryImpl(
     }
 
     /**
-     * As [sendEmailCode], for a phone: a text message, or a call when that is all the server can do for the number
-     * (a list with no way named is a text, as in the SDK).
+     * As [sendEmailCode], for a phone, by [way]: asked of the first phone that takes it, or already sent that way by the
+     * server itself.
      */
-    private suspend fun sendPhoneCode(nextActions: List<NextAction>): StepAnswer<*>? {
-        val phone = nextActions.phoneToCode()
+    private suspend fun sendPhoneCode(nextActions: List<NextAction>, way: PhoneDeliveryMethod): StepAnswer<*>? {
+        val phone = nextActions.phoneTaking(way)
         return when {
-            phone != null -> {
-                val ways = phone.deliveryMethods.ifEmpty { listOf(PhoneDeliveryMethod.TEXT) }
-                val way = if (PhoneDeliveryMethod.TEXT in ways) PhoneDeliveryMethod.TEXT else ways.first()
-                steps.run { challengePhone(phone.index, way) }
-            }
-
-            nextActions.any { it is NextAction.VerifyOtp && it.channel in PHONE_CHANNELS } -> ALREADY_SENT
+            phone != null -> steps.run { challengePhone(phone.index, way) }
+            nextActions.any { it is NextAction.VerifyOtp && it.channel == way.channel } -> ALREADY_SENT
             else -> null
         }
     }
 
     /**
-     * The phone a code goes to: the first one that can take a text, else the first there is (the call is the way left). A
-     * voice-only phone listed ahead of a phone that can text is not the one to call.
+     * How a phone's code goes: [requested], when the user chose; else the first way the server lists for the first
+     * phone (nothing prefers a text); else the way the server already sent one. Null when there is none.
      */
-    private fun List<NextAction>.phoneToCode(): NextAction.ChallengePhone? {
-        val phones = filterIsInstance<NextAction.ChallengePhone>()
-        return phones.firstOrNull { it.canText } ?: phones.firstOrNull()
-    }
+    private fun List<NextAction>.phoneWay(requested: PhoneDeliveryMethod?): PhoneDeliveryMethod? =
+        requested
+            ?: firstNotNullOfOrNull { (it as? NextAction.ChallengePhone)?.ways?.first() }
+            ?: firstNotNullOfOrNull { (it as? NextAction.VerifyOtp)?.channel?.phoneWay }
+
+    /** The first phone that takes [way]. */
+    private fun List<NextAction>.phoneTaking(way: PhoneDeliveryMethod): NextAction.ChallengePhone? =
+        filterIsInstance<NextAction.ChallengePhone>().firstOrNull { way in it.ways }
 
     /**
-     * Where the server says the code went, as it hides the number: what it names once the code is out (a code it has
-     * sent lists its destination), else the number of the phone [phone] that was asked. Null when it names none, or
-     * only one it hid completely (`*********`): that tells the user nothing, so the screen shows what they typed.
+     * Where the server says the code went, as it hides the number: what it names once the code is out by [way] (a code
+     * it has sent lists its destination), else the number of the phone [phone] that was asked. Null when it names none,
+     * or only one it hid completely (`*********`): that tells the user nothing, so the screen shows what they typed.
      */
-    private fun sentToPhone(phone: NextAction.ChallengePhone?): String? {
+    private fun sentToPhone(phone: NextAction.ChallengePhone?, way: PhoneDeliveryMethod): String? {
         val named = lastNextActions
             .filterIsInstance<NextAction.VerifyOtp>()
-            .firstOrNull { it.channel in PHONE_CHANNELS }
+            .firstOrNull { it.channel == way.channel }
             ?.identifier
         return named?.takeIf { it.showsDigit() } ?: phone?.identifier?.takeIf { it.showsDigit() }
     }
@@ -396,9 +404,20 @@ internal class EmbeddedLoginRepositoryImpl(
             LoginOption.Password, LoginOption.Signup, is LoginOption.Unsupported -> null
         }
 
-    /** A list with no way named is a text, as in the SDK. */
-    private val NextAction.ChallengePhone.canText: Boolean
-        get() = deliveryMethods.isEmpty() || PhoneDeliveryMethod.TEXT in deliveryMethods
+    /** The ways this phone takes, in the server's order. A list with no way named is a text, as in the SDK. */
+    private val NextAction.ChallengePhone.ways: List<PhoneDeliveryMethod>
+        get() = deliveryMethods.ifEmpty { listOf(PhoneDeliveryMethod.TEXT) }.distinct()
+
+    /** Where the server says a code sent this way went. */
+    private val PhoneDeliveryMethod.channel: OtpChannel
+        get() = when (this) {
+            PhoneDeliveryMethod.TEXT -> OtpChannel.SMS
+            PhoneDeliveryMethod.VOICE -> OtpChannel.VOICE
+        }
+
+    /** The way a code the server sent on this channel went; null for one that isn't a phone's. */
+    private val OtpChannel.phoneWay: PhoneDeliveryMethod?
+        get() = PhoneDeliveryMethod.entries.firstOrNull { it.channel == this }
 
     private companion object {
         const val TAG = "EmbeddedRepository"

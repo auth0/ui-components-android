@@ -60,7 +60,8 @@ internal class SignupViewModel(
     private fun run(command: SignupCommand) {
         when (command) {
             SignupCommand.Open -> launchWork {
-                onOutcome(repository.open().asOutcome(SignupOutcome::OpenFailed) { SignupOutcome.Opened(it) })
+                val opened = repository.open()
+                onOutcome(opened.asOutcome(SignupOutcome::OpenFailed) { SignupOutcome.Opened(it.roles, it.next) })
             }
 
             is SignupCommand.Identify -> launchWork {

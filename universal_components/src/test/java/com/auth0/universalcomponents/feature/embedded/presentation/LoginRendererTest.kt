@@ -1,5 +1,7 @@
 package com.auth0.universalcomponents.feature.embedded.presentation
 
+import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
+import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.domain.model.EmbeddedLoginError
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaEngine
@@ -191,11 +193,96 @@ class LoginRendererTest {
     }
 
     @Test
+    fun `plan - the choice of how to get a code, and the code and password that follow - carry the way`() {
+        val ways = listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE)
+        val choice = LoginState.CollectCodeDelivery(PHONE, ways, sentTo = "XXXXXXXXX0128", canUsePassword = true)
+        val expected = mapOf(
+            choice to ScreenPlan.CodeDelivery(PHONE, ways, sentTo = "XXXXXXXXX0128", canUsePassword = true),
+            choice.copy(isSubmitting = true, isOpeningPassword = true, error = EmbeddedLoginError.TooManyAttempts) to
+                ScreenPlan.CodeDelivery(
+                    PHONE,
+                    ways,
+                    sentTo = "XXXXXXXXX0128",
+                    canUsePassword = true,
+                    isSubmitting = true,
+                    isOpeningPassword = true,
+                    error = EmbeddedLoginError.TooManyAttempts,
+                ),
+            LoginState.CollectOtpCode(PHONE, LoginOption.PhoneOtp, delivery = PhoneDeliveryMethod.VOICE, askedIn = choice) to
+                ScreenPlan.OtpCode(PHONE, LoginOption.PhoneOtp, delivery = PhoneDeliveryMethod.VOICE),
+            LoginState.CollectPassword(PHONE, LoginOption.PhoneOtp, codeDelivery = PhoneDeliveryMethod.VOICE) to
+                ScreenPlan.Password(PHONE, LoginOption.PhoneOtp, codeDelivery = PhoneDeliveryMethod.VOICE),
+        )
+        expected.forEach { (step, plan) -> assertThat(plan(step)).isEqualTo(plan) }
+    }
+
+    @Test
+    fun `navigationDepth - the choice of how to get a code - comes after the number and before the code`() {
+        val choice = ScreenPlan.CodeDelivery(PHONE, listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))
+        val depths = listOf(
+            ScreenPlan.Identifier(PHONE, LoginOption.PhoneOtp, isFirst = false),
+            choice,
+            ScreenPlan.OtpCode(PHONE, LoginOption.PhoneOtp),
+        ).map { it.navigationDepth }
+
+        assertThat(depths).isInStrictOrder()
+        assertThat(choice.transitionIdentity).isNotEqualTo(ScreenPlan.OtpCode(PHONE).transitionIdentity)
+    }
+
+    @Test
+    fun `isSiblingOf - the choice of how to get a code and the password - are a swap, as the code and the password are`() {
+        val choice = ScreenPlan.CodeDelivery(PHONE, listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))
+
+        assertThat(choice.isSiblingOf(ScreenPlan.Password(PHONE))).isTrue()
+        assertThat(ScreenPlan.Password(PHONE).isSiblingOf(choice)).isTrue()
+        assertThat(choice.isSiblingOf(ScreenPlan.OtpCode(PHONE))).isFalse()
+    }
+
+    @Test
+    fun `sendCodeTitle - a phone whose code goes by call - says so, and every other keeps its words`() {
+        assertThat(LoginOption.PhoneOtp.sendCodeTitle(PhoneDeliveryMethod.VOICE))
+            .isEqualTo(R.string.embedded_login_send_code_call)
+        assertThat(LoginOption.PhoneOtp.sendCodeTitle(PhoneDeliveryMethod.TEXT))
+            .isEqualTo(R.string.embedded_login_send_code_phone)
+        assertThat(LoginOption.PhoneOtp.sendCodeTitle(null)).isEqualTo(R.string.embedded_login_send_code_phone)
+        assertThat(LoginOption.EmailOtp.sendCodeTitle(null)).isEqualTo(R.string.embedded_login_send_code_email)
+    }
+
+    @Test
+    fun `subtitle and resend title - a call - says Calling and Call again, and a text or an email keep their words`() {
+        assertThat(PhoneDeliveryMethod.VOICE.subtitleRes).isEqualTo(R.string.embedded_login_code_calling)
+        assertThat(PhoneDeliveryMethod.VOICE.resendTitleRes).isEqualTo(R.string.embedded_login_call_again)
+        listOf(PhoneDeliveryMethod.TEXT, null).forEach { way ->
+            assertThat(way.subtitleRes).isEqualTo(R.string.embedded_login_code_from)
+            assertThat(way.resendTitleRes).isEqualTo(R.string.embedded_login_resend)
+        }
+    }
+
+    @Test
     fun `needsNewCode - only a code that can't be checked any more`() {
         assertThat(EmbeddedLoginError.CodeExpired.needsNewCode).isTrue()
         assertThat(EmbeddedLoginError.CodeNoLongerValid.needsNewCode).isTrue()
         assertThat(EmbeddedLoginError.InvalidCode.needsNewCode).isFalse()
         assertThat(EmbeddedLoginError.TooManyWrongCodes.needsNewCode).isFalse()
+    }
+
+    @Test
+    fun `bar title - the first screen and the wait before it - show only the back arrow`() {
+        assertThat(ScreenPlan.Loading.hasBarTitle).isFalse()
+        assertThat(ScreenPlan.Identifier(EMAIL, isFirst = true).hasBarTitle).isFalse()
+    }
+
+    @Test
+    fun `bar title - every other screen - keeps it`() {
+        val others = listOf(
+            ScreenPlan.Identifier(EMAIL, isFirst = false),
+            ScreenPlan.OtpCode(EMAIL),
+            ScreenPlan.Password(EMAIL),
+            ScreenPlan.Authenticated,
+            ScreenPlan.NoMethods,
+        )
+
+        others.forEach { assertThat(it.hasBarTitle).isTrue() }
     }
 
     private companion object {
