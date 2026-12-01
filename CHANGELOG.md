@@ -4,6 +4,9 @@
 [Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.4...1.0.0-beta.5)
 
 **Added**
+- Added support for Signup With Multiple Identifier in Embedded Feature Journey [\#78](https://github.com/auth0/ui-components-android/pull/78), [\#79](https://github.com/auth0/ui-components-android/pull/79), [\#80](https://github.com/auth0/ui-components-android/pull/80) ([pacific-ring](https://github.com/pacific-ring))
+- Added support for SignIn with Phone Voice OTP support [\#76](https://github.com/auth0/ui-components-android/pull/76) ([pacific-ring](https://github.com/pacific-ring))
+- Added Public Facing Toast Component [\#75](https://github.com/auth0/ui-components-android/pull/75) ([pacific-ring](https://github.com/pacific-ring))
 - Added Support for Phone + signup [\#71](https://github.com/auth0/ui-components-android/pull/71) ([pacific-ring](https://github.com/pacific-ring))
 - Added support for Signup With Email in Embedded Feature Journey [\#70](https://github.com/auth0/ui-components-android/pull/70) ([pacific-ring](https://github.com/pacific-ring))
 
