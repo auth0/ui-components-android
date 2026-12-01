@@ -1,5 +1,15 @@
 # Change Log
 
+## [1.0.0-beta.5](https://github.com/auth0/ui-components-android/tree/1.0.0-beta.5) (2026-12-01)
+[Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.4...1.0.0-beta.5)
+
+**Added**
+- Added Support for Phone + signup [\#71](https://github.com/auth0/ui-components-android/pull/71) ([pacific-ring](https://github.com/pacific-ring))
+- Added support for Signup With Email in Embedded Feature Journey [\#70](https://github.com/auth0/ui-components-android/pull/70) ([pacific-ring](https://github.com/pacific-ring))
+
+**Fixed**
+- Fixed issues relate to username label in first factor signup and enabled Phone + Password Login [\#74](https://github.com/auth0/ui-components-android/pull/74) ([pacific-ring](https://github.com/pacific-ring))
+
 ## [1.0.0-beta.4](https://github.com/auth0/ui-components-android/tree/1.0.0-beta.4) (2026-11-17)
 [Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.3...1.0.0-beta.4)
 
