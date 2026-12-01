@@ -9,7 +9,6 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
-import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -19,11 +18,15 @@ import kotlin.time.Duration.Companion.seconds
 class ToastPresenterTest {
 
     /** A presenter that records every toast it clears from the app. */
-    private class Harness(scope: CoroutineScope) {
-        val cleared = mutableListOf<UUID>()
-        val presenter = ToastPresenter(scope).also { presenter ->
-            presenter.clear = { cleared += it }
-        }
+    private class Harness(scope: CoroutineScope, adjustHold: (Duration) -> Duration = { it }) {
+        val cleared = mutableListOf<Long>()
+
+        /** What else the app does when a toast is cleared: a test sets it. */
+        var onCleared: (Long) -> Unit = {}
+        val presenter = ToastPresenter(scope, adjustHold = adjustHold, onFinished = { id ->
+            cleared += id
+            onCleared(id)
+        })
     }
 
     /** Moves the clock, and lets everything that is due run, including what is due exactly then. */
@@ -98,7 +101,7 @@ class ToastPresenterTest {
     fun `a measurement of another toast - does not make this one rest longer`() = runTest {
         val harness = Harness(backgroundScope)
         val toast = Auth0ToastMessage("Email verified")
-        harness.presenter.measured(wraps = true, id = UUID.randomUUID())
+        harness.presenter.measured(wraps = true, id = -1L)
         show(harness, toast)
 
         pass(ToastBehavior.appearDuration + 4.seconds)
@@ -130,6 +133,19 @@ class ToastPresenterTest {
 
         pass(ToastBehavior.appearDuration + 4.seconds)
 
+        assertThat(harness.cleared).containsExactly(toast.id)
+    }
+
+    @Test
+    fun `a toast - the system asks for a longer time to act - rests that long`() = runTest {
+        val harness = Harness(backgroundScope, adjustHold = { maxOf(it, 10.seconds) })
+        val toast = Auth0ToastMessage("Email verified")
+        show(harness, toast)
+
+        pass(ToastBehavior.appearDuration + 9999.milliseconds)
+        assertThat(harness.cleared).isEmpty()
+
+        pass(1.milliseconds)
         assertThat(harness.cleared).containsExactly(toast.id)
     }
 
@@ -253,10 +269,7 @@ class ToastPresenterTest {
         val harness = Harness(backgroundScope)
         val next = Auth0ToastMessage("Phone number verified")
         val first = Auth0ToastMessage("Email verified")
-        harness.presenter.clear = { id ->
-            harness.cleared += id
-            if (id == first.id) harness.presenter.sync(next)
-        }
+        harness.onCleared = { id -> if (id == first.id) harness.presenter.sync(next) }
         show(harness, first)
 
         pass(ToastBehavior.appearDuration + 4.seconds)

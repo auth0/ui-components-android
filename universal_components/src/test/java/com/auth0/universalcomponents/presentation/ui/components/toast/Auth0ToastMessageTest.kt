@@ -54,7 +54,8 @@ class Auth0ToastMessageTest {
 
         val toast = Auth0ToastMessage("Link copied", icon = icon, duration = 2.seconds)
 
-        assertThat(toast.style).isEqualTo(Auth0ToastStyle.Success.copy(icon = icon))
+        assertThat(toast.style.icon).isEqualTo(icon)
+        assertThat(toast.style.layout).isEqualTo(Auth0ToastStyle.Success.layout)
         assertThat(toast.duration).isEqualTo(2.seconds)
     }
 

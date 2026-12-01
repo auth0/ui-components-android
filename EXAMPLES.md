@@ -689,7 +689,7 @@ Adding `onMfaError`, `mfa`, `preference`, `entry` or `signup`, and the new prope
 
 ## Toast
 
-`Auth0Toast` is a toast: a short message (two lines at most), with an icon if its style has one, on a raised surface. `Auth0ToastHost` shows one over a screen. By default it sits at the top, below the status bar, over the content, and one shows at a time: a new message replaces the current one.
+`Auth0Toast` is a toast: a short message (two lines at most), with an icon if its style has one, on a raised surface. `Auth0ToastHost` shows one over a screen. It is called inside a `Box` that fills the screen, last, so it covers the box without making it bigger. By default it sits at the top, below the status bar, over the content, and one shows at a time: a new message replaces the current one.
 
 ```kotlin
 @Composable
@@ -709,7 +709,7 @@ fun ProfileScreen() {
 ```
 
 - **Words.** Sentence case, no full stop: the object and the result ("Phone number verified"). A toast is for a step that needs no decision. Use inline errors or an error screen for anything the user must read or act on.
-- **Time.** It slides in, rests 4 s (5 s when the message wraps, at least 6 s while TalkBack is running), and fades out. A swipe toward its edge, or TalkBack's **Dismiss** action, dismisses it early. With animations turned off in the system settings it appears without motion. Pass `duration` to set the rest yourself: it is kept between 0 and 60 s.
+- **Time.** It slides in, rests 4 s (5 s when the message wraps, at least 6 s while TalkBack is running, and as long as the system's "Time to take action" setting asks), and fades out. A swipe toward its edge, or TalkBack's **Dismiss** action, dismisses it early. With animations turned off in the system settings it appears without motion. Pass `duration` to set the rest yourself: it is kept between 0 and 60 s.
 - **Edge.** Toasts appear at the top by default. `Auth0ToastHost(edge = Auth0ToastEdge.Bottom)` makes the bottom the screen's default, above the keyboard and the navigation bar, and a message can choose its own, which wins: `Auth0ToastMessage("Copied", style = Auth0ToastStyle.Notice, edge = Auth0ToastEdge.Bottom)`. The edge sets where the toast rests, which way it slides in, and which swipe dismisses it (down at the bottom, up at the top). One screen can show both, one at a time.
 - **Icon.** `Auth0ToastMessage("Saved", icon = Auth0ToastIcon.Vector(Icons.Filled.Info))` replaces the check, and `icon = null` removes it. A tinted icon takes the style's icon color. TalkBack doesn't read the icon, so the words must say what it says.
 - **Style.** `Auth0ToastStyle.Notice` is a small toast in the brand's primary colors with no icon. `Auth0ToastStyle.Success` is the default. Start from either and change what you need, or build your own. Colors are functions of `Auth0Color`, so they follow a custom theme and dark mode:
@@ -724,7 +724,7 @@ val style = Auth0ToastStyle.Success.copy(
 toast = Auth0ToastMessage("Check your connection", style = style)
 ```
 
-- **Screens.** The toast belongs to the screen it is on, and goes when that screen leaves the composition. A rotation ends it too. Set the message on the screen the user lands on, not the one they are leaving. Create an `Auth0ToastMessage` in an event handler, never while composing: each one is a new toast. Inside a `Scaffold`, put the host outside it, or in its content with `Modifier.consumeWindowInsets(innerPadding)` on the parent, so the bars are not padded twice.
+- **Screens.** The toast belongs to the screen it is on, and goes when that screen leaves the composition. A rotation does not: a message you still hold, in a `ViewModel` say, is shown again from the start. Set the message on the screen the user lands on, not the one they are leaving. Create an `Auth0ToastMessage` in an event handler, never while composing: each one is a new toast. Inside a `Scaffold`, put the host outside it, or in its content with `Modifier.consumeWindowInsets(innerPadding)` on the parent, so the bars are not padded twice.
 - **TalkBack** announces the message, and focus stays where it was.
 - **Alone.** `Auth0Toast("Account created")` is the toast with no placement or timing, to use inside your own layout. It takes a `style` too.
 - **Theme.** Colors, type, spacing and shapes come from `Auth0Theme`; the card's sizes are `Auth0Theme.sizes.toastMinHeight` and `toastMaxWidth`.

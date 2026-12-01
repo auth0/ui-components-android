@@ -5,7 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.UUID
+import kotlin.time.Duration
 
 /**
  * Runs one toast at a time: when it is in, how long it rests, and when it goes. It holds the state the host can't test,
@@ -15,12 +15,16 @@ import java.util.UUID
  * Every call that names a toast carries its `id`, and is ignored when that toast is no longer the current one, so a
  * late timer, drag or measurement can't touch the toast that replaced it.
  *
+ * [onFinished] is told the id of a toast that went, so the app can clear its state if it still holds it. [adjustHold]
+ * is the last word on how long a toast rests: the host lengthens it to what the user asked the system for.
+ *
  * Must be used from one thread, the main one: [scope] runs there, and so must every call.
  */
-internal class ToastPresenter(private val scope: CoroutineScope) {
-
-    /** Clears the app's state if [UUID] is still what it holds. Set by the host. */
-    var clear: ((UUID) -> Unit)? = null
+internal class ToastPresenter(
+    private val scope: CoroutineScope,
+    private val onFinished: (Long) -> Unit,
+    private val adjustHold: (Duration) -> Duration = { it },
+) {
 
     var current: Auth0ToastMessage? = null
         private set
@@ -32,7 +36,7 @@ internal class ToastPresenter(private val scope: CoroutineScope) {
      * What the layout reported, and for which toast. The layout can report before the presenter has started the toast,
      * so it is kept by id and read only for that toast, never reset.
      */
-    private var measurement: Pair<UUID, Boolean>? = null
+    private var measurement: Pair<Long, Boolean>? = null
     private var screenReaderRunning = false
     private var appearJob: Job? = null
     private var restJob: Job? = null
@@ -62,17 +66,17 @@ internal class ToastPresenter(private val scope: CoroutineScope) {
         val id = current?.id
         stop()
         current = null
-        if (id != null) clear?.invoke(id)
+        if (id != null) onFinished(id)
     }
 
     // endregion
 
     // region The toast
 
-    fun dismiss(id: UUID) = finish(id)
+    fun dismiss(id: Long) = finish(id)
 
     /** The message was laid out: whether it needs a second line. Used when the hold is decided, for this toast only. */
-    fun measured(wraps: Boolean, id: UUID) {
+    fun measured(wraps: Boolean, id: Long) {
         measurement = id to wraps
     }
 
@@ -81,7 +85,7 @@ internal class ToastPresenter(private val scope: CoroutineScope) {
     }
 
     /** A drag started or stopped (it also stops when the system cancels it). The toast doesn't leave under a finger. */
-    fun dragChanged(active: Boolean, id: UUID) {
+    fun dragChanged(active: Boolean, id: Long) {
         if (current?.id != id) return
         if (active) {
             isDragging = true
@@ -97,7 +101,7 @@ internal class ToastPresenter(private val scope: CoroutineScope) {
      * A drag ended past the distance, toward the toast's edge: the toast goes. Short of it, [dragChanged] restarts the
      * hold.
      */
-    fun dragEnded(id: UUID, translation: Dp, edge: Auth0ToastEdge = Auth0ToastEdge.Top) {
+    fun dragEnded(id: Long, translation: Dp, edge: Auth0ToastEdge = Auth0ToastEdge.Top) {
         if (current?.id != id || !ToastBehavior.shouldDismiss(translation, edge)) return
         finish(id)
     }
@@ -131,18 +135,18 @@ internal class ToastPresenter(private val scope: CoroutineScope) {
 
     private suspend fun rest(message: Auth0ToastMessage) {
         val wraps = measurement?.let { (id, wraps) -> id == message.id && wraps } == true
-        val hold = ToastBehavior.hold(wraps, screenReaderRunning, message.duration)
+        val hold = adjustHold(ToastBehavior.hold(wraps, screenReaderRunning, message.duration))
         delay(hold)
         // A timer that ended just as it was replaced mustn't clear the toast that replaced it.
         if (current?.id != message.id || isDragging) return
         finish(message.id)
     }
 
-    private fun finish(id: UUID) {
+    private fun finish(id: Long) {
         if (current?.id != id) return
         stop()
         current = null
-        clear?.invoke(id)
+        onFinished(id)
     }
 
     private fun stop() {

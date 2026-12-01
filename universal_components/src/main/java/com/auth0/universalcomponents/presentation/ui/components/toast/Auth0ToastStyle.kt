@@ -24,8 +24,8 @@ public sealed interface Auth0ToastIcon {
 }
 
 /**
- * How a toast looks: its icon, colors and shape. [Success] is the design's toast, and [Notice] is a small dark one with
- * no icon. Start from either and change what you need, or build your own:
+ * How a toast looks: its icon, colors and shape. [Success] is the design's toast, and [Notice] is a small one in the
+ * brand's primary colors with no icon. Start from either and change what you need, or build your own:
  *
  * ```kotlin
  * val saved = Auth0ToastStyle.Success.copy(icon = Auth0ToastIcon.Vector(Icons.Filled.Info))
@@ -39,17 +39,26 @@ public sealed interface Auth0ToastIcon {
  * Colors are given as a function of the active [Auth0Color], so a style follows a custom theme and dark mode, or
  * ignores both by returning a fixed color.
  */
-public data class Auth0ToastStyle(
+public class Auth0ToastStyle(
     /** Shown before the words, or null for none. */
-    val icon: Auth0ToastIcon? = null,
+    public val icon: Auth0ToastIcon? = null,
     /** The color of a tinted icon. */
-    val iconColor: (Auth0Color) -> Color = { it.foregroundSuccess },
+    public val iconColor: (Auth0Color) -> Color = { it.foregroundSuccess },
     /** The surface behind the words. */
-    val background: (Auth0Color) -> Color = { it.backgroundLayerTop },
+    public val background: (Auth0Color) -> Color = { it.backgroundLayerTop },
     /** The words. */
-    val foreground: (Auth0Color) -> Color = { it.textBold },
-    val layout: Layout = Layout.Card,
+    public val foreground: (Auth0Color) -> Color = { it.textBold },
+    public val layout: Layout = Layout.Card,
 ) {
+
+    /** A copy with what you pass changed. */
+    public fun copy(
+        icon: Auth0ToastIcon? = this.icon,
+        iconColor: (Auth0Color) -> Color = this.iconColor,
+        background: (Auth0Color) -> Color = this.background,
+        foreground: (Auth0Color) -> Color = this.foreground,
+        layout: Layout = this.layout,
+    ): Auth0ToastStyle = Auth0ToastStyle(icon, iconColor, background, foreground, layout)
 
     /** How big and how heavy the toast is. */
     public enum class Layout {

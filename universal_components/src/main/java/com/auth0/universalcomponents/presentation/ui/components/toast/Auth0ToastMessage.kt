@@ -1,6 +1,6 @@
 package com.auth0.universalcomponents.presentation.ui.components.toast
 
-import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 
 /** The edge of the screen a toast appears at. It comes in from there, and a swipe toward it dismisses the toast. */
@@ -43,7 +43,7 @@ public class Auth0ToastMessage(
 ) {
 
     /** What tells this toast from another with the same words. */
-    internal val id: UUID = UUID.randomUUID()
+    internal val id: Long = nextId.incrementAndGet()
 
     /**
      * The success toast with another icon, or with none (null).
@@ -66,4 +66,8 @@ public class Auth0ToastMessage(
     override fun hashCode(): Int = id.hashCode()
 
     override fun toString(): String = "Auth0ToastMessage(text=$text, edge=$edge, duration=$duration)"
+
+    private companion object {
+        val nextId = AtomicLong()
+    }
 }
