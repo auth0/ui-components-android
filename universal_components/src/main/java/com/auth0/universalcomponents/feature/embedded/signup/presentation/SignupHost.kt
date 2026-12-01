@@ -69,9 +69,11 @@ internal fun SignupHost(
     val currentOnAuthenticated by rememberUpdatedState(onAuthenticated)
     val currentOnAccountCreated by rememberUpdatedState(onAccountCreated)
     val currentOnExit by rememberUpdatedState(onExit)
-    val context by rememberUpdatedState(LocalContext.current)
-    // The host's, not the screen's: it stays through the change of screen it was asked for on.
-    var toast by remember { mutableStateOf<Auth0ToastMessage?>(null) }
+    // The host's, not the screen's: it stays through the change of screen it was asked for on. Only the kind is kept, so
+    // a rotation while the toast shows brings it back, from the start.
+    var verifiedKind by rememberSaveable { mutableStateOf<SignupKind?>(null) }
+    val verifiedTexts = SignupKind.entries.associateWith { stringResource(it.verifiedToast) }
+    val toast = remember(verifiedKind) { verifiedKind?.let { Auth0ToastMessage(verifiedTexts.getValue(it)) } }
 
     LaunchedEffect(viewModel) { viewModel.send(SignupIntent.Start) }
     // Keyed on the ViewModel: a new sign-up (another connection) has effects of its own.
@@ -79,7 +81,7 @@ internal fun SignupHost(
         effect.handle(
             onAuthenticated = currentOnAuthenticated,
             onAccountCreated = currentOnAccountCreated,
-            onVerified = { kind -> toast = Auth0ToastMessage(context.getString(kind.verifiedToast)) },
+            onVerified = { kind -> verifiedKind = kind },
             onExit = currentOnExit,
         )
     }
@@ -119,7 +121,7 @@ internal fun SignupHost(
             }
         }
         // Last, so it is over the screen and its bar. Clears only the toast that went: one set in the same moment stays.
-        Auth0ToastHost(message = toast, onDismiss = { gone -> if (toast == gone) toast = null })
+        Auth0ToastHost(message = toast, onDismiss = { gone -> if (toast == gone) verifiedKind = null })
     }
 }
 

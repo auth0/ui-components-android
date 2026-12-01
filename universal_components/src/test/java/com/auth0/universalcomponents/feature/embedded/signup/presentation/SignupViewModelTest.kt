@@ -341,7 +341,10 @@ class SignupViewModelTest {
             viewModel.send(SignupIntent.SubmitCode(CODE))
             advanceUntilIdle()
 
-            assertThat(effects).containsExactly(SignupEffect.Authenticated(credentials))
+            assertThat(effects).containsExactly(
+                SignupEffect.Verified(SignupKind.Email),
+                SignupEffect.AccountCreated(credentials),
+            ).inOrder()
             coVerify(exactly = 1) { repository.identify(IDENTIFIER) }
             coVerify(exactly = 1) { repository.identify(PHONE) }
             coVerify(exactly = 1) { repository.createAccount() }

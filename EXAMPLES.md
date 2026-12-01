@@ -487,6 +487,8 @@ fun App(credentialsManager: CredentialsManager) {
             )
         }
         composable("home") {
+            // Gone with the screen it was shown on, so a later sign-in does not show it again.
+            DisposableEffect(Unit) { onDispose { toast = null } }
             Box(Modifier.fillMaxSize()) {
                 HomeScreen()
                 Auth0ToastHost(

@@ -602,6 +602,17 @@ class SignupFlowControlTest {
     }
 
     @Test
+    fun `the server asks for nothing - the form comes back and nothing is said`() {
+        val journey = Journey().open(EMAIL_REQUIRED_PHONE_OPTIONAL)
+            .submit(EMAIL, SignupIdentifier(SignupKind.Phone, "")).emailCodeSent()
+
+        journey.verify(SignupNext.AskFor(emptyList()))
+
+        assertThat((journey.state as SignupState.Form).entryKind).isNull()
+        assertThat(journey.effects).isEmpty()
+    }
+
+    @Test
     fun `one identifier - even when the server asks for another kind, nothing is said`() {
         val journey = Journey().open(SignupRoles(listOf(SignupKind.Phone))).submit(PHONE)
         journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))

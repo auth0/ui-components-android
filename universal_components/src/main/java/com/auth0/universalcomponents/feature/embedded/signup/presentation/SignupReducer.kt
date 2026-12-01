@@ -264,10 +264,11 @@ internal class SignupReducer {
         val held = code.nextHeld
         if (held == null && next is SignupNext.AskFor) {
             val entryKind = next.kinds.firstOrNull()
-            // The same kind again is the server not taking the code's own entry, so nothing was verified to announce.
+            // Nothing asked for, or the same kind again (the server not taking the code's own entry): nothing was verified
+            // to announce.
             return SignupUpdate(
                 SignupState.Form(code.draft, entryKind = entryKind),
-                effect = code.notice().takeIf { entryKind != code.identifier.kind },
+                effect = code.notice().takeIf { entryKind != null && entryKind != code.identifier.kind },
             )
         }
         if (held == null) return proceed(code.draft, from = code.copy(phase = CodePhase.Verifying, error = null))

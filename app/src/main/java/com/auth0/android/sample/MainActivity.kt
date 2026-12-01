@@ -10,6 +10,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -256,6 +257,8 @@ fun SampleApp(
 
 
             composable<AppRoute.Dashboard> {
+                // Gone with the screen it was shown on, so a later sign-in does not show it again.
+                DisposableEffect(Unit) { onDispose { accountCreatedToast = null } }
                 DashboardScreen(
                     userName = userProfile.name,
                     toast = accountCreatedToast,
