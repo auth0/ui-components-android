@@ -20,7 +20,7 @@ class SignupMenuFlowTest {
     private val reducer = SignupReducer()
 
     @Test
-    fun `a required email and an optional phone - the phone's code is skipped - the account is created`() {
+    fun `a required email and an optional phone - the phone typed - its code is asked for like a required one`() {
         val roles = SignupRoles(required = listOf(SignupKind.Email), optional = listOf(SignupKind.Phone))
 
         var update = open(roles, listOf(NextAction.IdentifyEmail, NextAction.IdentifyPhone))
@@ -35,11 +35,11 @@ class SignupMenuFlowTest {
         assertThat(update.commands).containsExactly(SignupCommand.Identify(PHONE))
 
         update = sendPhoneCode(update.state)
-        assertThat((update.state as SignupState.Code).draft.canSkip(SignupKind.Phone)).isTrue()
+        assertThat((update.state as SignupState.Code).identifier).isEqualTo(PHONE)
 
-        update = reducer.handleIntent(update.state, SignupIntent.Skip)
+        update = reducer.handleIntent(update.state, SignupIntent.SubmitCode(CODE))
+        update = reducer.handleOutcome(update.state, verified(roles, listOf(NextAction.ConfirmSignup)))
 
-        assertThat(update.state).isEqualTo(SignupState.Creating)
         assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
     }
 
@@ -54,8 +54,7 @@ class SignupMenuFlowTest {
         assertThat(update.commands).containsExactly(SignupCommand.Identify(PHONE))
 
         update = sendPhoneCode(update.state)
-        // Required, so it can't be skipped: the account waits for the code.
-        assertThat((update.state as SignupState.Code).draft.canSkip(SignupKind.Phone)).isFalse()
+        assertThat((update.state as SignupState.Code).identifier).isEqualTo(PHONE)
 
         update = reducer.handleIntent(update.state, SignupIntent.SubmitCode(CODE))
         update = reducer.handleOutcome(update.state, verified(roles, listOf(NextAction.ConfirmSignup)))

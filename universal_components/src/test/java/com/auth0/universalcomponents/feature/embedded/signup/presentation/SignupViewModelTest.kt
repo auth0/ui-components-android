@@ -103,7 +103,7 @@ class SignupViewModelTest {
         advanceUntilIdle()
 
         assertThat(viewModel.state.value).isEqualTo(SignupState.Authenticated)
-        assertThat(effects).containsExactly(SignupEffect.Authenticated(credentials))
+        assertThat(effects).containsExactly(SignupEffect.AccountCreated(credentials))
         coVerify(exactly = 1) { repository.createAccount() }
     }
 
@@ -116,7 +116,7 @@ class SignupViewModelTest {
         viewModel.send(SignupIntent.SubmitCode(CODE))
         advanceUntilIdle()
 
-        assertThat(effects).containsExactly(SignupEffect.Authenticated(credentials))
+        assertThat(effects).containsExactly(SignupEffect.SignedIn(credentials))
         coVerify(exactly = 0) { repository.createAccount() }
     }
 
@@ -163,7 +163,7 @@ class SignupViewModelTest {
         advanceUntilIdle()
 
         assertThat(viewModel.state.value).isEqualTo(SignupState.Authenticated)
-        assertThat(effects).containsExactly(SignupEffect.Authenticated(credentials))
+        assertThat(effects).containsExactly(SignupEffect.AccountCreated(credentials))
         coVerify(exactly = 1) { repository.verify(CODE) }
         coVerify(exactly = 2) { repository.createAccount() }
     }
@@ -341,7 +341,10 @@ class SignupViewModelTest {
             viewModel.send(SignupIntent.SubmitCode(CODE))
             advanceUntilIdle()
 
-            assertThat(effects).containsExactly(SignupEffect.Authenticated(credentials))
+            assertThat(effects).containsExactly(
+                SignupEffect.Verified(SignupKind.Email),
+                SignupEffect.AccountCreated(credentials),
+            ).inOrder()
             coVerify(exactly = 1) { repository.identify(IDENTIFIER) }
             coVerify(exactly = 1) { repository.identify(PHONE) }
             coVerify(exactly = 1) { repository.createAccount() }
