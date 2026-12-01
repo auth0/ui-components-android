@@ -441,7 +441,7 @@ fun CreateAccountScreen(
 
 ### Sign up with a Phone Number
 
-The same `EmbeddedSignupScreen` signs a user up with a phone number when the connection requires one: nothing changes in your code. The user picks a country and enters the number. A number that takes both a text and a call then asks "Choose how to get your code": **Text message** or **Voice call**, and **Continue** sends it. A number that takes only one is sent the code at once, by text, or by call when it only takes calls. The code screen shows the number as the server masked it, with **Edit**, and **Resend Code** once the wait is over, which sends it the same way again.
+The same `EmbeddedSignupScreen` signs a user up with a phone number when the connection requires one: nothing changes in your code. The user picks a country and enters the number. The code goes by text message or by voice call, whichever the tenant's phone provider and settings allow. When both are available, the screen asks "Choose how to get your code": **Text message** or **Voice call**, and **Continue** sends it. When only one is, the code is sent at once, that way. The code screen shows the number as the server masked it, with **Edit**, and **Resend Code** once the wait is over, which sends it the same way again.
 
 - A connection that requires a phone number and allows an email starts on the phone number.
 - A code that timed out stays on the screen with "The code expired. Send a new one to continue." and **Resend Code** comes on at once. A new code starts the sign-up again for the same number, so the user doesn't type it again.
@@ -449,13 +449,13 @@ The same `EmbeddedSignupScreen` signs a user up with a phone number when the con
 
 ### Sign in with a Phone Number
 
-When the connection offers a phone number, `EmbeddedLoginScreen` signs users in with a code sent to their phone. Nothing changes in your code: the screens follow what the tenant offers.
+When the connection offers a phone number, `EmbeddedLoginScreen` signs users in with a code sent to their phone by text message, or read out in a voice call. Nothing changes in your code: the screens follow what the tenant offers.
 
 - **Email and phone both offered:** the first screen asks for whichever the tenant lists first. A **Continue with Phone** (or **Continue with Email**) button under **OR** opens the other method's own screen, and Back returns to the first one.
 - **Only phone offered:** it is the first screen, and Back calls `onExit`.
 - **The phone field** starts on the country the device is set to (the United States if the list has none like it), with a picker for the rest. The country the user picks is kept when they come back with **Edit** or **Try again**. The number is sent in international form, for example `+14233530900`.
-- **The code** is sent by text message, or by a call when that is all the server can do for the number (unless the tenant also lists a password for it: see [Sign in with a Password](#sign-in-with-a-password)). If several phones are listed, the first one that can take a text gets the code.
-- **The code screen** shows the number the way the server hides it ("From ***-***-**0128"), or the number the user typed if the server shows none. **Edit** changes it.
+- **Text and voice:** the code is sent by text message or by a voice call, whichever the tenant's phone provider and settings allow. When both are available, **Choose how to get your code** shows **Text message** and **Voice call**, and **Continue** sends the code the way chosen; nothing is sent before that. A password the server also offers stays under **Continue**, as **Continue with a password**. When only one is available, the code is sent at once, that way.
+- **The code screen** shows the number the way the server hides it ("From ***-***-**0128" for a text, "Calling ***-***-**0128" for a call), or the number the user typed if the server shows none. **Edit** and Back go one step back: to the choice when the user was asked how to get the code, otherwise to the number, which can then be changed. **Resend Code** (**Call again** after a call) sends the new code the same way.
 - **A number the server can't send a code to** shows "We couldn't send your code. Please confirm the phone number is correct and try again." under the field.
 
 A phone number can also sign in with a password: see [Sign in with a Password](#sign-in-with-a-password).
@@ -477,8 +477,7 @@ When the connection offers a username, `EmbeddedLoginScreen` signs users in with
 - **A username** goes straight to the password screen: see [Sign in with a Username](#sign-in-with-a-username).
 - **An email or a phone number** is sent to the server first. Then whichever the server lists first, a code or a password, leads (unless you pass `preference`, below):
   - **A code first:** it is sent at once, and the code screen shows **Continue with a password** under **Resend**.
-  - **A password first:** nothing is sent, and the password screen shows **Email me a code** (**Text me a code** for a phone number) under **Continue**.
-- **A phone number that only takes calls**, on a tenant that also lists a password for it, is offered the password only, with no code or call to fall back on. With no password listed, it gets the call.
+  - **A password first:** nothing is sent, and the password screen shows **Email me a code** under **Continue**. For a phone number it says how the code will go, the first way the server lists: **Text me a code** or **Call me with a code**. It sends at once, with no choice to make.
 
 **The password screen**
 
@@ -492,7 +491,7 @@ When the connection offers a username, `EmbeddedLoginScreen` signs users in with
 **When something goes wrong**
 
 - **A wrong password** stays on the screen, with a message under the field, and the next try uses the same sign-in. A username the server has no password step for shows the same words ("Incorrect username or password. Please try again."), so the screen never tells an account that exists from one that doesn't.
-- **A username the server refuses** shows the server's own words on an error screen, as on iOS. **Try again** returns to the username screen.
+- **A username the server refuses** shows the server's own words on an error screen. **Try again** returns to the username screen.
 - **Too many attempts** stays on the same screen, with "Too many attempts. Please try again later." under the field. The next try opens a new sign-in quietly. If the new sign-in no longer offers a password, an email or a phone number returns to its screen with "A password isn't available for this account. Please use a code instead.", and a username reads as a wrong password.
 - **A password found in a data breach** shows a screen with its own message. **Try again** returns to the password screen.
 - **A second factor** after the password moves into MFA in place, as after a code. **Start over** returns to the first screen.

@@ -21,6 +21,7 @@ import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryRole
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginScreenFrame
+import com.auth0.universalcomponents.feature.embedded.presentation.screens.CodeDeliveryScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginCodeScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginEmailScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginPhoneScreen
@@ -156,7 +157,7 @@ private fun SignupScreen(
             )
         }
 
-        is SignupState.Delivery -> SignupDeliveryScreen(
+        is SignupState.Delivery -> CodeDeliveryScreen(
             sentTo = state.challenge.shownFor(state.identifier),
             ways = state.challenge.deliveries,
             onContinue = { send(SignupIntent.ChooseDelivery(it)) },
@@ -164,6 +165,7 @@ private fun SignupScreen(
             isLoading = state.isSubmitting,
             errorMessage = state.error?.text(state.identifier.kind),
             onEdit = onBack,
+            pinActionsToBottom = true,
         )
 
         is SignupState.Code -> LoginCodeScreen(
@@ -229,7 +231,7 @@ internal fun SignupChallenge.shownFor(typed: SignupIdentifier): String = sentTo?
 
 /**
  * The code screen says the code expired, when no other error is shown. The line is gone while a new code is on its way,
- * as on iOS, and back if that fails and the user tries again.
+ * and back if that fails and the user tries again.
  */
 internal val SignupState.Code.showsExpired: Boolean
     get() = isExpired && error == null && phase == CodePhase.Ready

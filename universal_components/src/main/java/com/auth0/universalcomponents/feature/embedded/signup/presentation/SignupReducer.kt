@@ -150,8 +150,8 @@ internal class SignupReducer {
     )
 
     /**
-     * The identifier is accepted. A number that takes more than one way to get a code asks first how the user wants it;
-     * otherwise the code goes out at once, with the spinner kept on Continue.
+     * The identifier is accepted. When the server offers more than one way to get the code, it asks first how the user
+     * wants it; otherwise the code goes out at once, with the spinner kept on Continue.
      */
     private fun identified(state: SignupState, outcome: SignupOutcome.Identified): SignupUpdate {
         if (state !is SignupState.Entry || !state.isSubmitting || state.kind != outcome.identifier.kind) {

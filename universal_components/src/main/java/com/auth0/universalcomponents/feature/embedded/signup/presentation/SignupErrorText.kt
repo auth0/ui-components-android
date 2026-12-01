@@ -6,8 +6,8 @@ import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 
-// Our words for each error, which are iOS's: the server's own text is never shown in sign-up. The words that are the
-// login's are the login's strings.
+// Our words for each error: the server's own text is never shown in sign-up. The words that are the login's are the
+// login's strings.
 
 /**
  * What the user can fix where they are, drawn under the field or the choices. A few name what is being verified, so
@@ -44,7 +44,7 @@ internal fun SignupError.text(): String = stringResource(
         SignupError.CodeExpired -> R.string.embedded_signup_error_code_expired
         SignupError.TooManyCodesRequested -> R.string.embedded_signup_error_too_many_codes_requested
         SignupError.Denied -> R.string.embedded_signup_error_denied
-        // The account may exist when the tenant asked for more, but the words are iOS's: it says the same.
+        // The account may exist when the tenant asked for more, but the words say the same as for a sign-up that ended.
         SignupError.Ended, SignupError.MoreStepsRequired -> R.string.embedded_signup_error_ended
         SignupError.ConnectionMissing -> R.string.embedded_login_error_connection_missing
         SignupError.Unavailable -> R.string.embedded_signup_unavailable_message

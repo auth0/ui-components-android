@@ -889,7 +889,7 @@ class SignupReducerTest {
     }
 
     @Test
-    fun `request failed - an email's code expired - ends the sign-up, as on iOS`() {
+    fun `request failed - an email's code expired - ends the sign-up`() {
         val update = reducer.handleOutcome(
             code(phase = CodePhase.Verifying),
             SignupOutcome.RequestFailed(SignupError.CodeExpired),

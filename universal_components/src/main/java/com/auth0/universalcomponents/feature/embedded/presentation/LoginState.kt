@@ -1,5 +1,6 @@
 package com.auth0.universalcomponents.feature.embedded.presentation
 
+import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.feature.embedded.domain.model.EmbeddedLoginError
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
@@ -44,7 +45,9 @@ internal sealed interface LoginState {
      * [resendSecondsLeft] counts down from each code sent; Resend opens at zero. [canUsePassword] is whether the server
      * also offers a password, which the screen then offers instead; [isOpeningPassword] spins that button while the
      * server is asked for it. [sentTo] is where the server says the code went, as it hides it (`XXXXXXXXX0128`), for a phone;
-     * null when it names none, and for an email, whose address the screen shows as typed.
+     * null when it names none, and for an email, whose address the screen shows as typed. [delivery] is how a phone's code
+     * went, so the screen says "Calling" for a call and Resend sends it the same way; null for an email. [askedIn] is the
+     * choice of how to get it, when the user was asked: Back returns there.
      */
     data class CollectOtpCode(
         val identifier: String,
@@ -56,11 +59,33 @@ internal sealed interface LoginState {
         val canUsePassword: Boolean = false,
         val isOpeningPassword: Boolean = false,
         val sentTo: String? = null,
+        val delivery: PhoneDeliveryMethod? = null,
+        val askedIn: CollectCodeDelivery? = null,
+    ) : LoginState
+
+    /**
+     * A phone offered both a text and a call: the user chooses how to get the code, and Continue sends it that
+     * way. Shown instead of sending at once, so nothing goes out before the user asks. [ways] are in the server's order,
+     * the first chosen to begin with. [sentTo] is as on the code screen. [canUsePassword] is whether the server also
+     * offers a password, which the screen then offers instead, and [isOpeningPassword] spins that button; [isSubmitting]
+     * spins Continue, and [error] sits under the choices.
+     */
+    data class CollectCodeDelivery(
+        val identifier: String,
+        val ways: List<PhoneDeliveryMethod>,
+        val sentTo: String? = null,
+        val method: LoginOption = LoginOption.PhoneOtp,
+        val canUsePassword: Boolean = false,
+        val isSubmitting: Boolean = false,
+        val isOpeningPassword: Boolean = false,
+        val error: EmbeddedLoginError? = null,
     ) : LoginState
 
     /**
      * The password of [identifier], typed as [method]. [canSendCode] is whether the server also offers a code, which
      * the screen then offers instead; [isSendingCode] spins that button, and [isSubmitting] spins Continue.
+     * [codeDelivery] is how a phone's code goes from here (the first way the server lists), so the button says "Text me a
+     * code" or "Call me with a code"; null for an email.
      * [resendSecondsLeft] is the wait before another code may be asked for, counted from the last one sent to this
      * person, even before they came here.
      */
@@ -72,6 +97,7 @@ internal sealed interface LoginState {
         val isSubmitting: Boolean = false,
         val isSendingCode: Boolean = false,
         val resendSecondsLeft: Int = 0,
+        val codeDelivery: PhoneDeliveryMethod? = null,
     ) : LoginState
 
     /**
@@ -101,6 +127,7 @@ internal val LoginState.isBusy: Boolean
     get() = when (this) {
         is LoginState.CollectOtpIdentifier -> isSubmitting
         is LoginState.CollectOtpCode -> isSubmitting || isResending || isOpeningPassword
+        is LoginState.CollectCodeDelivery -> isSubmitting || isOpeningPassword
         is LoginState.CollectPassword -> isSubmitting || isSendingCode
         else -> false
     }
@@ -110,6 +137,7 @@ internal fun LoginState.settled(error: EmbeddedLoginError?): LoginState = when (
     is LoginState.CollectOtpIdentifier -> copy(error = error, isSubmitting = false)
     is LoginState.CollectOtpCode ->
         copy(error = error, isSubmitting = false, isResending = false, isOpeningPassword = false)
+    is LoginState.CollectCodeDelivery -> copy(error = error, isSubmitting = false, isOpeningPassword = false)
     is LoginState.CollectPassword -> copy(error = error, isSubmitting = false, isSendingCode = false)
     else -> this
 }
@@ -122,9 +150,36 @@ internal fun LoginState.CollectOtpIdentifier.canSwitchTo(method: LoginOption): B
 internal val LoginState.CollectOtpCode.canResend: Boolean
     get() = resendSecondsLeft == 0 && !isBusy
 
-/** "Continue with a password" is on offer, and nothing is on its way. */
-internal val LoginState.CollectOtpCode.canOpenPassword: Boolean
-    get() = canUsePassword && !isBusy
+/** "Continue with a password" is on offer, on the code screen or the choice of how to get it, and nothing is on its way. */
+internal val LoginState.canOpenPassword: Boolean
+    get() = when (this) {
+        is LoginState.CollectOtpCode -> canUsePassword && !isBusy
+        is LoginState.CollectCodeDelivery -> canUsePassword && !isBusy
+        else -> false
+    }
+
+/**
+ * Who the sign-in is for, as the method they were typed with and what was typed, on the steps that are about one person:
+ * the code, the choice of how to get it, and the password. Null on any other.
+ */
+internal val LoginState.who: Pair<LoginOption, String>?
+    get() = when (this) {
+        is LoginState.CollectOtpCode -> method to identifier
+        is LoginState.CollectCodeDelivery -> method to identifier
+        is LoginState.CollectPassword -> method to identifier
+        else -> null
+    }
+
+/** The same step with the password being opened: its button spins and nothing else can be tapped. */
+internal fun LoginState.openingPassword(): LoginState = when (this) {
+    is LoginState.CollectOtpCode -> copy(error = null, isOpeningPassword = true)
+    is LoginState.CollectCodeDelivery -> copy(error = null, isOpeningPassword = true)
+    else -> this
+}
+
+/** Continue sends the code [delivery]: a way this number takes, and nothing is on its way. */
+internal fun LoginState.CollectCodeDelivery.canSend(delivery: PhoneDeliveryMethod): Boolean =
+    delivery in ways && !isBusy
 
 /** "Email me a code" is on offer, the wait since the last code is over, and nothing is on its way. */
 internal val LoginState.CollectPassword.canAskForCode: Boolean
@@ -155,14 +210,17 @@ internal sealed interface LoginIntent {
         override fun toString() = "SubmitPassword(password=***)"
     }
 
-    /** "Continue with a password", on the code screen of someone the server also offers a password. */
+    /** "Continue with a password", on the code screen or the choice of how to get it, when the server also offers one. */
     data object UsePassword : LoginIntent
 
     /**
-     * "Email me a code", on the password screen of someone the server also offers a code. The screen has a "Text me a code"
-     * for a phone too, but a phone is not offered a password yet.
+     * "Email me a code" ("Text me a code", "Call me with a code" for a phone), on the password screen of someone the server
+     * also offers a code. A phone's goes the first way the server lists, with no choice to make.
      */
     data object SendCode : LoginIntent
+
+    /** Continue on the choice of how to get the code: send it [delivery]. */
+    data class ChooseDelivery(val delivery: PhoneDeliveryMethod) : LoginIntent
 
     data object Resend : LoginIntent
 

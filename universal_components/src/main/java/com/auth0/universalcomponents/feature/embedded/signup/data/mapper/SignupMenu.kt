@@ -47,8 +47,8 @@ private fun NextAction.asksFor(kind: SignupKind): Boolean = when (kind) {
 }
 
 /**
- * The server's offer to send a code, when this action is one. A phone that lists no way to send it is no offer, as on
- * iOS: there is nothing to send. (The login treats that as a text.)
+ * The server's offer to send a code, when this action is one. A phone that lists no way to send it is no offer: there is
+ * nothing to send. (The login treats that as a text.)
  */
 private fun NextAction.toSignupChallenge(): SignupChallenge? = when (this) {
     is NextAction.ChallengeEmail -> SignupChallenge(index)

@@ -349,11 +349,11 @@ private const val COPIED_SHOWN_MILLIS = 1_500L
 
 /**
  * Copies the new recovery code to the clipboard in the careful way: the system is told to keep it out of the clipboard
- * preview, and it is taken back after [LIFETIME_MILLIS], as iOS does.
+ * preview, and it is taken back after [LIFETIME_MILLIS].
  *
- * Unlike iOS, where the system removes the copy, the app does it here, so it only happens while the app's process is
- * alive. A later copy, by this app or another, is left alone when the system lets the app see it; when it doesn't (the
- * app is in the background), the clipboard is cleared all the same, since a secret left on it matters more.
+ * The app removes the copy itself, so this only happens while the app's process is alive. A later copy, by this app or
+ * another, is left alone when the system lets the app see it; when it doesn't (the app is in the background), the
+ * clipboard is cleared all the same, since a secret left on it matters more.
  */
 private object SecretClipboard {
 

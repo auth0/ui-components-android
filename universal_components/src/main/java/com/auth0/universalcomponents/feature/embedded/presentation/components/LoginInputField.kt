@@ -113,7 +113,7 @@ internal fun LoginInputField(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty() && placeholder != null) {
-                        // The regular text colour, a step lighter than what is typed, as on iOS (`fieldPrompt`). The
+                        // The regular text colour, a step lighter than what is typed. The
                         // disabled colour is a dark grey in dark mode, almost the field's own background.
                         Text(text = placeholder, style = Auth0Theme.typography.body, color = colors.textDefault)
                     }
