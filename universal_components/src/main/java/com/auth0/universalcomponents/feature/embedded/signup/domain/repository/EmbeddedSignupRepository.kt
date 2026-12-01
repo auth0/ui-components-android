@@ -8,7 +8,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
-import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupOpened
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 
 /**
@@ -19,10 +19,10 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 internal interface EmbeddedSignupRepository {
 
     /**
-     * Opens a sign-up, which also starts it over, and says what to ask for first. Fails with [SignupError.Unavailable]
-     * when the connection offers no sign-up this flow can finish.
+     * Opens a sign-up, which also starts it over, and says what it asks for and what to do first. Fails with
+     * [SignupError.Unavailable] when the connection offers no sign-up this flow can finish.
      */
-    suspend fun open(): Result<SignupNext, SignupFailure>
+    suspend fun open(): Result<SignupOpened, SignupFailure>
 
     /**
      * Tells the server what the new account is identified by and returns the code it will send. Nothing is sent to

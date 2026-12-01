@@ -4,6 +4,7 @@ import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 
@@ -20,17 +21,19 @@ internal class SignupReducer {
 
     fun handleIntent(state: SignupState, intent: SignupIntent): SignupUpdate = when (intent) {
         SignupIntent.Start -> if (state == SignupState.Idle) open() else SignupUpdate(state)
-        is SignupIntent.SubmitIdentifier -> submitIdentifier(state, intent.identifier)
+        is SignupIntent.SubmitForm -> submitForm(state, intent.identifiers)
         is SignupIntent.SubmitCode -> submitCode(state, intent.code)
         is SignupIntent.ChooseDelivery -> chooseDelivery(state, intent.delivery)
         SignupIntent.Resend -> resend(state)
         SignupIntent.Retry -> retry(state)
+        SignupIntent.Skip -> skip(state)
         SignupIntent.Back -> goBack(state)
         SignupIntent.Leave -> SignupUpdate(SignupState.Idle, listOf(SignupCommand.CancelWork))
     }
 
     fun handleOutcome(state: SignupState, outcome: SignupOutcome): SignupUpdate = when (outcome) {
-        is SignupOutcome.Opened -> if (state == SignupState.Loading) proceed(outcome.next) else SignupUpdate(state)
+        is SignupOutcome.Opened ->
+            if (state == SignupState.Loading) proceed(SignupDraft(outcome.roles, outcome.next)) else SignupUpdate(state)
         is SignupOutcome.OpenFailed ->
             if (state == SignupState.Loading) openFailed(outcome.error) else SignupUpdate(state)
         is SignupOutcome.Identified -> identified(state, outcome)
@@ -59,13 +62,24 @@ internal class SignupReducer {
 
     private fun open() = SignupUpdate(SignupState.Loading, listOf(SignupCommand.Open))
 
-    private fun submitIdentifier(state: SignupState, identifier: SignupIdentifier): SignupUpdate {
-        if (state !is SignupState.Entry || state.isSubmitting || state.kind != identifier.kind) {
-            return SignupUpdate(state)
-        }
+    /**
+     * Only the first kind still to verify is sent; the rest wait in the draft. When the first value is the one the
+     * screen Edit came from still waits on, that screen comes back with nothing sent.
+     */
+    private fun submitForm(state: SignupState, identifiers: List<SignupIdentifier>): SignupUpdate {
+        if (state !is SignupState.Form || state.isSubmitting) return SignupUpdate(state)
+        val draft = state.draft
+        val typed = draft.typedFrom(identifiers, state.entryKind)
+        if (!draft.roles.isCompleteIn(typed)) return SignupUpdate(state)
+        // A kind asked for on its own is one the server wants again, so it isn't verified any more.
+        val submitted = draft.copy(typed = typed, verified = draft.verified - setOfNotNull(state.entryKind))
+        val first = submitted.pending.firstOrNull()
+            ?: return if (submitted.next is SignupNext.ReadyToCreate) createAccount() else SignupUpdate(state)
+        val left = state.leftScreen
+        if (left != null && left.identifier.isSameAs(first)) return returnTo(left, submitted)
         return SignupUpdate(
-            state.copy(value = identifier.value, isSubmitting = true, error = null),
-            listOf(SignupCommand.Identify(identifier)),
+            state.copy(draft = submitted, isSubmitting = true, error = null),
+            listOf(SignupCommand.Identify(first)),
         )
     }
 
@@ -109,34 +123,59 @@ internal class SignupReducer {
         if (state !is SignupState.Failed) return SignupUpdate(state)
         return when (val retry = state.retry) {
             is SignupRetry.ReturnTo -> SignupUpdate(retry.state, commands = countdownIfWaiting(retry.state))
-            SignupRetry.CreateAccount -> SignupUpdate(SignupState.Creating, listOf(SignupCommand.CreateAccount))
+            SignupRetry.CreateAccount -> createAccount()
+            is SignupRetry.ContinueAfterVerified -> planNext(retry.from)
             SignupRetry.Reopen, null -> open()
         }
     }
 
+    /** On the code screen of an optional identifier the account can do without, or on the error screen that offers it. */
+    private fun skip(state: SignupState): SignupUpdate {
+        val skippable = when (state) {
+            is SignupState.Code -> state.phase == CodePhase.Ready && state.draft.canSkip(state.identifier.kind)
+            is SignupState.Failed -> state.skip != null
+            else -> false
+        }
+        return if (skippable) createAccount() else SignupUpdate(state)
+    }
+
     /**
-     * Ignored while something is on its way. The code screen, and the one that asks how to get the code, go back to the
-     * entry, with what was typed and nothing sent; anywhere else leaves, because a verified identifier can't be
-     * changed, so there is nothing to go back to.
+     * Ignored while something is on its way. The code screen, and the one that asks how to get the code, go back with
+     * what was typed and nothing sent: to the form with several identifiers, else to that identifier's own entry.
+     * Anywhere else leaves, because a verified identifier can't be changed, so there is nothing to go back to.
      */
     private fun goBack(state: SignupState): SignupUpdate = when {
         state.isBusy -> SignupUpdate(state)
-        state is SignupState.Code -> backToEntry(state.identifier)
-        state is SignupState.Delivery -> backToEntry(state.identifier)
+        state is SignupState.Code -> backToForm(
+            state.draft,
+            SignupLeftScreen.Code(state.identifier, state.challenge, state.delivery, state.isExpired),
+        )
+        state is SignupState.Delivery ->
+            backToForm(state.draft, SignupLeftScreen.Delivery(state.identifier, state.challenge))
         else -> SignupUpdate(state, effect = SignupEffect.Exit)
     }
 
-    private fun backToEntry(identifier: SignupIdentifier) =
-        SignupUpdate(SignupState.Entry(identifier.kind, identifier.value))
+    private fun backToForm(draft: SignupDraft, left: SignupLeftScreen) = SignupUpdate(
+        if (draft.isSeveral) {
+            SignupState.Form(draft, leftScreen = left)
+        } else {
+            SignupState.Form(draft, entryKind = left.identifier.kind)
+        },
+    )
 
     // endregion
 
     // region outcomes
 
     /** One rule for every menu: create the account once every required identifier is verified, else ask for the next. */
-    private fun proceed(next: SignupNext, from: SignupState = SignupState.Creating): SignupUpdate = when (next) {
-        is SignupNext.AskFor -> SignupUpdate(SignupState.Entry(next.kind))
-        SignupNext.ReadyToCreate -> SignupUpdate(from, listOf(SignupCommand.CreateAccount))
+    private fun proceed(
+        draft: SignupDraft,
+        from: SignupState = SignupState.Creating,
+    ): SignupUpdate = when (val next = draft.next) {
+        // With several identifiers the form asks for all of them; else the entry of the one the server asks for.
+        is SignupNext.AskFor ->
+            SignupUpdate(SignupState.Form(draft, entryKind = next.kinds.firstOrNull().takeUnless { draft.isSeveral }))
+        is SignupNext.ReadyToCreate -> SignupUpdate(from, listOf(SignupCommand.CreateAccount))
         // The server asks for nothing this flow can give, and there is nothing to try again.
         SignupNext.NothingToDo -> SignupUpdate(SignupState.Failed(SignupError.Unknown(NOTHING_TO_DO)))
     }
@@ -150,29 +189,36 @@ internal class SignupReducer {
     )
 
     /**
-     * The identifier is accepted. When the server offers more than one way to get the code, it asks first how the user
-     * wants it; otherwise the code goes out at once, with the spinner kept on Continue.
+     * The identifier is accepted. A number that takes more than one way to get a code asks first how the user wants it;
+     * otherwise the code goes out at once, with the spinner kept where it is.
      */
     private fun identified(state: SignupState, outcome: SignupOutcome.Identified): SignupUpdate {
-        if (state !is SignupState.Entry || !state.isSubmitting || state.kind != outcome.identifier.kind) {
-            return SignupUpdate(state)
+        val (sending, draft) = when {
+            // The server answered for this value, so the code Edit came from is no longer valid.
+            state is SignupState.Form && state.sends(outcome.identifier) -> state.copy(leftScreen = null) to state.draft
+            state is SignupState.Code && state.sendsNext(outcome.identifier) -> state to state.draft
+            else -> return SignupUpdate(state)
         }
         val challenge = outcome.challenge
-        if (challenge.deliveries.size > 1) return SignupUpdate(SignupState.Delivery(outcome.identifier, challenge))
+        if (challenge.deliveries.size > 1) {
+            return SignupUpdate(SignupState.Delivery(outcome.identifier, challenge, draft))
+        }
         return SignupUpdate(
-            state,
+            sending,
             listOf(SignupCommand.SendCode(outcome.identifier, challenge, challenge.firstDelivery)),
         )
     }
 
     private fun codeSent(state: SignupState, outcome: SignupOutcome.CodeSent): SignupUpdate = when {
         // The first code: on to the code screen, with the wait before another starting.
-        state is SignupState.Entry && state.isSubmitting && state.kind == outcome.identifier.kind ->
-            codeScreen(SignupState.Code(outcome.identifier, outcome.challenge, outcome.delivery))
+        state is SignupState.Form && state.sends(outcome.identifier) -> codeScreen(outcome, state.draft)
 
         // The first code, sent the way the user chose.
         state is SignupState.Delivery && state.isSubmitting && state.identifier == outcome.identifier ->
-            codeScreen(SignupState.Code(outcome.identifier, outcome.challenge, outcome.delivery))
+            codeScreen(outcome, state.draft)
+
+        // The code for the next identifier typed, sent because the one before it was verified.
+        state is SignupState.Code && state.sendsNext(outcome.identifier) -> codeScreen(outcome, state.draft)
 
         // A resend: the same screen, with its error gone and the wait starting again. After a timeout the challenge is a
         // new one, and the code is no longer expired.
@@ -190,6 +236,9 @@ internal class SignupReducer {
         else -> SignupUpdate(state)
     }
 
+    private fun codeScreen(outcome: SignupOutcome.CodeSent, draft: SignupDraft) =
+        codeScreen(SignupState.Code(outcome.identifier, outcome.challenge, outcome.delivery, draft))
+
     private fun codeScreen(state: SignupState.Code) = SignupUpdate(state, listOf(SignupCommand.CountDownResend))
 
     private fun verified(state: SignupState, progress: SignupProgress): SignupUpdate {
@@ -197,16 +246,29 @@ internal class SignupReducer {
         return when (progress) {
             // An account already existed for the identifier, so the server signed that user in.
             is SignupProgress.SignedIn -> authenticated(progress.credentials)
-            is SignupProgress.Continue -> when (val next = progress.next) {
-                // Only when it is the same kind again is what was typed kept.
-                is SignupNext.AskFor -> {
-                    val typed = state.identifier.value.takeIf { state.identifier.kind == next.kind }.orEmpty()
-                    SignupUpdate(SignupState.Entry(next.kind, value = typed))
-                }
-                // No extra screen: the spinner stays on Verify while the account is created.
-                SignupNext.ReadyToCreate, SignupNext.NothingToDo -> proceed(next, from = state)
+            is SignupProgress.Continue -> {
+                val verified = state.draft.verified + state.identifier.kind
+                planNext(state.copy(draft = state.draft.copy(next = progress.next, verified = verified)))
             }
         }
+    }
+
+    /**
+     * What follows a verified code. The next identifier the user typed is sent by itself while the server still takes it.
+     * With none left, the server's menu decides: the entry screen of a kind it asks for, or the account (the spinner
+     * stays on Verify), or nothing this flow can do.
+     */
+    private fun planNext(code: SignupState.Code): SignupUpdate {
+        val next = code.draft.next
+        val held = code.nextHeld
+        if (held == null && next is SignupNext.AskFor) {
+            return SignupUpdate(SignupState.Form(code.draft, entryKind = next.kinds.firstOrNull()))
+        }
+        if (held == null) return proceed(code.draft, from = code.copy(phase = CodePhase.Verifying, error = null))
+        return SignupUpdate(
+            code.copy(phase = CodePhase.SendingNext, error = null),
+            listOf(SignupCommand.Identify(held)),
+        )
     }
 
     private fun accountCreated(state: SignupState, outcome: SignupOutcome.AccountCreated): SignupUpdate {
@@ -218,42 +280,74 @@ internal class SignupReducer {
         SignupUpdate(SignupState.Authenticated, effect = SignupEffect.Authenticated(credentials))
 
     /**
-     * A request from the entry, delivery or code screen failed. What the user can fix stays on that screen with the
+     * A request from the form, delivery or code screen failed. What the user can fix stays on that screen with the
      * message under the field; what ends the sign-up goes full screen with "Start over"; anything else goes full screen
      * with "Try again", which returns to the screen as it was. The exception is a phone's code that timed out: the code
-     * screen stays, and only a new code helps.
+     * screen stays, and only a new code helps, as long as nothing else was verified, because a new code starts the
+     * server's sign-up over and would lose it.
      */
     private fun requestFailed(state: SignupState, error: SignupError): SignupUpdate = when {
-        state is SignupState.Entry && state.isSubmitting -> {
-            val settled = state.copy(isSubmitting = false, error = null)
-            failOn(error, settled) { state.copy(isSubmitting = false, error = it) }
+        state is SignupState.Form && state.isSubmitting -> {
+            // A server error may have cancelled the code Edit came from; a lost connection didn't reach the server.
+            val left = state.leftScreen.takeIf { error != SignupError.ServerError }
+            val settled = state.copy(isSubmitting = false, error = null, leftScreen = left)
+            val sent = state.draft.pending.firstOrNull()
+            failOn(error, settled, state.draft.skipFor(sent)) { fixable ->
+                val fieldError = sent?.let { SignupFieldError(it.kind, fixable) }
+                state.copy(isSubmitting = false, error = fieldError, leftScreen = null)
+            }
         }
 
         state is SignupState.Delivery && state.isSubmitting -> {
             val settled = state.copy(isSubmitting = false, error = null)
-            failOn(error, settled) { state.copy(isSubmitting = false, error = it) }
+            failOn(error, settled, state.draft.skipFor(state.identifier)) {
+                state.copy(isSubmitting = false, error = it)
+            }
         }
+
+        state is SignupState.Code && state.phase == CodePhase.SendingNext -> sendingNextFailed(state, error)
 
         state is SignupState.Code && state.phase != CodePhase.Ready -> {
             val settled = state.copy(phase = CodePhase.Ready, error = null)
-            if (error == SignupError.CodeExpired && state.identifier.kind.recoversExpiredCode) {
+            val recovers = state.identifier.kind.recoversExpiredCode && state.draft.verified.isEmpty()
+            if (error == SignupError.CodeExpired && recovers) {
                 SignupUpdate(settled.copy(isExpired = true, resendSecondsLeft = 0))
             } else {
-                failOn(error, settled) { state.copy(phase = CodePhase.Ready, error = it) }
+                failOn(error, settled, state.draft.skipFor(state.identifier)) {
+                    state.copy(phase = CodePhase.Ready, error = it)
+                }
             }
         }
 
         else -> SignupUpdate(state)
     }
 
+    /**
+     * Sending the next identifier failed after the code before it was accepted, which stays verified. What the user can
+     * fix goes back to the form; "Try again" sends it again.
+     */
+    private fun sendingNextFailed(state: SignupState.Code, error: SignupError): SignupUpdate = SignupUpdate(
+        when (error) {
+            is SignupError.Fixable ->
+                SignupState.Form(state.draft, error = state.nextHeld?.let { SignupFieldError(it.kind, error) })
+            is SignupError.Transient -> SignupState.Failed(
+                error,
+                SignupRetry.ContinueAfterVerified(state),
+                skip = state.draft.skipFor(state.nextHeld),
+            )
+            else -> SignupState.Failed(error)
+        },
+    )
+
     private inline fun failOn(
         error: SignupError,
         settled: SignupState,
+        skip: SignupKind?,
         stay: (SignupError.Fixable) -> SignupState,
     ): SignupUpdate = SignupUpdate(
         when (error) {
             is SignupError.Fixable -> stay(error)
-            is SignupError.Transient -> SignupState.Failed(error, SignupRetry.ReturnTo(settled))
+            is SignupError.Transient -> SignupState.Failed(error, SignupRetry.ReturnTo(settled), skip)
             else -> SignupState.Failed(error)
         },
     )
@@ -289,15 +383,60 @@ internal class SignupReducer {
             else -> null
         }
 
-    /** A returned code screen goes on counting its wait down. */
-    private fun countdownIfWaiting(state: SignupState): List<SignupCommand> =
-        if (state is SignupState.Code && state.resendSecondsLeft > 0) {
-            listOf(SignupCommand.CountDownResend)
-        } else {
-            emptyList()
-        }
-
     private companion object {
         const val NOTHING_TO_DO = "The server asked for nothing this flow can give"
     }
 }
+
+private fun createAccount() = SignupUpdate(SignupState.Creating, listOf(SignupCommand.CreateAccount))
+
+/** A returned code screen goes on counting its wait down. */
+private fun countdownIfWaiting(state: SignupState): List<SignupCommand> =
+    if (state is SignupState.Code && state.resendSecondsLeft > 0) {
+        listOf(SignupCommand.CountDownResend)
+    } else {
+        emptyList()
+    }
+
+/** The code screen Edit came from, back as it was, with what the form holds now and a fresh wait for a new code. */
+private fun returnTo(left: SignupLeftScreen, draft: SignupDraft): SignupUpdate = when (left) {
+    is SignupLeftScreen.Delivery -> SignupUpdate(SignupState.Delivery(left.identifier, left.challenge, draft))
+    is SignupLeftScreen.Code -> {
+        val code = SignupState.Code(
+            left.identifier,
+            left.challenge,
+            left.delivery,
+            draft,
+            resendSecondsLeft = if (left.isExpired) 0 else RESEND_WAIT_SECONDS,
+            isExpired = left.isExpired,
+        )
+        SignupUpdate(code, countdownIfWaiting(code))
+    }
+}
+
+/** Continue sent [identifier], the first value still to verify. */
+private fun SignupState.Form.sends(identifier: SignupIdentifier): Boolean =
+    isSubmitting && draft.pending.firstOrNull()?.kind == identifier.kind
+
+/** The code screen sent [identifier] by itself, after the code before it was verified. */
+private fun SignupState.Code.sendsNext(identifier: SignupIdentifier): Boolean =
+    phase == CodePhase.SendingNext && nextHeld?.kind == identifier.kind
+
+/** The kinds the server will still take an entry for. */
+private val SignupNext.askedFor: List<SignupKind>
+    get() = when (this) {
+        is SignupNext.AskFor -> kinds
+        is SignupNext.ReadyToCreate -> stillAskedFor
+        SignupNext.NothingToDo -> emptyList()
+    }
+
+/**
+ * The next value the user typed that the server still takes, sent by itself once this screen's code is verified. Never
+ * this screen's own identifier, which was sent already: the server asking for it again means it wants it typed again.
+ */
+private val SignupState.Code.nextHeld: SignupIdentifier?
+    get() = draft.pending.firstOrNull { it.kind in draft.next.askedFor && it.kind != identifier.kind }
+
+/** [identifier]'s kind, when the account can be created without it. */
+private fun SignupDraft.skipFor(identifier: SignupIdentifier?): SignupKind? =
+    identifier?.kind?.takeIf(::canSkip)

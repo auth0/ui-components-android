@@ -24,7 +24,9 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupOpened
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.google.common.truth.Truth.assertThat
 import io.mockk.clearAllMocks
 import io.mockk.every
@@ -95,7 +97,7 @@ class EmbeddedSignupRepositoryImplTest {
 
     @Test
     fun `open - a sign-up with an email required - starts it and asks for the email`() = runTest {
-        assertThat(repository.open()).isEqualTo(Result.Success(SignupNext.AskFor(SignupKind.Email)))
+        assertThat(repository.open().next()).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Email)))
         verify(exactly = 1) { client.signup() }
     }
 
@@ -104,7 +106,11 @@ class EmbeddedSignupRepositoryImplTest {
         every { client.authorize(CONNECTION, any(), any(), any()) } returns
             step(signup(EMAIL to true, PHONE to false))
 
-        assertThat(repository.open()).isEqualTo(Result.Success(SignupNext.AskFor(SignupKind.Email)))
+        val opened = repository.open()
+
+        assertThat(opened.next()).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Email)))
+        // Optional kinds aren't asked for yet.
+        assertThat((opened as Result.Success).data.roles).isEqualTo(SignupRoles(required = listOf(SignupKind.Email)))
     }
 
     @Test
@@ -120,7 +126,7 @@ class EmbeddedSignupRepositoryImplTest {
         every { client.authorize(CONNECTION, any(), any(), any()) } returns step(signup(PHONE to true))
         every { client.signup() } returns step(NextAction.IdentifyPhone)
 
-        assertThat(repository.open()).isEqualTo(Result.Success(SignupNext.AskFor(SignupKind.Phone)))
+        assertThat(repository.open().next()).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Phone)))
     }
 
     @Test
@@ -130,7 +136,8 @@ class EmbeddedSignupRepositoryImplTest {
                 step(signup(EMAIL to false, PHONE to true))
             every { client.signup() } returns step(NextAction.IdentifyEmail, NextAction.IdentifyPhone)
 
-            assertThat(repository.open()).isEqualTo(Result.Success(SignupNext.AskFor(SignupKind.Phone)))
+            assertThat(repository.open().next())
+                .isEqualTo(SignupNext.AskFor(listOf(SignupKind.Phone, SignupKind.Email)))
         }
 
     @Test
@@ -139,7 +146,7 @@ class EmbeddedSignupRepositoryImplTest {
             step(signup(EMAIL to true, PHONE to false))
         every { client.signup() } returns step(NextAction.IdentifyPhone, NextAction.IdentifyEmail)
 
-        assertThat(repository.open()).isEqualTo(Result.Success(SignupNext.AskFor(SignupKind.Email)))
+        assertThat(repository.open().next()).isEqualTo(SignupNext.AskFor(listOf(SignupKind.Email, SignupKind.Phone)))
     }
 
     @Test
@@ -163,14 +170,14 @@ class EmbeddedSignupRepositoryImplTest {
     fun `open - the server asks for nothing more - there is nothing to do`() = runTest {
         every { client.signup() } returns step()
 
-        assertThat(repository.open()).isEqualTo(Result.Success(SignupNext.NothingToDo))
+        assertThat(repository.open().next()).isEqualTo(SignupNext.NothingToDo)
     }
 
     @Test
     fun `open - every required identifier already verified - the account is ready to create`() = runTest {
         every { client.signup() } returns step(NextAction.ConfirmSignup)
 
-        assertThat(repository.open()).isEqualTo(Result.Success(SignupNext.ReadyToCreate))
+        assertThat(repository.open().next()).isEqualTo(SignupNext.ReadyToCreate())
     }
 
     @Test
@@ -284,6 +291,25 @@ class EmbeddedSignupRepositoryImplTest {
         every { client.identify(NUMBER, IdentifierType.PHONE) } returns step(challengePhone(at = 0))
 
         assertThat(repository.identify(PHONE_NUMBER).failure().error).isEqualTo(SignupError.CodeNotSent)
+    }
+
+    @Test
+    fun `identify - a code on offer only for the other kind - fails with code not sent`() = runTest {
+        every { client.identify(ADDRESS, IdentifierType.EMAIL) } returns
+            step(challengePhone(at = 1, PhoneDeliveryMethod.TEXT))
+
+        assertThat(repository.identify(EMAIL_ADDRESS).failure().error).isEqualTo(SignupError.CodeNotSent)
+    }
+
+    @Test
+    fun `identify - a code on offer for each kind - returns the one for the kind identified`() = runTest {
+        every { client.identify(NUMBER, IdentifierType.PHONE) } returns
+            step(challengeEmail(at = 0), challengePhone(at = 1, PhoneDeliveryMethod.TEXT))
+
+        val challenge = (repository.identify(PHONE_NUMBER) as Result.Success).data
+
+        assertThat(challenge.index).isEqualTo(1)
+        assertThat(challenge.deliveries).containsExactly(PhoneDeliveryMethod.TEXT)
     }
 
     @Test
@@ -511,8 +537,8 @@ class EmbeddedSignupRepositoryImplTest {
         every { client.verifyOtp(CODE, OtpType.OOB) } returns step(NextAction.IdentifyEmail, NextAction.IdentifyPhone)
         repository.open()
 
-        assertThat(repository.verify(CODE))
-            .isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.AskFor(SignupKind.Phone))))
+        val askFor = SignupNext.AskFor(listOf(SignupKind.Phone, SignupKind.Email))
+        assertThat(repository.verify(CODE)).isEqualTo(Result.Success(SignupProgress.Continue(askFor)))
     }
 
     @Test
@@ -528,7 +554,7 @@ class EmbeddedSignupRepositoryImplTest {
         every { client.verifyOtp(CODE, OtpType.OOB) } returns step(NextAction.ConfirmSignup)
 
         assertThat(repository.verify(CODE))
-            .isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate)))
+            .isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate())))
     }
 
     @Test
@@ -536,7 +562,7 @@ class EmbeddedSignupRepositoryImplTest {
         every { client.verifyOtp(CODE, OtpType.OOB) } returns step(NextAction.IdentifyEmail)
 
         assertThat(repository.verify(CODE))
-            .isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.AskFor(SignupKind.Email))))
+            .isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.AskFor(listOf(SignupKind.Email)))))
     }
 
     @Test
@@ -681,4 +707,9 @@ class EmbeddedSignupRepositoryImplTest {
 private fun Result<*, SignupFailure>.failure(): SignupFailure {
     assertThat(this).isInstanceOf(Result.Error::class.java)
     return (this as Result.Error).error
+}
+
+private fun Result<SignupOpened, SignupFailure>.next(): SignupNext {
+    assertThat(this).isInstanceOf(Result.Success::class.java)
+    return (this as Result.Success).data.next
 }
