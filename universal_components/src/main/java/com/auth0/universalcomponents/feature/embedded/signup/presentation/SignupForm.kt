@@ -57,6 +57,8 @@ internal fun SignupKind.entryOf(text: String): FieldEntry = when {
 
 private fun SignupKind.isFormatted(text: String): Boolean = when (this) {
     SignupKind.Email -> EMAIL_PATTERN.matches(text.trim())
+    // Known limit: only a minimum length, with no per-country rule or maximum, as on the login phone screen and in MFA
+    // enrollment, so a short number can pass here and be refused by the server. The three are to change together.
     SignupKind.Phone -> ValidationUtil.isValidPhoneNumber(text)
 }
 

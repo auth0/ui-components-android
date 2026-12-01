@@ -73,6 +73,8 @@ internal fun SignupFormScreen(
 ) {
     val rows = draft.formRows()
     val phone = draft.valueOf(SignupKind.Phone)
+    // Only the first draw is seeded from the draft. The form is one screen whatever the draft holds (see
+    // transitionIdentity), and a new draft holds what the user just typed, so the fields already show it.
     val (initialCountry, initialNumber) = remember {
         typedCountry.keptFor(phone)?.let { it to phone.removePrefix(it.phoneCode) } ?: splitPhone(phone, deviceCountry())
     }
