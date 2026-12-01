@@ -332,11 +332,23 @@ class SignupFlowControlTest {
     }
 
     @Test
+    fun `the optional phone is turned down - clearing it and continuing creates the account`() {
+        val journey = Journey().open(EMAIL_REQUIRED_PHONE_OPTIONAL).submit(EMAIL, PHONE).emailCodeSent()
+        journey.verify(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Phone)))
+        journey.outcome(SignupOutcome.RequestFailed(SignupError.InvalidPhone))
+        assertThat(journey.state).isInstanceOf(SignupState.Form::class.java)
+
+        journey.submit(EMAIL, SignupIdentifier(SignupKind.Phone, ""))
+
+        assertThat(journey.state).isEqualTo(SignupState.Creating)
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+    }
+
+    @Test
     fun `the connection drops sending the held one - try again sends it again, not the form`() {
         val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
         journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
         journey.outcome(SignupOutcome.RequestFailed(SignupError.Network))
-        assertThat((journey.state as SignupState.Failed).skip).isNull()
 
         journey.intent(SignupIntent.Retry)
 
@@ -464,28 +476,7 @@ class SignupFlowControlTest {
 
     // endregion
 
-    // region skipping the optional one
-
-    @Test
-    fun `skip on the optional code screen - the account is created without it`() {
-        val journey = journeyAtPhoneCode(EMAIL_REQUIRED_PHONE_OPTIONAL)
-
-        journey.intent(SignupIntent.Skip)
-
-        assertThat(journey.state).isEqualTo(SignupState.Creating)
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
-    }
-
-    @Test
-    fun `skip on a required code, or with one identifier - is ignored`() {
-        val required = journeyAtPhoneCode().state
-        val single = Journey().open(SignupRoles(listOf(SignupKind.Email)), SignupNext.AskFor(listOf(SignupKind.Email)))
-            .submit(EMAIL).emailCodeSent().state
-
-        listOf(required, single).forEach { state ->
-            assertThat(reducer.handleIntent(state, SignupIntent.Skip).state).isEqualTo(state)
-        }
-    }
+    // region the optional one, once typed
 
     @Test
     fun `the optional value cleared after edit - continue creates the account`() {
@@ -499,21 +490,8 @@ class SignupFlowControlTest {
     }
 
     @Test
-    fun `a lost connection on the optional one - offers to go on without it`() {
-        val journey = journeyAtPhoneCode(EMAIL_REQUIRED_PHONE_OPTIONAL)
-        journey.intent(SignupIntent.SubmitCode(CODE))
-        journey.outcome(SignupOutcome.RequestFailed(SignupError.Network))
-        assertThat((journey.state as SignupState.Failed).skip).isEqualTo(SignupKind.Phone)
-
-        journey.intent(SignupIntent.Skip)
-
-        assertThat(journey.state).isEqualTo(SignupState.Creating)
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
-    }
-
-    @Test
-    fun `going on without it - not for a required one, an ended sign-up, or a failed account`() {
-        val required = journeyAtPhoneCode().apply {
+    fun `a failure on the optional one once typed - only try again or start over, never going on without it`() {
+        val lost = journeyAtPhoneCode(EMAIL_REQUIRED_PHONE_OPTIONAL).apply {
             intent(SignupIntent.SubmitCode(CODE))
             outcome(SignupOutcome.RequestFailed(SignupError.Network))
         }
@@ -521,14 +499,20 @@ class SignupFlowControlTest {
             intent(SignupIntent.SubmitCode(CODE))
             outcome(SignupOutcome.RequestFailed(SignupError.TooManyWrongCodes))
         }
-        val creating = journeyAtPhoneCode(EMAIL_REQUIRED_PHONE_OPTIONAL).apply {
-            intent(SignupIntent.Skip)
-            outcome(SignupOutcome.CreateFailed(SignupError.Network))
-        }
 
-        listOf(required, ended, creating).forEach { journey ->
-            assertThat((journey.state as SignupState.Failed).skip).isNull()
-        }
+        assertThat((lost.state as SignupState.Failed).retry).isInstanceOf(SignupRetry.ReturnTo::class.java)
+        assertThat(ended.state).isEqualTo(SignupState.Failed(SignupError.TooManyWrongCodes))
+    }
+
+    @Test
+    fun `the held phone is closed over by the server - the sign-up ends in the phone's words`() {
+        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
+
+        journey.outcome(SignupOutcome.RequestFailed(SignupError.IdentifierRejected(SignupKind.Phone)))
+
+        assertThat(journey.state)
+            .isEqualTo(SignupState.Failed(SignupError.IdentifierRejected(SignupKind.Phone)))
     }
 
     // endregion
@@ -703,23 +687,14 @@ class SignupFlowControlTest {
     // region telling the app an account was created
 
     @Test
-    fun `a new account - by the last code, by skip, by going on without it - is told once each`() {
-        val byLastCode = journeyAtPhoneCode().verify(SignupNext.ReadyToCreate())
-        val bySkip = journeyAtPhoneCode(EMAIL_REQUIRED_PHONE_OPTIONAL).apply { intent(SignupIntent.Skip) }
-        val byGoingOn = journeyAtPhoneCode(EMAIL_REQUIRED_PHONE_OPTIONAL).apply {
-            intent(SignupIntent.SubmitCode(CODE))
-            outcome(SignupOutcome.RequestFailed(SignupError.Network))
-            intent(SignupIntent.Skip)
-        }
+    fun `a new account by the last code - is told once`() {
+        val journey = journeyAtPhoneCode().verify(SignupNext.ReadyToCreate())
+        val credentials = mockk<Credentials>()
+        journey.outcome(SignupOutcome.AccountCreated(credentials))
 
-        listOf(byLastCode, bySkip, byGoingOn).forEach { journey ->
-            val credentials = mockk<Credentials>()
-            journey.outcome(SignupOutcome.AccountCreated(credentials))
-
-            assertThat(journey.state).isEqualTo(SignupState.Authenticated)
-            assertThat(journey.effects.filter { it !is SignupEffect.Verified })
-                .containsExactly(SignupEffect.AccountCreated(credentials))
-        }
+        assertThat(journey.state).isEqualTo(SignupState.Authenticated)
+        assertThat(journey.effects.filter { it !is SignupEffect.Verified })
+            .containsExactly(SignupEffect.AccountCreated(credentials))
     }
 
     @Test

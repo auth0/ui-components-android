@@ -449,13 +449,11 @@ The same `EmbeddedSignupScreen` signs a user up with a phone number when the con
 
 ### Sign up with an Email and a Phone Number
 
-When the connection asks for an email and a phone number, the same `EmbeddedSignupScreen` starts on one form with a field for each, **Email** above **Phone number**. Nothing changes in your code. A required field is marked `*` and an optional one "(Optional)". **Continue** is on once every required field is filled in correctly and every optional field is empty or correct, and a field that holds something wrong says so when the user leaves it. An optional field left empty is skipped.
+When the connection asks for an email and a phone number, the same `EmbeddedSignupScreen` starts on one form with a field for each, **Email** above **Phone number**. Nothing changes in your code. A required field is marked `*` and an optional one "(Optional)". **Continue** is on once every required field is filled in correctly and every optional field is empty or correct, and a field that holds something wrong says so when the user leaves it. An optional field left empty is left out. Once the user fills it in, it is treated like a required one: its code is asked for, and there is no way to go on without it.
 
 - The codes are sent one at a time, the required identifier first. When its code is verified, the next one is sent without a tap (a phone that takes text and voice first asks "Choose how to get your code"), and the account is created once the last one is verified.
 - A verified identifier stays on the form as a read-only field under its own label, and is never sent again. A screen reader says it is verified.
 - **Edit**, and Back, on a code screen return to the form with what was typed. When the value being verified is unchanged, **Continue** returns to its code screen without sending a new code, which would cancel the one already sent.
-- **Skip for now**, under **Resend Code** on the code screen of an optional identifier, creates the account without it once every required identifier is verified.
-- When the connection is lost while the optional identifier is being sent or verified, the error screen also offers **Continue without the phone number** (or **the email address**), which creates the account without it.
 - A phone's code that timed out, after another identifier was verified, ends the sign-up with **Start over**: a new code would start the sign-up again and lose the verified one.
 - When the first code is verified and the other identifier's screen comes next (the screen that asks how to get its code, its code screen, or an entry screen the server asks for), a toast at the top says "Email verified" (or "Phone number verified") over it. There is none when the code creates the account at once, when the form comes back to fix a value, or with one identifier. To change the words, declare strings with the names `embedded_signup_toast_email_verified` and `embedded_signup_toast_phone_verified`.
 - The form shows `entry.messages.signUpTitle` ("Create your account") as a plain title, with no logo and no "Log in" link, so a custom `entry.layout` doesn't apply to it.
@@ -503,7 +501,7 @@ fun App(credentialsManager: CredentialsManager) {
 
 - `onAccountCreated` is the last parameter, so a lambda written after the closing parenthesis is this one.
 - With `signup = EmbeddedLoginSignup.Hidden` the login never calls it.
-- It applies to every way an account is created: one identifier or two, **Skip for now**, **Continue without…**.
+- It applies to every way an account is created: one identifier or two.
 - If your `onAuthenticated` throws, the exception is yours to handle and `onAccountCreated` isn't called.
 
 ### Sign in with a Phone Number

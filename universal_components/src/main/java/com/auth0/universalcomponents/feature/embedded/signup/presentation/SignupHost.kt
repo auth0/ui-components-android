@@ -23,6 +23,7 @@ import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryRole
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginScreenFrame
+import com.auth0.universalcomponents.feature.embedded.presentation.resendTitleRes
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.CodeDeliveryScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginCodeScreen
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.LoginEmailScreen
@@ -250,7 +251,7 @@ private fun SignupScreen(
             onVerify = { send(SignupIntent.SubmitCode(it)) },
             onEdit = onBack,
             onResend = { send(SignupIntent.Resend) },
-            onSkip = { send(SignupIntent.Skip) }.takeIf { state.draft.canSkip(state.identifier.kind) },
+            resendTitle = stringResource(state.delivery.resendTitleRes),
         )
 
         SignupState.Authenticated -> LoginSuccessScreen()
@@ -270,8 +271,6 @@ private fun SignupScreen(
             actionTitle = stringResource(
                 if (state.retry == null) R.string.embedded_signup_start_over else R.string.try_again,
             ),
-            secondaryActionTitle = state.skip?.let { stringResource(it.continueWithout) },
-            onSecondaryAction = { send(SignupIntent.Skip) }.takeIf { state.skip != null },
         )
     }
 }
@@ -294,13 +293,6 @@ private val SignupKind.verifiedToast: Int
     get() = when (this) {
         SignupKind.Email -> R.string.embedded_signup_toast_email_verified
         SignupKind.Phone -> R.string.embedded_signup_toast_phone_verified
-    }
-
-/** The error screen's way on without this optional kind. */
-private val SignupKind.continueWithout: Int
-    get() = when (this) {
-        SignupKind.Email -> R.string.embedded_signup_continue_without_email
-        SignupKind.Phone -> R.string.embedded_signup_continue_without_phone
     }
 
 /** No country has been typed with yet. */

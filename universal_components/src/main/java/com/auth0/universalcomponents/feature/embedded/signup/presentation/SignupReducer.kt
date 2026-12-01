@@ -25,7 +25,6 @@ internal class SignupReducer {
         is SignupIntent.ChooseDelivery -> chooseDelivery(state, intent.delivery)
         SignupIntent.Resend -> resend(state)
         SignupIntent.Retry -> retry(state)
-        SignupIntent.Skip -> skip(state)
         SignupIntent.Back -> goBack(state)
         SignupIntent.Leave -> SignupUpdate(SignupState.Idle, listOf(SignupCommand.CancelWork))
     }
@@ -126,16 +125,6 @@ internal class SignupReducer {
             is SignupRetry.ContinueAfterVerified -> planNext(retry.from)
             SignupRetry.Reopen, null -> open()
         }
-    }
-
-    /** On the code screen of an optional identifier the account can do without, or on the error screen that offers it. */
-    private fun skip(state: SignupState): SignupUpdate {
-        val skippable = when (state) {
-            is SignupState.Code -> state.phase == CodePhase.Ready && state.draft.canSkip(state.identifier.kind)
-            is SignupState.Failed -> state.skip != null
-            else -> false
-        }
-        return if (skippable) createAccount() else SignupUpdate(state)
     }
 
     /**
@@ -300,7 +289,7 @@ internal class SignupReducer {
             val left = state.leftScreen.takeIf { error != SignupError.ServerError }
             val settled = state.copy(isSubmitting = false, error = null, leftScreen = left)
             val sent = state.draft.pending.firstOrNull()
-            failOn(error, settled, state.draft.skipFor(sent)) { fixable ->
+            failOn(error, settled) { fixable ->
                 val fieldError = sent?.let { SignupFieldError(it.kind, fixable) }
                 state.copy(isSubmitting = false, error = fieldError, leftScreen = null)
             }
@@ -308,7 +297,7 @@ internal class SignupReducer {
 
         state is SignupState.Delivery && state.isSubmitting -> {
             val settled = state.copy(isSubmitting = false, error = null)
-            failOn(error, settled, state.draft.skipFor(state.identifier)) {
+            failOn(error, settled) {
                 state.copy(isSubmitting = false, error = it)
             }
         }
@@ -321,7 +310,7 @@ internal class SignupReducer {
             if (error == SignupError.CodeExpired && recovers) {
                 SignupUpdate(settled.copy(isExpired = true, resendSecondsLeft = 0))
             } else {
-                failOn(error, settled, state.draft.skipFor(state.identifier)) {
+                failOn(error, settled) {
                     state.copy(phase = CodePhase.Ready, error = it)
                 }
             }
@@ -341,7 +330,6 @@ internal class SignupReducer {
             is SignupError.Transient -> SignupState.Failed(
                 error,
                 SignupRetry.ContinueAfterVerified(state),
-                skip = state.draft.skipFor(state.nextHeld),
             )
             else -> SignupState.Failed(error)
         },
@@ -350,12 +338,11 @@ internal class SignupReducer {
     private inline fun failOn(
         error: SignupError,
         settled: SignupState,
-        skip: SignupKind?,
         stay: (SignupError.Fixable) -> SignupState,
     ): SignupUpdate = SignupUpdate(
         when (error) {
             is SignupError.Fixable -> stay(error)
-            is SignupError.Transient -> SignupState.Failed(error, SignupRetry.ReturnTo(settled), skip)
+            is SignupError.Transient -> SignupState.Failed(error, SignupRetry.ReturnTo(settled))
             else -> SignupState.Failed(error)
         },
     )
@@ -451,7 +438,3 @@ private val SignupNext.askedFor: List<SignupKind>
  */
 private val SignupState.Code.nextHeld: SignupIdentifier?
     get() = draft.pending.firstOrNull { it.kind in draft.next.askedFor && it.kind != identifier.kind }
-
-/** [identifier]'s kind, when the account can be created without it. */
-private fun SignupDraft.skipFor(identifier: SignupIdentifier?): SignupKind? =
-    identifier?.kind?.takeIf(::canSkip)

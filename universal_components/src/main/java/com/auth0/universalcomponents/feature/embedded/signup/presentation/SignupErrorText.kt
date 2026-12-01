@@ -44,6 +44,10 @@ internal fun SignupError.text(): String = stringResource(
         SignupError.CodeExpired -> R.string.embedded_signup_error_code_expired
         SignupError.TooManyCodesRequested -> R.string.embedded_signup_error_too_many_codes_requested
         SignupError.Denied -> R.string.embedded_signup_error_denied
+        is SignupError.IdentifierRejected -> when (kind) {
+            SignupKind.Email -> R.string.embedded_signup_error_identifier_rejected_email
+            SignupKind.Phone -> R.string.embedded_signup_error_identifier_rejected_phone
+        }
         // The account may exist when the tenant asked for more, but the words say the same as for a sign-up that ended.
         SignupError.Ended, SignupError.MoreStepsRequired -> R.string.embedded_signup_error_ended
         SignupError.ConnectionMissing -> R.string.embedded_login_error_connection_missing
