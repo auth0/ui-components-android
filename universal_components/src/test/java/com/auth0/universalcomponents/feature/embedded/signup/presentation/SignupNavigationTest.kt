@@ -53,6 +53,27 @@ class SignupNavigationTest {
         assertThat(phoneCode.navigationDepth).isLessThan(emailCode.navigationDepth)
     }
 
+    @Test
+    fun `an entry screen is named for its kind, so the next one is a new screen`() {
+        val draft = draft(SignupRoles(listOf(SignupKind.Email, SignupKind.Phone)))
+
+        val emailEntry = SignupState.Form(draft, entryKind = SignupKind.Email)
+        val phoneEntry = SignupState.Form(draft, entryKind = SignupKind.Phone)
+
+        assertThat(emailEntry.transitionIdentity).isNotEqualTo(phoneEntry.transitionIdentity)
+        assertThat(emailEntry.copy(isSubmitting = true).transitionIdentity).isEqualTo(emailEntry.transitionIdentity)
+    }
+
+    @Test
+    fun `the form of several identifiers keeps one name whatever it holds`() {
+        val draft = draft(SignupRoles(listOf(SignupKind.Email, SignupKind.Phone)))
+
+        val form = SignupState.Form(draft)
+
+        assertThat(form.copy(isSubmitting = true).transitionIdentity).isEqualTo(form.transitionIdentity)
+        assertThat(form.transitionIdentity).isNotEqualTo(SignupState.Form(draft, SignupKind.Email).transitionIdentity)
+    }
+
     private fun draft(roles: SignupRoles) = SignupDraft(roles, SignupNext.AskFor(roles.all))
 
     private companion object {

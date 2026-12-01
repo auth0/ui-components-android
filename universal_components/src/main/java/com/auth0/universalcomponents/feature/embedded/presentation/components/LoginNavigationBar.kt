@@ -1,5 +1,9 @@
 package com.auth0.universalcomponents.feature.embedded.presentation.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,13 +51,16 @@ internal fun LoginNavigationBar(
                 modifier = Modifier.size(Auth0Theme.sizes.iconMedium),
             )
         }
-        if (title.isNotEmpty()) {
-            Text(
-                text = title,
-                style = Auth0Theme.typography.title,
-                color = colors.textBold,
-                modifier = Modifier.align(Alignment.Center),
-            )
+        // The title fades in and out as the screen changes, and an old one stays until it has faded.
+        AnimatedContent(
+            targetState = title,
+            modifier = Modifier.align(Alignment.Center),
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "barTitle",
+        ) { shown ->
+            if (shown.isNotEmpty()) {
+                Text(text = shown, style = Auth0Theme.typography.title, color = colors.textBold)
+            }
         }
     }
 }

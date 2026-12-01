@@ -77,7 +77,6 @@ internal fun List<NextAction>.toSignupOffer(): SignupOffer? {
     val signup = filterIsInstance<NextAction.Signup>().firstOrNull() ?: return null
     val required = signup.identifiers.filter { it.required }.map { it.type.toSignupKind() }
     // A kind listed twice counts once: SignupRoles keeps each kind once, in order.
-    return SignupOffer(
     val optional = signup.identifiers.filterNot { it.required }.mapNotNull { it.type.toSignupKind() }
     return SignupOffer(
         SignupRoles(required = required.filterNotNull(), optional = optional),

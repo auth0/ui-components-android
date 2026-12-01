@@ -283,11 +283,14 @@ internal val SignupState.Code.showsExpired: Boolean
 private val SignupChallenge.fontFeatures: String?
     get() = NO_CONTEXTUAL_ALTERNATES.takeIf { sentTo != null }
 
-/** Names the screen and ignores its data, so a data-only change doesn't animate. */
-private val SignupState.transitionIdentity: String
+/**
+ * Names the screen and ignores its data, so a data-only change doesn't animate. An entry screen is named for its kind,
+ * as a code screen is, so the next one is a new screen: what was typed, focus and scroll don't carry over.
+ */
+internal val SignupState.transitionIdentity: String
     get() = when (this) {
         SignupState.Idle, SignupState.Loading, SignupState.Creating -> "loading"
-        is SignupState.Form -> "form"
+        is SignupState.Form -> entryKind?.let { "entry:${it.name}" } ?: "form"
         is SignupState.Delivery -> "delivery"
         is SignupState.Code -> "code:${identifier.kind.name}"
         SignupState.Authenticated -> "authenticated"

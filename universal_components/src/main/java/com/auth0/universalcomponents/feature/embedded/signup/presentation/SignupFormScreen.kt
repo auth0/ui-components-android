@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -76,7 +77,9 @@ internal fun SignupFormScreen(
         typedCountry.keptFor(phone)?.let { it to phone.removePrefix(it.phoneCode) } ?: splitPhone(phone, deviceCountry())
     }
     var email by rememberSaveable { mutableStateOf(draft.valueOf(SignupKind.Email)) }
-    var countryIndex by rememberSaveable { mutableIntStateOf(Country.countries.indexOf(initialCountry)) }
+    var countryIndex by rememberSaveable {
+        mutableIntStateOf(Country.countries.indexOf(initialCountry).coerceAtLeast(0))
+    }
     var number by rememberSaveable { mutableStateOf(initialNumber) }
     var isPickingCountry by rememberSaveable { mutableStateOf(false) }
     var isEmailFlagged by rememberSaveable { mutableStateOf(false) }
@@ -99,11 +102,14 @@ internal fun SignupFormScreen(
             SignupKind.Phone -> isPhoneFlagged = kind.entryOf(number) == FieldEntry.Invalid
         }
     }
+    val focusManager = LocalFocusManager.current
     val submit = {
         // Return on the keyboard bypasses the button's guard.
         if (!isSubmitting) {
             val toFix = rows.firstToFix(texts)
             if (toFix == null) {
+                // The keyboard closes only when the form goes on; a field to fix keeps it, with the focus moved there.
+                focusManager.clearFocus()
                 val typed = rows.filterNot { it.isLocked }.mapNotNull { row ->
                     when (row.kind) {
                         SignupKind.Email -> identifierOf(SignupKind.Email, email)
@@ -135,7 +141,8 @@ internal fun SignupFormScreen(
                         imeAction = if (next != null) ImeAction.Next else ImeAction.Done,
                         onNext = { next?.let { focusOn(it.kind) } },
                         onDone = submit,
-                        onBlur = { if (!isSubmitting) flagInvalid(row.kind) },
+                        // The country sheet takes the focus off the number, which isn't finished yet.
+                        onBlur = { if (!isSubmitting && !isPickingCountry) flagInvalid(row.kind) },
                     )
                     when (row.kind) {
                         SignupKind.Email -> if (row.isLocked) {
@@ -200,6 +207,9 @@ internal fun SignupFormScreen(
             onCountrySelected = {
                 countryIndex = Country.countries.indexOf(it)
                 number = number.take(it.maxNumberDigits())
+                // A new country can make a rejected number right.
+                isPhoneFlagged = false
+                phoneError.dismiss()
                 isPickingCountry = false
             },
             onDismiss = { isPickingCountry = false },
@@ -257,6 +267,7 @@ private fun EmailField(
             imeAction = keys.imeAction,
             onNext = keys.onNext,
             onDone = keys.onDone,
+            clearFocusOnDone = false,
         )
         val shown = if (isFlagged) stringResource(R.string.embedded_login_error_invalid_email) else serverError.message
         shown?.let { LoginInlineError(it) }
@@ -290,6 +301,7 @@ private fun PhoneField(
             imeAction = keys.imeAction,
             onNext = keys.onNext,
             onDone = keys.onDone,
+            clearFocusOnDone = false,
         )
         val shown = if (isFlagged) stringResource(R.string.embedded_login_error_invalid_phone) else serverError.message
         shown?.let { LoginInlineError(it) }
