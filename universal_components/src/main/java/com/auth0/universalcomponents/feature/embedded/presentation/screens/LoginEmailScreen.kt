@@ -79,6 +79,8 @@ internal fun LoginEmailScreen(
                 isInvalid = activeError != null,
                 enabled = !isBusy,
                 onDone = submit,
+                // The first screen leaves the keyboard closed until the user taps the field.
+                requestFocusOnAppear = !isEntry,
             )
             activeError?.let { LoginInlineError(it) }
         },

@@ -128,6 +128,8 @@ internal fun LoginPhoneScreen(
                 placeholder = stringResource(R.string.phone_number_placeholder),
                 leading = { CountryChip(selected, enabled = !isBusy, onClick = { isPickingCountry = true }) },
                 onDone = submit,
+                // The first screen leaves the keyboard closed until the user taps the field.
+                requestFocusOnAppear = !isEntry,
             )
             activeError?.let { LoginInlineError(it) }
         },
