@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.sp
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
+import com.auth0.universalcomponents.feature.embedded.presentation.components.AlternativesState
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryRole
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryStepLayout
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginAlternativeMethods
@@ -73,9 +74,11 @@ internal fun LoginPhoneScreen(
     errorMessage: String? = null,
     otherMethods: List<LoginOption> = emptyList(),
     onChooseMethod: (LoginOption) -> Unit = {},
+    alternativesState: AlternativesState = AlternativesState(),
     isEntry: Boolean = false,
     role: EntryRole = EntryRole.Login(),
 ) {
+    val isBusy = isLoading || alternativesState.isBusy
     // The countries are a fixed list, so a position survives a rotation where a Country could not.
     val (initialCountry, initialNumber) = remember {
         if (country != null) country to phone.removePrefix(country.phoneCode) else splitPhone(phone, deviceCountry())
@@ -95,7 +98,7 @@ internal fun LoginPhoneScreen(
 
     val submit = {
         // A second tap while the request is on its way is dropped.
-        if (!isLoading) {
+        if (!isBusy) {
             if (ValidationUtil.isValidPhoneNumber(number)) {
                 onContinue(selected.phoneCode + number, selected)
             } else {
@@ -107,7 +110,7 @@ internal fun LoginPhoneScreen(
     EntryStepLayout(
         isEntry = isEntry,
         role = role,
-        isEnabled = !isLoading,
+        isEnabled = !isBusy,
         title = title,
         modifier = modifier,
         field = {
@@ -120,10 +123,10 @@ internal fun LoginPhoneScreen(
                     serverError.dismiss()
                 },
                 isInvalid = activeError != null,
-                enabled = !isLoading,
+                enabled = !isBusy,
                 keyboardType = KeyboardType.Phone,
                 placeholder = stringResource(R.string.phone_number_placeholder),
-                leading = { CountryChip(selected, enabled = !isLoading, onClick = { isPickingCountry = true }) },
+                leading = { CountryChip(selected, enabled = !isBusy, onClick = { isPickingCountry = true }) },
                 onDone = submit,
             )
             activeError?.let { LoginInlineError(it) }
@@ -133,12 +136,12 @@ internal fun LoginPhoneScreen(
                 title = stringResource(R.string.embedded_login_continue),
                 onClick = submit,
                 isLoading = isLoading,
-                enabled = number.isNotBlank() && !isLoading,
+                enabled = number.isNotBlank() && !isBusy,
             )
         },
         alternatives = otherMethods.takeIf { it.isNotEmpty() }?.let { others ->
             {
-                LoginAlternativeMethods(methods = others, onChoose = onChooseMethod, enabled = !isLoading)
+                LoginAlternativeMethods(others, onChooseMethod, enabled = !isBusy, state = alternativesState)
             }
         },
     )

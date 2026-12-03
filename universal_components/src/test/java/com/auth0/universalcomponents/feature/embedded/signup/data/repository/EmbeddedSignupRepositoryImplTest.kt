@@ -14,9 +14,11 @@ import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.data.FakeRequestImpl
 import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
 import com.auth0.universalcomponents.data.embeddedauth.InFlightRequest
+import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
 import com.auth0.universalcomponents.data.embeddedauth.failingWith
 import com.auth0.universalcomponents.data.embeddedauth.sdkException
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
+import com.auth0.universalcomponents.data.embeddedauth.signupOffer
 import com.auth0.universalcomponents.data.embeddedauth.step
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
@@ -179,7 +181,7 @@ class EmbeddedSignupRepositoryImplTest {
 
     @Test
     fun `open - every required identifier already verified - the account is ready to create`() = runTest {
-        every { client.signup() } returns step(NextAction.ConfirmSignup)
+        every { client.signup() } returns step(confirmSignup())
 
         assertThat(repository.open().next()).isEqualTo(SignupNext.ReadyToCreate())
     }
@@ -555,7 +557,7 @@ class EmbeddedSignupRepositoryImplTest {
 
     @Test
     fun `verify - every required identifier verified - the account is ready to create`() = runTest {
-        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(NextAction.ConfirmSignup)
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(confirmSignup())
 
         assertThat(repository.verify(CODE))
             .isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate())))
@@ -671,8 +673,8 @@ class EmbeddedSignupRepositoryImplTest {
     // endregion
 
     private fun signup(vararg identifiers: Pair<IdentifierType, Boolean>): NextAction.Signup =
-        sdkInstance(
-            List::class.java to identifiers.map { (type, required) ->
+        signupOffer(
+            identifiers.map { (type, required) ->
                 sdkInstance<SignupIdentifier>(IdentifierType::class.java to type, Boolean::class.java to required)
             },
         )

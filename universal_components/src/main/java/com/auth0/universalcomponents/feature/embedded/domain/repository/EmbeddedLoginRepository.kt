@@ -65,4 +65,16 @@ internal interface EmbeddedLoginRepository {
         identifier: String,
         password: String,
     ): Result<Credentials, LoginFailure>
+
+    /**
+     * Opens a new sign-in and returns the passkey request JSON for the system sheet. Fails with
+     * [EmbeddedLoginError.PasskeyFailed] when the server offers no passkey.
+     */
+    suspend fun passkeyRequest(): Result<String, LoginFailure>
+
+    /**
+     * Signs in with the passkey JSON the system sheet returned. Hands over to MFA like [verifyOtp]; a rejected passkey
+     * fails with [EmbeddedLoginError.PasskeyFailed].
+     */
+    suspend fun verifyPasskey(responseJson: String): Result<Credentials, LoginFailure>
 }

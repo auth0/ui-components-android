@@ -95,9 +95,16 @@ internal fun LoginAlternativeButton(
     }
 }
 
+/** For the buttons under the first screen's Continue: [loading] spins one, and [error] shows under them all. */
+internal data class AlternativesState(val loading: LoginOption? = null, val error: String? = null) {
+
+    /** A button's sign-in is on its way, so the whole screen waits. */
+    val isBusy: Boolean get() = loading != null
+}
+
 /**
  * "OR", then one button for each of [methods], in the order given. Every button is off while a request is on its way
- * ([enabled] is false), and a tap on one opens that method's own screen.
+ * ([enabled] is false), and a tap on one opens that method's own screen, or signs in with a passkey. See [state].
  */
 @Composable
 internal fun LoginAlternativeMethods(
@@ -105,6 +112,7 @@ internal fun LoginAlternativeMethods(
     onChoose: (LoginOption) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    state: AlternativesState = AlternativesState(),
 ) {
     val spacing = Auth0Theme.dimensions.spacingSm
     Column(modifier = modifier) {
@@ -116,29 +124,33 @@ internal fun LoginAlternativeMethods(
                 icon = method.continueWithIcon,
                 onClick = { onChoose(method) },
                 enabled = enabled,
+                isLoading = method == state.loading,
             )
         }
+        state.error?.let { LoginInlineError(it) }
     }
 }
 
 /**
  * What "Continue with …" says for this method, on the first screen. The username path asks for a username first, and
  * only then for its password, so it says "Username". Only an email, a phone number or a username is ever a first
- * screen, so nothing else is asked for here.
+ * screen, and a passkey signs in from its button, so nothing else is asked for here.
  */
 @get:StringRes
 internal val LoginOption.continueWithTitle: Int
     get() = when (this) {
         LoginOption.PhoneOtp -> R.string.embedded_login_continue_with_phone
         LoginOption.Username -> R.string.embedded_login_continue_with_username
+        LoginOption.Passkey -> R.string.embedded_login_continue_with_passkey
         else -> R.string.embedded_login_continue_with_email
     }
 
-/** That button's icon: the envelope, the phone, or the person of a username. */
+/** That button's icon: the envelope, the phone, the person of a username, or the passkey. */
 @get:DrawableRes
 internal val LoginOption.continueWithIcon: Int
     get() = when (this) {
         LoginOption.PhoneOtp -> R.drawable.ic_device
         LoginOption.Username -> R.drawable.ic_username
+        LoginOption.Passkey -> R.drawable.ic_passkey
         else -> R.drawable.ic_email
     }

@@ -9,6 +9,7 @@ import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.OtpChannel
 import com.auth0.android.embedded.authorize.OtpType
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
+import com.auth0.android.embedded.passkey.PasskeyAssertion
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
 import com.auth0.universalcomponents.data.embeddedauth.INVALID_CODE_REASONS
@@ -329,6 +330,34 @@ internal class EmbeddedLoginRepositoryImpl(
         result
     }
 
+    /** A challenge works once and expires, so every tap opens a new sign-in. */
+    override suspend fun passkeyRequest(): Result<String, LoginFailure> = oneAtATime.withLock {
+        val opened = steps.run { authorize(connection, capabilities = capabilities) }
+        if (opened is StepAnswer.Failed) {
+            loop = Loop.Closed
+            return@withLock Result.Error(opened.failure)
+        }
+        loop = Loop.Opened(null)
+        lastNextActions = opened.nextActions
+        val passkey = opened.nextActions.firstNotNullOfOrNull { it as? NextAction.VerifyPasskey }
+            ?: return@withLock Result.Error(LoginFailure(EmbeddedLoginError.PasskeyFailed))
+        Result.Success(passkey.requestJson)
+    }
+
+    override suspend fun verifyPasskey(responseJson: String): Result<Credentials, LoginFailure> =
+        oneAtATime.withLock {
+            val result = settle(PASSKEY_REJECTED_REASONS, EmbeddedLoginError.PasskeyFailed) {
+                steps.run { verifyPasskey(PasskeyAssertion(responseJson)) }
+            }
+            // After a passkey, the session offers only another passkey: the next identifier opens a new sign-in.
+            if (loop == Loop.Opened(null)) loop = Loop.Closed
+            // The SDK refuses a malformed passkey answer before sending it.
+            val unsent = (result as? Result.Error)?.error?.takeIf {
+                (it.cause as? EmbeddedAuthException)?.error == EmbeddedAuthError.InvalidInput
+            }
+            if (unsent != null) Result.Error(unsent.copy(error = EmbeddedLoginError.PasskeyFailed)) else result
+        }
+
     /**
      * What to tell the user when the server no longer offers a password for [method]. A username has nothing after it
      * but a password, so, as in [identify], that reads as a wrong one; an email can be signed in with a code instead.
@@ -401,7 +430,7 @@ internal class EmbeddedLoginRepositoryImpl(
             LoginOption.EmailOtp -> IdentifierType.EMAIL
             LoginOption.PhoneOtp -> IdentifierType.PHONE
             LoginOption.Username -> IdentifierType.USERNAME
-            LoginOption.Password, LoginOption.Signup, is LoginOption.Unsupported -> null
+            LoginOption.Password, LoginOption.Passkey, LoginOption.Signup, is LoginOption.Unsupported -> null
         }
 
     /** The ways this phone takes, in the server's order. A list with no way named is a text, as in the SDK. */
@@ -433,14 +462,17 @@ internal class EmbeddedLoginRepositoryImpl(
         /** The reason the server gives when the username or password was wrong; it doesn't say which. */
         val INVALID_PASSWORD_REASONS = setOf(Reason.INVALID_IDENTIFIER_OR_PASSWORD)
 
+        /** The server did not accept the passkey. */
+        val PASSKEY_REJECTED_REASONS = setOf(Reason.INVALID_PASSKEY)
+
         /** Sign-up's own two steps, told to the server on top of [CAPABILITIES] only when the app offers sign-up. */
         val SIGNUP_CAPABILITIES = setOf(EmbeddedCapability.SIGNUP, EmbeddedCapability.CONFIRM_SIGNUP)
 
         /**
          * What these screens can drive, told to the server so it only offers those: a code sent to an email or a phone,
-         * a username with its password, then a push, a code sent to a phone or an email, the code of an authenticator
-         * app, or a recovery code (typed, then confirmed once its replacement is saved). One fixed set, sent once when
-         * the sign-in opens, for the whole sign-in.
+         * a username with its password, or a passkey, then a push, a code sent to a phone or an email, the code of an
+         * authenticator app, or a recovery code (typed, then confirmed once its replacement is saved). One fixed set, sent
+         * once when the sign-in opens, for the whole sign-in.
          */
         val CAPABILITIES = setOf(
             EmbeddedCapability.IDENTIFY_EMAIL,
@@ -449,6 +481,7 @@ internal class EmbeddedLoginRepositoryImpl(
             EmbeddedCapability.IDENTIFY_USERNAME,
             EmbeddedCapability.VERIFY_OTP,
             EmbeddedCapability.VERIFY_PASSWORD,
+            EmbeddedCapability.VERIFY_PASSKEY,
             EmbeddedCapability.CHALLENGE_PUSH,
             EmbeddedCapability.CHALLENGE_PHONE,
             EmbeddedCapability.VERIFY_OOB,

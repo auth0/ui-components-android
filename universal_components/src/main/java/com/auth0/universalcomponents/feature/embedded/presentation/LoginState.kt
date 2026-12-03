@@ -28,6 +28,7 @@ internal sealed interface LoginState {
      * switches to, in the tenant's order; empty hides them. [isFirst] is false on a method's own screen, opened from
      * the first one. [isSubmitting] spins Continue while the request is on its way, and [error] is what the server
      * said that the user can fix here, shown under the field.
+     * [isUsingPasskey] spins the passkey button, and [passkeyError] shows under it.
      */
     data class CollectOtpIdentifier(
         val method: LoginOption = LoginOption.EmailOtp,
@@ -38,6 +39,8 @@ internal sealed interface LoginState {
         val error: EmbeddedLoginError? = null,
         val isFirst: Boolean = true,
         val canSignUp: Boolean = false,
+        val isUsingPasskey: Boolean = false,
+        val passkeyError: EmbeddedLoginError? = null,
     ) : LoginState
 
     /**
@@ -125,7 +128,7 @@ internal sealed interface LoginState {
 /** A request for this screen is on its way, so Back waits and the screen fades what can't be tapped. */
 internal val LoginState.isBusy: Boolean
     get() = when (this) {
-        is LoginState.CollectOtpIdentifier -> isSubmitting
+        is LoginState.CollectOtpIdentifier -> isSubmitting || isUsingPasskey
         is LoginState.CollectOtpCode -> isSubmitting || isResending || isOpeningPassword
         is LoginState.CollectCodeDelivery -> isSubmitting || isOpeningPassword
         is LoginState.CollectPassword -> isSubmitting || isSendingCode
@@ -134,7 +137,7 @@ internal val LoginState.isBusy: Boolean
 
 /** The same screen with nothing on its way, showing [error] if any. */
 internal fun LoginState.settled(error: EmbeddedLoginError?): LoginState = when (this) {
-    is LoginState.CollectOtpIdentifier -> copy(error = error, isSubmitting = false)
+    is LoginState.CollectOtpIdentifier -> copy(error = error, isSubmitting = false, isUsingPasskey = false)
     is LoginState.CollectOtpCode ->
         copy(error = error, isSubmitting = false, isResending = false, isOpeningPassword = false)
     is LoginState.CollectCodeDelivery -> copy(error = error, isSubmitting = false, isOpeningPassword = false)
@@ -142,9 +145,16 @@ internal fun LoginState.settled(error: EmbeddedLoginError?): LoginState = when (
     else -> this
 }
 
-/** "Continue with …" opens [method]'s own screen: it is one of the others on offer, and nothing is on its way. */
+/**
+ * "Continue with …" opens [method]'s own screen: it is one of the others on offer, and nothing is on its way. A passkey has
+ * no screen of its own.
+ */
 internal fun LoginState.CollectOtpIdentifier.canSwitchTo(method: LoginOption): Boolean =
-    !isSubmitting && method in otherMethods
+    !isBusy && method != LoginOption.Passkey && method in otherMethods
+
+/** "Continue with passkey" is on offer, and nothing is on its way. */
+internal val LoginState.CollectOtpIdentifier.canUsePasskey: Boolean
+    get() = !isBusy && LoginOption.Passkey in otherMethods
 
 /** Resend is open: its wait is over (or the code can't be used any more), and nothing is on its way. */
 internal val LoginState.CollectOtpCode.canResend: Boolean

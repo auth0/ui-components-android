@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auth0.android.result.Credentials
@@ -30,6 +31,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.presentation.isShowing
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.mirror
 import com.auth0.universalcomponents.presentation.ui.utils.ObserveAsEvents
 import com.auth0.universalcomponents.presentation.ui.utils.stepTransition
+import com.auth0.universalcomponents.utils.getPasskey
 
 /**
  * Draws the ViewModel's step, animates screen changes and owns the navigation bar and the one Back handler. During MFA
@@ -70,13 +72,16 @@ internal fun LoginRenderingHost(
 
     val currentOnSignUp by rememberUpdatedState(onSignUp)
     val offersSignUp = onSignUp != null
-    val context = remember(viewModel, mfa, offersSignUp) {
+    // The passkey sheet needs the Activity.
+    val activity = LocalContext.current
+    val context = remember(viewModel, mfa, offersSignUp, activity) {
         RenderContext(
             dispatch = viewModel::send,
             back = onBack,
             mfa = mfa,
             typedPassword = viewModel.typedPassword,
             onSignUp = if (offersSignUp) ({ currentOnSignUp?.invoke() }) else null,
+            usePasskey = { viewModel.usePasskey { requestJson -> getPasskey(activity, requestJson) } },
         )
     }
     // The typed password goes with its screen. A rotation draws the same screen again, so it keeps it.

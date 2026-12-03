@@ -11,14 +11,17 @@ import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.OtpChannel
 import com.auth0.android.embedded.authorize.OtpType
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
+import com.auth0.android.embedded.passkey.PasskeyAssertion
 import com.auth0.android.request.Request
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.data.FakeRequestImpl
 import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
 import com.auth0.universalcomponents.data.embeddedauth.InFlightRequest
 import com.auth0.universalcomponents.data.embeddedauth.failingWith
+import com.auth0.universalcomponents.data.embeddedauth.passkeyOffer
 import com.auth0.universalcomponents.data.embeddedauth.sdkException
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
+import com.auth0.universalcomponents.data.embeddedauth.signupOffer
 import com.auth0.universalcomponents.data.embeddedauth.step
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.EmbeddedLoginPreference
@@ -88,6 +91,7 @@ class EmbeddedLoginRepositoryImplTest {
                     EmbeddedCapability.IDENTIFY_USERNAME,
                     EmbeddedCapability.VERIFY_OTP,
                     EmbeddedCapability.VERIFY_PASSWORD,
+                    EmbeddedCapability.VERIFY_PASSKEY,
                     EmbeddedCapability.CHALLENGE_PUSH,
                     EmbeddedCapability.CHALLENGE_PHONE,
                     EmbeddedCapability.VERIFY_OOB,
@@ -132,7 +136,7 @@ class EmbeddedLoginRepositoryImplTest {
     fun `discover - the server lists sign-up - returns it next to the methods`() = runTest {
         val offering = EmbeddedLoginRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION, offersSignup = true)
         every { client.authorize(CONNECTION, any(), any(), any()) } returns
-            step(NextAction.IdentifyEmail, sdkInstance<NextAction.Signup>(List::class.java to emptyList<Any>()))
+            step(NextAction.IdentifyEmail, signupOffer())
 
         assertThat(offering.discover())
             .isEqualTo(Result.Success(listOf(LoginOption.EmailOtp, LoginOption.Signup)))
@@ -529,6 +533,15 @@ class EmbeddedLoginRepositoryImplTest {
         val failure = repository.verifyOtp(CODE).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.InvalidCode)
+    }
+
+    @Test
+    fun `verifyOtp - an input the SDK won't send - is never called a passkey that did not work`() = runTest {
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns failingWith(EmbeddedAuthError.InvalidInput)
+
+        val failure = repository.verifyOtp(CODE).failure()
+
+        assertThat(failure.error).isNotEqualTo(EmbeddedLoginError.PasskeyFailed)
     }
 
     @Test
@@ -1161,6 +1174,96 @@ class EmbeddedLoginRepositoryImplTest {
 
     // endregion
 
+    // region passkey
+
+    @Test
+    fun `discover - the server lists a passkey - returns it next to the methods`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+
+        assertThat(repository.discover())
+            .isEqualTo(Result.Success(listOf(LoginOption.EmailOtp, LoginOption.Passkey)))
+    }
+
+    @Test
+    fun `passkeyRequest - opens a new sign-in each time and returns the server's request`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        repository.discover()
+
+        val first = repository.passkeyRequest()
+        val second = repository.passkeyRequest()
+
+        assertThat(first).isEqualTo(Result.Success(PASSKEY_REQUEST))
+        assertThat(second).isEqualTo(Result.Success(PASSKEY_REQUEST))
+        verify(exactly = 3) { client.authorize(CONNECTION, any(), any(), any()) }
+    }
+
+    @Test
+    fun `passkeyRequest - the server no longer offers a passkey - fails as a passkey that did not work`() = runTest {
+        val failure = repository.passkeyRequest().failure()
+
+        assertThat(failure.error).isEqualTo(EmbeddedLoginError.PasskeyFailed)
+    }
+
+    @Test
+    fun `passkeyRequest - the sign-in can't open - fails with why`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns failingWith(EmbeddedAuthError.Network)
+
+        val failure = repository.passkeyRequest().failure()
+
+        assertThat(failure.error).isEqualTo(EmbeddedLoginError.Network)
+    }
+
+    @Test
+    fun `verifyPasskey - passkey accepted - returns the credentials`() = runTest {
+        val credentials = mockk<Credentials>()
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        every { client.verifyPasskey(PasskeyAssertion(PASSKEY_RESPONSE)) } returns FakeRequestImpl(response = credentials)
+        repository.passkeyRequest()
+
+        val result = repository.verifyPasskey(PASSKEY_RESPONSE)
+
+        assertThat(result).isEqualTo(Result.Success(credentials))
+    }
+
+    @Test
+    fun `verifyPasskey - rejected - fails as a passkey that did not work, and an email typed next opens a new sign-in`() =
+        runTest {
+            every { client.authorize(CONNECTION, any(), any(), any()) } returns
+                step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+            every { client.verifyPasskey(any()) } returns step(PASSKEY_OFFER, reason = Reason.INVALID_PASSKEY)
+            repository.passkeyRequest()
+
+            val failure = repository.verifyPasskey(PASSKEY_RESPONSE).failure()
+            repository.identify(LoginOption.EmailOtp, EMAIL)
+
+            assertThat(failure.error).isEqualTo(EmbeddedLoginError.PasskeyFailed)
+            verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
+        }
+
+    @Test
+    fun `verifyPasskey - an answer the SDK can't send - fails as a passkey that did not work`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        every { client.verifyPasskey(any()) } returns failingWith(EmbeddedAuthError.InvalidInput)
+        repository.passkeyRequest()
+
+        val failure = repository.verifyPasskey(PASSKEY_RESPONSE).failure()
+
+        assertThat(failure.error).isEqualTo(EmbeddedLoginError.PasskeyFailed)
+    }
+
+    @Test
+    fun `verifyPasskey - a second factor is required - hands over to MFA with its factors`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        every { client.verifyPasskey(any()) } returns step(NextAction.VerifyRecoveryCode)
+        repository.passkeyRequest()
+
+        val failure = repository.verifyPasskey(PASSKEY_RESPONSE).failure()
+
+        assertThat(failure.error).isEqualTo(EmbeddedLoginError.MfaRequired(listOf(MfaFactor.RecoveryCode)))
+    }
+
+    // endregion
+
     // region verifyPassword
 
     @Test
@@ -1526,6 +1629,9 @@ class EmbeddedLoginRepositoryImplTest {
         const val DEVICE = "Jane's phone"
         const val OTHER_DEVICE = "Jane's tablet"
         const val CODE = "123456"
+        const val PASSKEY_REQUEST = """{"challenge":"challenge","rpId":"example.com"}"""
+        const val PASSKEY_RESPONSE = """{"id":"credential"}"""
+        val PASSKEY_OFFER = passkeyOffer(PASSKEY_REQUEST)
     }
 }
 

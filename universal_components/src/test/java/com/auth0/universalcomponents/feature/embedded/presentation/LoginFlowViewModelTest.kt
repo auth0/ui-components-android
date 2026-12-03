@@ -20,6 +20,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaRound
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaState
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.PushPhase
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
+import com.auth0.universalcomponents.utils.PasskeySignIn
 import com.google.common.truth.Truth.assertThat
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
@@ -207,6 +208,161 @@ class LoginFlowViewModelTest {
         advanceUntilIdle()
 
         assertThat(viewModel.loginState.value).isEqualTo(LoginState.CollectOtpIdentifier(canSignUp = true))
+    }
+
+    // endregion
+
+    // region passkey
+
+    @Test
+    fun `start - the server offers a passkey - it is the last of the first screen's buttons`() = runTest {
+        startWithMethods(LoginOption.EmailOtp, LoginOption.Passkey, LoginOption.PhoneOtp)
+
+        assertThat(viewModel.loginState.value).isEqualTo(
+            LoginState.CollectOtpIdentifier(otherMethods = listOf(LoginOption.PhoneOtp, LoginOption.Passkey)),
+        )
+    }
+
+    @Test
+    fun `switch - to another method - its own screen has no passkey button`() = runTest {
+        startWithMethods(LoginOption.EmailOtp, LoginOption.PhoneOtp, LoginOption.Passkey)
+
+        viewModel.send(LoginIntent.SwitchMethod(LoginOption.PhoneOtp))
+
+        assertThat((viewModel.loginState.value as LoginState.CollectOtpIdentifier).otherMethods).isEmpty()
+    }
+
+    @Test
+    fun `switch - to the passkey - opens no screen`() = runTest {
+        startWithMethods(LoginOption.EmailOtp, LoginOption.Passkey)
+        val first = viewModel.loginState.value
+
+        viewModel.send(LoginIntent.SwitchMethod(LoginOption.Passkey))
+
+        assertThat(viewModel.loginState.value).isEqualTo(first)
+    }
+
+    @Test
+    fun `use passkey - signed - checks that answer and hands over the credentials`() = runTest {
+        startWithPasskey()
+        val credentials = mockk<Credentials>()
+        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns Result.Success(credentials)
+        val received = mutableListOf<Credentials>()
+        val job = launch { authenticatedEvents.toList(received) }
+        var askedWith: String? = null
+
+        viewModel.usePasskey { requestJson ->
+            askedWith = requestJson
+            PasskeySignIn.Signed(PASSKEY_RESPONSE)
+        }
+        advanceUntilIdle()
+
+        assertThat(askedWith).isEqualTo(PASSKEY_REQUEST)
+        assertThat(viewModel.loginState.value).isEqualTo(LoginState.Authenticated)
+        assertThat(received).containsExactly(credentials)
+        job.cancel()
+    }
+
+    @Test
+    fun `use passkey - while it is on its way - its button spins and the screen takes no other tap`() = runTest {
+        startWithPasskey()
+        val sheet = CompletableDeferred<PasskeySignIn>()
+
+        viewModel.usePasskey { sheet.await() }
+        runCurrent()
+        val spinning = viewModel.loginState.value
+        viewModel.send(LoginIntent.SwitchMethod(LoginOption.PhoneOtp))
+
+        assertThat(spinning).isEqualTo(passkeyScreen(isUsingPasskey = true))
+        assertThat(viewModel.loginState.value).isEqualTo(spinning)
+        sheet.complete(PasskeySignIn.Cancelled)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `use passkey - sheet closed - back to the first screen as it was, with no error`() = runTest {
+        startWithPasskey()
+
+        viewModel.usePasskey { PasskeySignIn.Cancelled }
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+        coVerify(exactly = 0) { repository.verifyPasskey(any()) }
+    }
+
+    @Test
+    fun `use passkey - none on the device - says so under the button`() = runTest {
+        startWithPasskey()
+
+        viewModel.usePasskey { PasskeySignIn.NoPasskey }
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.NoPasskey))
+    }
+
+    @Test
+    fun `use passkey - the sheet fails - says it did not work under the button`() = runTest {
+        startWithPasskey()
+
+        val failed = PasskeySignIn.Failed(IllegalStateException("RP ID cannot be validated"))
+
+        viewModel.usePasskey { failed }
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.PasskeyFailed))
+    }
+
+    @Test
+    fun `use passkey - the server rejects it - says it did not work under the button`() = runTest {
+        startWithPasskey()
+        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns failure(EmbeddedLoginError.PasskeyFailed)
+
+        viewModel.usePasskey { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.PasskeyFailed))
+    }
+
+    @Test
+    fun `use passkey - the next try - clears the last error`() = runTest {
+        startWithPasskey()
+        viewModel.usePasskey { PasskeySignIn.NoPasskey }
+        advanceUntilIdle()
+
+        viewModel.usePasskey { PasskeySignIn.Cancelled }
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+    }
+
+    @Test
+    fun `use passkey - the sign-in can't open - full-screen error, and Try again returns to the first screen`() = runTest {
+        startWithPasskey()
+        coEvery { repository.passkeyRequest() } returns failure(EmbeddedLoginError.Network)
+
+        viewModel.usePasskey { PasskeySignIn.Cancelled }
+        advanceUntilIdle()
+        val failed = viewModel.loginState.value
+        viewModel.send(LoginIntent.Retry)
+        advanceUntilIdle()
+
+        assertThat(failed).isEqualTo(LoginState.Failed(EmbeddedLoginError.Network, retryTo = passkeyScreen()))
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+    }
+
+    @Test
+    fun `use passkey - second factor needed - hands over to MFA, and leaving it returns to the first screen`() = runTest {
+        startWithPasskey()
+        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns
+            failure(EmbeddedLoginError.MfaRequired(listOf(PHONE, TABLET)))
+
+        viewModel.usePasskey { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
+        advanceUntilIdle()
+        val mfa = mfaStep()
+        viewModel.send(LoginIntent.LeaveMfa)
+
+        assertThat(mfa).isEqualTo(MfaState.ChooseFactor(MfaRound(1, listOf(PHONE, TABLET))))
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
     }
 
     // endregion
@@ -2236,6 +2392,19 @@ class LoginFlowViewModelTest {
         startAtEmail()
     }
 
+    /** The first screen of an email sign-in that also offers a passkey, whose request the server answers. */
+    private fun TestScope.startWithPasskey() {
+        coEvery { repository.passkeyRequest() } returns Result.Success(PASSKEY_REQUEST)
+        startWithMethods(LoginOption.EmailOtp, LoginOption.Passkey)
+    }
+
+    private fun passkeyScreen(isUsingPasskey: Boolean = false, passkeyError: EmbeddedLoginError? = null) =
+        LoginState.CollectOtpIdentifier(
+            otherMethods = listOf(LoginOption.Passkey),
+            isUsingPasskey = isUsingPasskey,
+            passkeyError = passkeyError,
+        )
+
     /** The server lists a text and a call for the number, text first. */
     private fun offerBothWays() {
         coEvery { repository.phoneCodeChoice() } returns
@@ -2314,6 +2483,8 @@ class LoginFlowViewModelTest {
         const val PASSWORD = "s3cret pass "
         const val NUMBER = "+14233530900"
         const val CODE = "123456"
+        const val PASSKEY_REQUEST = """{"challenge":"challenge"}"""
+        const val PASSKEY_RESPONSE = """{"id":"credential"}"""
         const val COOLDOWN_SECONDS = 60
         const val MASKED = "XXXXXXXXX0900"
         val CHOICE = LoginState.CollectCodeDelivery(

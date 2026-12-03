@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.result.Credentials
+import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.domain.network.onError
 import com.auth0.universalcomponents.domain.network.onSuccess
 import com.auth0.universalcomponents.feature.embedded.domain.model.EmbeddedLoginError
@@ -21,6 +22,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaEngine
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaReducer
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
 import com.auth0.universalcomponents.utils.ElapsedRealtimeSource
+import com.auth0.universalcomponents.utils.PasskeySignIn
 import com.auth0.universalcomponents.utils.logging.Logger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -34,8 +36,8 @@ import kotlinx.coroutines.launch
 import kotlin.time.TimeSource
 
 /**
- * Drives the first factor, by an email with a code or a password, a phone number with a code, or a username with its
- * password: [LoginIntent]s in, [LoginState]s out. Each event counts only on the screen it belongs to.
+ * Drives the first factor, by an email with a code or a password, a phone number with a code, a username with its
+ * password, or a passkey: [LoginIntent]s in, [LoginState]s out. Each event counts only on the screen it belongs to.
  * A second factor runs in an [MfaEngine] owned here, so the hand-off and its end are plain calls on this ViewModel.
  * The repositories return each failure as a [LoginFailure], so nothing here is caught.
  * [timeSource] measures the wait before another code may be asked for; it keeps counting while the device sleeps.
@@ -89,6 +91,9 @@ internal class LoginFlowViewModel(
 
     /** The server offered to create an account next to the sign-in methods, so the first screen links to it. */
     private var offersSignUp = false
+
+    /** The server offered a passkey, so the first screen shows its button. */
+    private var offersPasskey = false
 
     /** The country the phone number was last submitted with, so every way back to its screen shows it again. */
     private var typedCountry: Country? = null
@@ -148,9 +153,14 @@ internal class LoginFlowViewModel(
                     }
                 }
 
+            // "Email me a code" on the password screen; the code screen that follows offers the password again. A phone's
+            // goes the first way the server lists, so Back from that code skips a choice the user never saw.
             LoginIntent.SendCode ->
                 if (current is LoginState.CollectPassword && current.canAskForCode) {
-                    launchStep { sendCodeInstead(current) }
+                    launchStep {
+                        _loginState.value = current.copy(error = null, isSendingCode = true)
+                        sendCode(current.method, current.identifier, canUsePassword = true)
+                    }
                 }
 
             LoginIntent.Retry -> if (current is LoginState.Failed) launchStep { retry(current) }
@@ -209,6 +219,7 @@ internal class LoginFlowViewModel(
                 // The tenant's order: the first it lists is the first screen, the rest are its buttons.
                 methods = options.filter { it in FIRST_FACTORS }.distinct()
                 offersSignUp = LoginOption.Signup in options
+                offersPasskey = LoginOption.Passkey in options
                 val primary = methods.firstOrNull()
                 if (primary != null) primaryMethod = primary
                 _loginState.value = if (primary != null) identifierStep(primary) else LoginState.NoMethodsAvailable
@@ -290,15 +301,6 @@ internal class LoginFlowViewModel(
     private suspend fun resend(current: LoginState.CollectOtpCode) {
         _loginState.value = current.copy(error = null, isResending = true)
         sendCode(current.method, current.identifier, current.canUsePassword, current.delivery, current.askedIn)
-    }
-
-    /**
-     * "Email me a code" on the password screen; the code screen that follows offers the password again. A phone's goes
-     * the first way the server lists, so Back from that code skips a choice the user never saw.
-     */
-    private suspend fun sendCodeInstead(current: LoginState.CollectPassword) {
-        _loginState.value = current.copy(error = null, isSendingCode = true)
-        sendCode(current.method, current.identifier, canUsePassword = true)
     }
 
     /**
@@ -395,6 +397,40 @@ internal class LoginFlowViewModel(
                     }
                 }
             }
+    }
+
+    /**
+     * "Continue with passkey" on the first screen; ignored anywhere else or while busy. [getPasskey] shows the system
+     * sheet, and comes from the screen because the sheet needs the Activity. Closing the sheet changes nothing. No
+     * passkey, a failed one or a rate limit shows under the button; other errors go full screen. A second factor hands
+     * over to MFA.
+     */
+    fun usePasskey(getPasskey: suspend (requestJson: String) -> PasskeySignIn) {
+        val current = _loginState.value
+        if (current !is LoginState.CollectOtpIdentifier || !current.canUsePasskey) return
+        val entry = current.copy(error = null, passkeyError = null)
+        launchStep {
+            _loginState.value = entry.copy(isUsingPasskey = true)
+            when (val result = repository.signInWithPasskey(getPasskey)) {
+                null -> _loginState.value = entry
+                is Result.Success -> signedIn(result.data)
+                is Result.Error -> {
+                    val failure = result.error
+                    val error = failure.error
+                    when {
+                        error is EmbeddedLoginError.MfaRequired ->
+                            startMfa(LoginOption.Passkey, identifier = "", error.factors)
+
+                        error.isShownUnderPasskey -> {
+                            Logger.w(TAG, "Passkey sign-in failed: $error", failure.cause)
+                            _loginState.value = entry.copy(passkeyError = error)
+                        }
+
+                        else -> _loginState.value = failed(failure, retryTo = entry)
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -530,7 +566,7 @@ internal class LoginFlowViewModel(
         return LoginState.CollectOtpIdentifier(
             method = method,
             value = value,
-            otherMethods = if (isFirst) methods.filter { it != method } else emptyList(),
+            otherMethods = if (isFirst) methods.filter { it != method } + passkeyButton else emptyList(),
             isSubmitting = isSubmitting,
             country = typedCountry.takeIf { method == LoginOption.PhoneOtp && value.isNotEmpty() },
             error = error,
@@ -538,6 +574,10 @@ internal class LoginFlowViewModel(
             canSignUp = isFirst && offersSignUp,
         )
     }
+
+    /** The passkey button, last on the first screen, when offered. */
+    private val passkeyButton: List<LoginOption>
+        get() = if (offersPasskey) listOf(LoginOption.Passkey) else emptyList()
 
     /** The first screen, pre-filled with what was typed when it asks for the same [method]. */
     private fun firstScreen(method: LoginOption, identifier: String) =
@@ -575,10 +615,33 @@ internal class LoginFlowViewModel(
                 this == EmbeddedLoginError.TooManyAttempts ||
                 this == EmbeddedLoginError.TooManyLogins
 
+        /** Passkey errors shown under its button instead of full screen. */
+        val EmbeddedLoginError.isShownUnderPasskey: Boolean
+            get() = this == EmbeddedLoginError.NoPasskey || this == EmbeddedLoginError.PasskeyFailed || isRateLimit
+
         /** What the user can fix on the identifier screen, so it shows there rather than on the error screen. */
         val EmbeddedLoginError.isFixedOnIdentifier: Boolean
             get() = this is EmbeddedLoginError.CodeNotSent ||
                 this == EmbeddedLoginError.PasswordNotAvailable ||
                 this is EmbeddedLoginError.InvalidPassword
+    }
+}
+
+/**
+ * Passkey request, then the system sheet, then verify. Null when the user closed the sheet. No passkey on the device,
+ * or a sheet failure, comes back as an error.
+ */
+private suspend fun EmbeddedLoginRepository.signInWithPasskey(
+    getPasskey: suspend (requestJson: String) -> PasskeySignIn,
+): Result<Credentials, LoginFailure>? {
+    val requestJson = when (val request = passkeyRequest()) {
+        is Result.Success -> request.data
+        is Result.Error -> return request
+    }
+    return when (val answer = getPasskey(requestJson)) {
+        is PasskeySignIn.Signed -> verifyPasskey(answer.responseJson)
+        PasskeySignIn.Cancelled -> null
+        PasskeySignIn.NoPasskey -> Result.Error(LoginFailure(EmbeddedLoginError.NoPasskey))
+        is PasskeySignIn.Failed -> Result.Error(LoginFailure(EmbeddedLoginError.PasskeyFailed, cause = answer.cause))
     }
 }
