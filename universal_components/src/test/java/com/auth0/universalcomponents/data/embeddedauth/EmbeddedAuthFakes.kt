@@ -4,7 +4,12 @@ import com.auth0.android.callback.Callback
 import com.auth0.android.embedded.EmbeddedAuthError
 import com.auth0.android.embedded.EmbeddedAuthError.InsufficientAuthorization.Reason
 import com.auth0.android.embedded.EmbeddedAuthException
+import com.auth0.android.embedded.authorize.CredentialRequirement
 import com.auth0.android.embedded.authorize.NextAction
+import com.auth0.android.embedded.authorize.SignupIdentifier
+import com.auth0.android.embedded.authorize.SignupPassword
+import com.auth0.android.embedded.passkey.PasskeyRequestOptions
+import com.auth0.android.embedded.passkey.UserVerification
 import com.auth0.android.request.Request
 import com.auth0.universalcomponents.data.FakeRequestImpl
 import kotlinx.coroutines.CompletableDeferred
@@ -75,3 +80,27 @@ internal class InFlightRequest<T> : Request<T, EmbeddedAuthException> {
 internal inline fun <reified T> sdkInstance(vararg args: Pair<Class<*>, Any?>): T =
     T::class.java.getConstructor(*args.map { it.first }.toTypedArray())
         .newInstance(*args.map { it.second }.toTypedArray())
+
+/** The server's sign-up offer for [identifiers], with no password to set up. */
+internal fun signupOffer(identifiers: List<SignupIdentifier> = emptyList()): NextAction.Signup =
+    sdkInstance(
+        List::class.java to identifiers,
+        CredentialRequirement::class.java to CredentialRequirement.NONE,
+    )
+
+/** The step that creates the account, with no password to choose. */
+internal fun confirmSignup(): NextAction.ConfirmSignup =
+    sdkInstance(SignupPassword::class.java to null)
+
+/** The server's offer to sign in with a passkey; [requestJson] is what it sends for the system sheet. */
+internal fun passkeyOffer(requestJson: String = "{}"): NextAction.VerifyPasskey = sdkInstance(
+    PasskeyRequestOptions::class.java to sdkInstance<PasskeyRequestOptions>(
+        String::class.java to "challenge",
+        Long::class.java to 60_000L,
+        String::class.java to "example.com",
+        UserVerification::class.java to UserVerification.REQUIRED,
+        List::class.java to emptyList<String>(),
+        List::class.java to emptyList<Map<String, Any>>(),
+    ),
+    String::class.java to requestJson,
+)

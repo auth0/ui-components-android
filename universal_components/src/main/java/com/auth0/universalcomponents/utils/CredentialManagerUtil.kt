@@ -4,7 +4,17 @@ import android.content.Context
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.domerrors.NotAllowedError
+import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import com.auth0.universalcomponents.Auth0UniversalComponents
+import kotlin.coroutines.cancellation.CancellationException
 
 suspend fun createCredential(
     context: Context,
@@ -17,4 +27,62 @@ suspend fun createCredential(
     val publicKeyResponse = response as? CreatePublicKeyCredentialResponse
         ?: error("Unexpected credential response type: ${response::class.java.name}")
     return publicKeyResponse.registrationResponseJson
+}
+
+/** How the system passkey sheet ended. */
+internal sealed interface PasskeySignIn {
+
+    /** The user picked a passkey; [responseJson] is its answer to the server's challenge. */
+    data class Signed(val responseJson: String) : PasskeySignIn {
+        override fun toString() = "Signed(responseJson=***)"
+    }
+
+    /** The user closed the sheet. */
+    data object Cancelled : PasskeySignIn
+
+    /** The device has no passkey for this sign-in. */
+    data object NoPasskey : PasskeySignIn
+
+    /** Nothing on this device can show the sheet (no credential provider, or passkeys aren't supported), so trying again can't help. */
+    data class Unavailable(val cause: Exception) : PasskeySignIn
+
+    /** The sheet could not run, or returned something that isn't a passkey. */
+    data class Failed(val cause: Exception) : PasskeySignIn
+}
+
+/**
+ * Shows the system passkey sheet for the server's [requestJson]. [context] must be an Activity. Only cancelling the
+ * coroutine escapes: this runs in a ViewModel's scope, where an exception nobody catches ends the app, so whatever the
+ * library throws for a bad request, a missing provider or a context it can't use comes back as a [PasskeySignIn].
+ */
+internal suspend fun getPasskey(context: Context, requestJson: String): PasskeySignIn =
+    runCatching { showPasskeySheet(context, requestJson) }.getOrElse { thrown ->
+        // Cancelling the coroutine, and an Error such as running out of memory, are not a sheet that failed to run.
+        if (thrown is Exception && thrown !is CancellationException) thrown.toPasskeySignIn() else throw thrown
+    }
+
+private suspend fun showPasskeySheet(context: Context, requestJson: String): PasskeySignIn {
+    // Creating the manager can fail too, and a request that isn't valid JSON throws IllegalArgumentException.
+    val credentialManager =
+        Auth0UniversalComponents.passkeyConfiguration.credentialManager ?: CredentialManager.create(context)
+    val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(requestJson)))
+    val credential = credentialManager.getCredential(context, request).credential
+    return if (credential is PublicKeyCredential) {
+        PasskeySignIn.Signed(credential.authenticationResponseJson)
+    } else {
+        PasskeySignIn.Failed(IllegalStateException("Not a passkey: ${credential.type}"))
+    }
+}
+
+/** What a sheet that threw means for the user. */
+private fun Exception.toPasskeySignIn(): PasskeySignIn = when (this) {
+    is GetCredentialCancellationException -> PasskeySignIn.Cancelled
+    is NoCredentialException -> PasskeySignIn.NoPasskey
+    // Some providers report a closed biometric prompt as a DOM "NotAllowedError" rather than as a cancel.
+    is GetPublicKeyCredentialDomException ->
+        if (domError is NotAllowedError) PasskeySignIn.Cancelled else PasskeySignIn.Failed(this)
+    is GetCredentialProviderConfigurationException, is GetCredentialUnsupportedException ->
+        PasskeySignIn.Unavailable(this)
+    // An interrupted request, and anything else, can be tried again.
+    else -> PasskeySignIn.Failed(this)
 }

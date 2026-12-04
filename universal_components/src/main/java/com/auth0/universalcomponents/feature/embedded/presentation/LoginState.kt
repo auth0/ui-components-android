@@ -8,6 +8,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.MfaErrorHandling
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaEngine
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
+import com.auth0.universalcomponents.utils.PasskeySignIn
 
 /**
  * Where the login flow is, with everything its screen shows. The ViewModel moves between steps;
@@ -28,6 +29,7 @@ internal sealed interface LoginState {
      * switches to, in the tenant's order; empty hides them. [isFirst] is false on a method's own screen, opened from
      * the first one. [isSubmitting] spins Continue while the request is on its way, and [error] is what the server
      * said that the user can fix here, shown under the field.
+     * [isUsingPasskey] spins the passkey button, and [passkeyError] shows under it.
      */
     data class CollectOtpIdentifier(
         val method: LoginOption = LoginOption.EmailOtp,
@@ -38,6 +40,8 @@ internal sealed interface LoginState {
         val error: EmbeddedLoginError? = null,
         val isFirst: Boolean = true,
         val canSignUp: Boolean = false,
+        val isUsingPasskey: Boolean = false,
+        val passkeyError: EmbeddedLoginError? = null,
     ) : LoginState
 
     /**
@@ -125,7 +129,7 @@ internal sealed interface LoginState {
 /** A request for this screen is on its way, so Back waits and the screen fades what can't be tapped. */
 internal val LoginState.isBusy: Boolean
     get() = when (this) {
-        is LoginState.CollectOtpIdentifier -> isSubmitting
+        is LoginState.CollectOtpIdentifier -> isSubmitting || isUsingPasskey
         is LoginState.CollectOtpCode -> isSubmitting || isResending || isOpeningPassword
         is LoginState.CollectCodeDelivery -> isSubmitting || isOpeningPassword
         is LoginState.CollectPassword -> isSubmitting || isSendingCode
@@ -134,7 +138,7 @@ internal val LoginState.isBusy: Boolean
 
 /** The same screen with nothing on its way, showing [error] if any. */
 internal fun LoginState.settled(error: EmbeddedLoginError?): LoginState = when (this) {
-    is LoginState.CollectOtpIdentifier -> copy(error = error, isSubmitting = false)
+    is LoginState.CollectOtpIdentifier -> copy(error = error, isSubmitting = false, isUsingPasskey = false)
     is LoginState.CollectOtpCode ->
         copy(error = error, isSubmitting = false, isResending = false, isOpeningPassword = false)
     is LoginState.CollectCodeDelivery -> copy(error = error, isSubmitting = false, isOpeningPassword = false)
@@ -142,9 +146,16 @@ internal fun LoginState.settled(error: EmbeddedLoginError?): LoginState = when (
     else -> this
 }
 
-/** "Continue with …" opens [method]'s own screen: it is one of the others on offer, and nothing is on its way. */
+/**
+ * "Continue with …" opens [method]'s own screen: it is one of the others on offer, and nothing is on its way. A passkey has
+ * no screen of its own.
+ */
 internal fun LoginState.CollectOtpIdentifier.canSwitchTo(method: LoginOption): Boolean =
-    !isSubmitting && method in otherMethods
+    !isBusy && method != LoginOption.Passkey && method in otherMethods
+
+/** "Continue with passkey" is on offer, and nothing is on its way. */
+internal val LoginState.CollectOtpIdentifier.canUsePasskey: Boolean
+    get() = !isBusy && LoginOption.Passkey in otherMethods
 
 /** Resend is open: its wait is over (or the code can't be used any more), and nothing is on its way. */
 internal val LoginState.CollectOtpCode.canResend: Boolean
@@ -213,6 +224,14 @@ internal sealed interface LoginIntent {
     /** "Continue with a password", on the code screen or the choice of how to get it, when the server also offers one. */
     data object UsePassword : LoginIntent
 
+    /** "Continue with passkey" on the first screen. Counts only there, and not while a request is on its way. */
+    data object UsePasskey : LoginIntent
+
+    /**
+     * How the system passkey sheet ended, after [LoginEvent.ShowPasskeySheet]. Counts only while the sign-in waits for it.
+     */
+    data class PasskeyAnswered(val answer: PasskeySignIn) : LoginIntent
+
     /**
      * "Email me a code" ("Text me a code", "Call me with a code" for a phone), on the password screen of someone the server
      * also offers a code. A phone's goes the first way the server lists, with no choice to make.
@@ -244,4 +263,10 @@ internal sealed interface LoginEvent {
 
     /** MFA ended with an error, for the app's `onMfaError`. The user leaving MFA is not one. */
     data class MfaFailed(val error: MfaError) : LoginEvent
+
+    /**
+     * The screen is to show the system passkey sheet for [requestJson], with the Activity it has now, and answer with
+     * [LoginIntent.PasskeyAnswered]. The ViewModel holds no Activity, so a rotation can't leave it with a dead one.
+     */
+    data class ShowPasskeySheet(val requestJson: String) : LoginEvent
 }

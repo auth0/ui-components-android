@@ -2,6 +2,7 @@ package com.auth0.universalcomponents.feature.embedded.signup.presentation
 
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
+import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
 import com.auth0.universalcomponents.feature.embedded.signup.data.mapper.toSignupMenu
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
@@ -29,7 +30,7 @@ class SignupMenuFlowTest {
         update = reducer.handleIntent(update.state, SignupIntent.SubmitForm(listOf(EMAIL, PHONE)))
         assertThat(update.commands).containsExactly(SignupCommand.Identify(EMAIL))
 
-        val afterEmail = listOf(NextAction.ConfirmSignup, NextAction.IdentifyPhone)
+        val afterEmail = listOf(confirmSignup(), NextAction.IdentifyPhone)
         update = verifyEmailCode(update.state, roles, afterEmail)
         // The server still takes the phone the user typed, so it is sent by itself.
         assertThat(update.commands).containsExactly(SignupCommand.Identify(PHONE))
@@ -38,7 +39,7 @@ class SignupMenuFlowTest {
         assertThat((update.state as SignupState.Code).identifier).isEqualTo(PHONE)
 
         update = reducer.handleIntent(update.state, SignupIntent.SubmitCode(CODE))
-        update = reducer.handleOutcome(update.state, verified(roles, listOf(NextAction.ConfirmSignup)))
+        update = reducer.handleOutcome(update.state, verified(roles, listOf(confirmSignup())))
 
         assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
     }
@@ -57,7 +58,7 @@ class SignupMenuFlowTest {
         assertThat((update.state as SignupState.Code).identifier).isEqualTo(PHONE)
 
         update = reducer.handleIntent(update.state, SignupIntent.SubmitCode(CODE))
-        update = reducer.handleOutcome(update.state, verified(roles, listOf(NextAction.ConfirmSignup)))
+        update = reducer.handleOutcome(update.state, verified(roles, listOf(confirmSignup())))
 
         assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
     }
