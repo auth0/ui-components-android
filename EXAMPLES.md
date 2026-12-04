@@ -404,6 +404,8 @@ EmbeddedLoginScreen(…, entry = EmbeddedEntryConfiguration(layout = layout))
 
 To keep the login to signing in, pass `signup = EmbeddedLoginSignup.Hidden`: the first screen then has no sign-up link, and the login tells the server nothing about sign-up.
 
+**The first screen no longer opens the keyboard by itself.** On the first screen of `EmbeddedLoginScreen` and `EmbeddedSignupScreen` (the email, phone number or username field), the user taps the field to start typing. A screen opened with **Continue with …** still focuses its field at once.
+
 **Upgrading from an earlier version.** Without any change of yours, the first screen of `EmbeddedLoginScreen` now shows the Auth0 logo and centres its content, and when the tenant offers sign-up it links to it under the title "Log in or sign up". Your `loginTitle` is used only when sign-up isn't offered, and a layout of your own must draw `accountLink` to show the link its title mentions. The login also tells the server it can handle sign-up. To turn these off, pass `signup = EmbeddedLoginSignup.Hidden` (no link, no such title, nothing said about sign-up), `EmbeddedEntryLogo.Hidden` (no logo) and `EmbeddedEntryLayout.Top` (content from the top).
 
 ### Sign up with an Email
@@ -571,9 +573,12 @@ Not included: **Forgot password**, and password-manager autofill.
 When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with Passkey** as the last button under **OR** on the first screen. Nothing changes in your code: the screens follow what the tenant offers.
 
 - **The passkey says who the user is,** so nothing is typed first. A tap asks the server for a new challenge and opens the system passkey sheet. The passkey the user picks signs them in, or moves into MFA when the tenant asks for a second factor.
-- **Closing the sheet** returns to the first screen as it was, with no error.
-- **No passkey on the device** shows "We couldn't find a passkey for this account. Log in another way." under the button.
+- **Closing the sheet** returns to the first screen as it was, with no error. So does a dismissed fingerprint or face prompt that the device reports as "not allowed".
+- **Turning the phone** while the challenge is on its way changes nothing: the sheet opens afterwards, with the screen the user is on. Turning it while the sheet is open cancels that sign-in, and the first screen comes back as it was.
+- **No passkey on the device** shows "We couldn't find a passkey on this device. Log in another way." under the button.
+- **A device that can't do passkeys** (no credential provider, or passkeys not supported) shows "Passkeys aren't available on this device. Log in another way." under the button. Trying again can't help there, so the words don't say to.
 - **A passkey that fails,** on the device or on the server, shows "We couldn't log you in with your passkey. Try again or log in another way." under the button. The next tap starts again with a new challenge. An email, phone number or username typed instead opens a new sign-in.
+- **A tenant that stops offering passkeys** between the first screen and a tap removes the button.
 - **Other failures** (no network, for example) go full screen, and **Try again** returns to the first screen.
 
 **Setup**
@@ -581,6 +586,10 @@ When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with 
 - Enable passkeys on the connection, and use a [custom domain](https://auth0.com/docs/customize/custom-domains): without one, the server doesn't offer passkeys.
 - On the Auth0 application, set your app's **App Package Name** and the **SHA-256 certificate fingerprints** of the key that signs the build (the debug key for a debug build). Without them the system sheet fails with "RP ID cannot be validated", or the server rejects the passkey.
 - The users sign in with a passkey that stores who they are (a discoverable passkey). One that doesn't is rejected.
+- For an app on Google Play, register the SHA-256 fingerprint of the **Play App Signing** key (Play Console, App integrity), not only the upload key's. Otherwise passkeys work in a debug build and fail only in production.
+- The system checks the app against `/.well-known/assetlinks.json`, which Auth0 serves on the custom domain. "RP ID cannot be validated" means that check failed.
+- A passkey that is rejected every time usually means the package name or a fingerprint is wrong. The log then holds a warning that says so.
+- Users get a passkey first by adding one while signed in: see [PasskeyConfiguration](#passkeyconfiguration) for how this library manages them.
 - The sheet comes from Credential Manager, which Universal Components already depends on. To use your own `CredentialManager`, pass it in [`PasskeyConfiguration`](#passkeyconfiguration).
 
 ### Multi-Factor Authentication

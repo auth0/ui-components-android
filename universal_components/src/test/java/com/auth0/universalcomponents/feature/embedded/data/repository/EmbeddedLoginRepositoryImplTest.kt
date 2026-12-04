@@ -1198,11 +1198,26 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
-    fun `passkeyRequest - the server no longer offers a passkey - fails as a passkey that did not work`() = runTest {
+    fun `passkeyRequest - the server no longer offers a passkey - fails as one that is not offered`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail)
+
         val failure = repository.passkeyRequest().failure()
 
-        assertThat(failure.error).isEqualTo(EmbeddedLoginError.PasskeyFailed)
+        assertThat(failure.error).isEqualTo(EmbeddedLoginError.PasskeyNotOffered)
     }
+
+    @Test
+    fun `passkeyRequest - the sheet is closed and an email typed next - reuses the open sign-in, with no new authorize`() =
+        runTest {
+            every { client.authorize(CONNECTION, any(), any(), any()) } returns
+                step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+            repository.passkeyRequest()
+
+            val result = repository.identify(LoginOption.EmailOtp, EMAIL)
+
+            assertThat(result).isInstanceOf(Result.Success::class.java)
+            verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
+        }
 
     @Test
     fun `passkeyRequest - the sign-in can't open - fails with why`() = runTest {

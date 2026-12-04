@@ -166,7 +166,8 @@
     <string name="embedded_login_error_password_leaked">For your security, this password can\'t be used because it appeared in a data breach. Please reset your password and try again.</string>
     <string name="embedded_login_error_password_not_available">A password isn\'t available for this account. Please use a code instead.</string>
     <string name="embedded_login_error_no_next_steps">We couldn\'t continue signing you in with this account. Please try again or use another method.</string>
-    <string name="embedded_login_error_no_passkey">We couldn\'t find a passkey for this account. Log in another way.</string>
+    <string name="embedded_login_error_no_passkey">We couldn\'t find a passkey on this device. Log in another way.</string>
+    <string name="embedded_login_error_passkey_unavailable">Passkeys aren\'t available on this device. Log in another way.</string>
     <string name="embedded_login_error_passkey_failed">We couldn\'t log you in with your passkey. Try again or log in another way.</string>
     <string name="embedded_entry_login_or_sign_up_title">Log in or sign up</string>
     <string name="embedded_entry_sign_up_title">Create your account</string>

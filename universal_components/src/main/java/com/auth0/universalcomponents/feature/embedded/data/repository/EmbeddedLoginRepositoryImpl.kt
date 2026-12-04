@@ -340,7 +340,7 @@ internal class EmbeddedLoginRepositoryImpl(
         loop = Loop.Opened(null)
         lastNextActions = opened.nextActions
         val passkey = opened.nextActions.firstNotNullOfOrNull { it as? NextAction.VerifyPasskey }
-            ?: return@withLock Result.Error(LoginFailure(EmbeddedLoginError.PasskeyFailed))
+            ?: return@withLock Result.Error(LoginFailure(EmbeddedLoginError.PasskeyNotOffered))
         Result.Success(passkey.requestJson)
     }
 
@@ -351,6 +351,10 @@ internal class EmbeddedLoginRepositoryImpl(
             }
             // After a passkey, the session offers only another passkey: the next identifier opens a new sign-in.
             if (loop == Loop.Opened(null)) loop = Loop.Closed
+            // The server also rejects a passkey the app isn't registered for, so a developer needs a hint.
+            if ((result as? Result.Error)?.error == LoginFailure(EmbeddedLoginError.PasskeyFailed)) {
+                Logger.w(TAG, PASSKEY_REJECTED_HINT)
+            }
             // The SDK refuses a malformed passkey answer before sending it.
             val unsent = (result as? Result.Error)?.error?.takeIf {
                 (it.cause as? EmbeddedAuthException)?.error == EmbeddedAuthError.InvalidInput
@@ -464,6 +468,9 @@ internal class EmbeddedLoginRepositoryImpl(
 
         /** The server did not accept the passkey. */
         val PASSKEY_REJECTED_REASONS = setOf(Reason.INVALID_PASSKEY)
+
+        const val PASSKEY_REJECTED_HINT = "The server rejected the passkey. Besides a wrong passkey, this can mean the app " +
+            "isn't registered on the Auth0 application: check its package name and SHA-256 certificate fingerprint."
 
         /** Sign-up's own two steps, told to the server on top of [CAPABILITIES] only when the app offers sign-up. */
         val SIGNUP_CAPABILITIES = setOf(EmbeddedCapability.SIGNUP, EmbeddedCapability.CONFIRM_SIGNUP)

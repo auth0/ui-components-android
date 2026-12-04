@@ -8,6 +8,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.MfaErrorHandling
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaEngine
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
+import com.auth0.universalcomponents.utils.PasskeySignIn
 
 /**
  * Where the login flow is, with everything its screen shows. The ViewModel moves between steps;
@@ -223,6 +224,14 @@ internal sealed interface LoginIntent {
     /** "Continue with a password", on the code screen or the choice of how to get it, when the server also offers one. */
     data object UsePassword : LoginIntent
 
+    /** "Continue with passkey" on the first screen. Counts only there, and not while a request is on its way. */
+    data object UsePasskey : LoginIntent
+
+    /**
+     * How the system passkey sheet ended, after [LoginEvent.ShowPasskeySheet]. Counts only while the sign-in waits for it.
+     */
+    data class PasskeyAnswered(val answer: PasskeySignIn) : LoginIntent
+
     /**
      * "Email me a code" ("Text me a code", "Call me with a code" for a phone), on the password screen of someone the server
      * also offers a code. A phone's goes the first way the server lists, with no choice to make.
@@ -254,4 +263,10 @@ internal sealed interface LoginEvent {
 
     /** MFA ended with an error, for the app's `onMfaError`. The user leaving MFA is not one. */
     data class MfaFailed(val error: MfaError) : LoginEvent
+
+    /**
+     * The screen is to show the system passkey sheet for [requestJson], with the Activity it has now, and answer with
+     * [LoginIntent.PasskeyAnswered]. The ViewModel holds no Activity, so a rotation can't leave it with a dead one.
+     */
+    data class ShowPasskeySheet(val requestJson: String) : LoginEvent
 }

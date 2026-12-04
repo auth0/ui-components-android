@@ -39,7 +39,13 @@ internal sealed interface EmbeddedLoginError {
     /** The device has no passkey for this sign-in. */
     data object NoPasskey : EmbeddedLoginError
 
-    /** The passkey didn't work: the system sheet failed, or the server rejected it or no longer offers one. */
+    /** Nothing on this device can show the passkey sheet (no credential provider, say), so trying again can't help. */
+    data object PasskeyUnavailable : EmbeddedLoginError
+
+    /** The server's new sign-in no longer offers a passkey, so the button has nothing to open. */
+    data object PasskeyNotOffered : EmbeddedLoginError
+
+    /** The passkey didn't work: the system sheet failed, or the server rejected it or its answer couldn't be sent. */
     data object PasskeyFailed : EmbeddedLoginError
 
     /** The server has nothing left to ask for, yet the sign-in isn't done. */

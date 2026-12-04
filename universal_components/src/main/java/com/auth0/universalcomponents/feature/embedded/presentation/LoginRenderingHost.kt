@@ -1,5 +1,6 @@
 package com.auth0.universalcomponents.feature.embedded.presentation
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -11,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,7 +33,11 @@ import com.auth0.universalcomponents.feature.mfachallenge.presentation.isShowing
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.mirror
 import com.auth0.universalcomponents.presentation.ui.utils.ObserveAsEvents
 import com.auth0.universalcomponents.presentation.ui.utils.stepTransition
+import com.auth0.universalcomponents.utils.PasskeySignIn
+import com.auth0.universalcomponents.utils.findActivity
 import com.auth0.universalcomponents.utils.getPasskey
+import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Draws the ViewModel's step, animates screen changes and owns the navigation bar and the one Back handler. During MFA
@@ -55,12 +61,18 @@ internal fun LoginRenderingHost(
     val currentOnExit by rememberUpdatedState(onExit)
     val currentOnMfaError by rememberUpdatedState(onMfaError)
 
+    // The passkey sheet needs the Activity itself, as it is when the sheet is asked for: a rotation replaces it.
+    val currentActivity by rememberUpdatedState(LocalContext.current.findActivity())
+    val sheetScope = rememberCoroutineScope()
     LaunchedEffect(viewModel) { viewModel.send(LoginIntent.Start) }
     // Keyed on the ViewModel: a new sign-in (another connection, preference or sign-up setting) has events of its own.
     ObserveAsEvents(viewModel.events, key1 = viewModel) { event ->
         when (event) {
             is LoginEvent.Authenticated -> currentOnAuthenticated(event.credentials)
             is LoginEvent.MfaFailed -> viewModel.send(LoginIntent.MfaErrorAnswered(currentOnMfaError(event.error)))
+            // Not awaited: the sheet must not hold the collector, which stops while the screen is stopped.
+            is LoginEvent.ShowPasskeySheet ->
+                sheetScope.launch { viewModel.showPasskeySheet(currentActivity, event.requestJson) }
         }
     }
 
@@ -72,16 +84,13 @@ internal fun LoginRenderingHost(
 
     val currentOnSignUp by rememberUpdatedState(onSignUp)
     val offersSignUp = onSignUp != null
-    // The passkey sheet needs the Activity.
-    val activity = LocalContext.current
-    val context = remember(viewModel, mfa, offersSignUp, activity) {
+    val context = remember(viewModel, mfa, offersSignUp) {
         RenderContext(
             dispatch = viewModel::send,
             back = onBack,
             mfa = mfa,
             typedPassword = viewModel.typedPassword,
             onSignUp = if (offersSignUp) ({ currentOnSignUp?.invoke() }) else null,
-            usePasskey = { viewModel.usePasskey { requestJson -> getPasskey(activity, requestJson) } },
         )
     }
     // The typed password goes with its screen. A rotation draws the same screen again, so it keeps it.
@@ -132,4 +141,20 @@ private fun PublishToStream(stream: MfaStepStream, viewModel: LoginFlowViewModel
     }
     LaunchedEffect(stream, viewModel) { viewModel.mfaResult.collect(stream::finish) }
     DisposableEffect(stream) { onDispose { stream.showStep(null) } }
+}
+
+/**
+ * Shows the passkey sheet for [requestJson] with [activity], and tells the sign-in how it ended. It runs in the screen's own
+ * scope, so when the screen goes away with the sheet open (a rotation, say) the request is cancelled with it, and the
+ * sign-in is told the sheet closed rather than left waiting for an answer that can't come.
+ */
+internal suspend fun LoginFlowViewModel.showPasskeySheet(activity: Activity?, requestJson: String) {
+    val answer = try {
+        activity?.let { getPasskey(it, requestJson) }
+            ?: PasskeySignIn.Failed(IllegalStateException("The passkey sheet needs an Activity"))
+    } catch (cancelled: CancellationException) {
+        send(LoginIntent.PasskeyAnswered(PasskeySignIn.Cancelled))
+        throw cancelled
+    }
+    send(LoginIntent.PasskeyAnswered(answer))
 }

@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -243,48 +244,46 @@ class LoginFlowViewModelTest {
     }
 
     @Test
-    fun `use passkey - signed - checks that answer and hands over the credentials`() = runTest {
-        startWithPasskey()
-        val credentials = mockk<Credentials>()
-        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns Result.Success(credentials)
-        val received = mutableListOf<Credentials>()
-        val job = launch { authenticatedEvents.toList(received) }
-        var askedWith: String? = null
+    fun `use passkey - the screen is asked for the sheet with the server's request, and signed checks the answer`() =
+        runTest {
+            startWithPasskey()
+            val credentials = mockk<Credentials>()
+            coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns Result.Success(credentials)
+            val received = mutableListOf<Credentials>()
+            val job = launch { authenticatedEvents.toList(received) }
+            val asked = screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
 
-        viewModel.usePasskey { requestJson ->
-            askedWith = requestJson
-            PasskeySignIn.Signed(PASSKEY_RESPONSE)
+            tapPasskey()
+
+            assertThat(asked).containsExactly(PASSKEY_REQUEST)
+            assertThat(viewModel.loginState.value).isEqualTo(LoginState.Authenticated)
+            assertThat(received).containsExactly(credentials)
+            job.cancel()
         }
-        advanceUntilIdle()
-
-        assertThat(askedWith).isEqualTo(PASSKEY_REQUEST)
-        assertThat(viewModel.loginState.value).isEqualTo(LoginState.Authenticated)
-        assertThat(received).containsExactly(credentials)
-        job.cancel()
-    }
 
     @Test
-    fun `use passkey - while it is on its way - its button spins and the screen takes no other tap`() = runTest {
+    fun `use passkey - while the sheet is open - its button spins and the screen takes no other tap`() = runTest {
         startWithPasskey()
-        val sheet = CompletableDeferred<PasskeySignIn>()
+        val asked = screenAnswers { null }
 
-        viewModel.usePasskey { sheet.await() }
-        runCurrent()
+        tapPasskey()
         val spinning = viewModel.loginState.value
         viewModel.send(LoginIntent.SwitchMethod(LoginOption.PhoneOtp))
+        viewModel.send(LoginIntent.UsePasskey)
+        advanceUntilIdle()
 
         assertThat(spinning).isEqualTo(passkeyScreen(isUsingPasskey = true))
         assertThat(viewModel.loginState.value).isEqualTo(spinning)
-        sheet.complete(PasskeySignIn.Cancelled)
-        advanceUntilIdle()
+        assertThat(asked).hasSize(1)
+        coVerify(exactly = 1) { repository.passkeyRequest() }
     }
 
     @Test
     fun `use passkey - sheet closed - back to the first screen as it was, with no error`() = runTest {
         startWithPasskey()
+        screenAnswers { PasskeySignIn.Cancelled }
 
-        viewModel.usePasskey { PasskeySignIn.Cancelled }
-        advanceUntilIdle()
+        tapPasskey()
 
         assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
         coVerify(exactly = 0) { repository.verifyPasskey(any()) }
@@ -293,21 +292,30 @@ class LoginFlowViewModelTest {
     @Test
     fun `use passkey - none on the device - says so under the button`() = runTest {
         startWithPasskey()
+        screenAnswers { PasskeySignIn.NoPasskey }
 
-        viewModel.usePasskey { PasskeySignIn.NoPasskey }
-        advanceUntilIdle()
+        tapPasskey()
 
         assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.NoPasskey))
     }
 
     @Test
+    fun `use passkey - the device can't do passkeys - says so under the button, in words with no Try again`() = runTest {
+        startWithPasskey()
+        screenAnswers { PasskeySignIn.Unavailable(IllegalStateException("no credential provider")) }
+
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.PasskeyUnavailable))
+    }
+
+    @Test
     fun `use passkey - the sheet fails - says it did not work under the button`() = runTest {
         startWithPasskey()
+        screenAnswers { PasskeySignIn.Failed(IllegalStateException("RP ID cannot be validated")) }
 
-        val failed = PasskeySignIn.Failed(IllegalStateException("RP ID cannot be validated"))
-
-        viewModel.usePasskey { failed }
-        advanceUntilIdle()
+        tapPasskey()
 
         assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.PasskeyFailed))
     }
@@ -316,32 +324,45 @@ class LoginFlowViewModelTest {
     fun `use passkey - the server rejects it - says it did not work under the button`() = runTest {
         startWithPasskey()
         coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns failure(EmbeddedLoginError.PasskeyFailed)
+        screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
 
-        viewModel.usePasskey { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
-        advanceUntilIdle()
+        tapPasskey()
 
         assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.PasskeyFailed))
     }
 
     @Test
-    fun `use passkey - the next try - clears the last error`() = runTest {
+    fun `use passkey - too many attempts while it is checked - shows under the button`() = runTest {
         startWithPasskey()
-        viewModel.usePasskey { PasskeySignIn.NoPasskey }
-        advanceUntilIdle()
+        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns failure(EmbeddedLoginError.TooManyAttempts)
+        screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
 
-        viewModel.usePasskey { PasskeySignIn.Cancelled }
-        advanceUntilIdle()
+        tapPasskey()
 
-        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.TooManyAttempts))
     }
 
     @Test
-    fun `use passkey - the sign-in can't open - full-screen error, and Try again returns to the first screen`() = runTest {
+    fun `use passkey - too many logins while it is checked - shows under the button`() = runTest {
         startWithPasskey()
-        coEvery { repository.passkeyRequest() } returns failure(EmbeddedLoginError.Network)
+        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns failure(EmbeddedLoginError.TooManyLogins)
+        screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
 
-        viewModel.usePasskey { PasskeySignIn.Cancelled }
-        advanceUntilIdle()
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.TooManyLogins))
+    }
+
+    @Test
+    fun `use passkey - the connection drops while it is checked - full-screen error, and Try again returns`() = runTest {
+        startWithPasskey()
+        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns
+            failure(EmbeddedLoginError.Network, canRetryStep = true)
+        screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
+
+        tapPasskey()
         val failed = viewModel.loginState.value
         viewModel.send(LoginIntent.Retry)
         advanceUntilIdle()
@@ -351,18 +372,98 @@ class LoginFlowViewModelTest {
     }
 
     @Test
+    fun `use passkey - the next try - clears the last error`() = runTest {
+        startWithPasskey()
+        var answer: PasskeySignIn = PasskeySignIn.NoPasskey
+        screenAnswers { answer }
+        tapPasskey()
+
+        answer = PasskeySignIn.Cancelled
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+    }
+
+    @Test
+    fun `use passkey - the sign-in can't open - full-screen error, and Try again returns to the first screen`() =
+        runTest {
+            startWithPasskey()
+            coEvery { repository.passkeyRequest() } returns failure(EmbeddedLoginError.Network)
+
+            tapPasskey()
+            val failed = viewModel.loginState.value
+            viewModel.send(LoginIntent.Retry)
+            advanceUntilIdle()
+
+            assertThat(failed).isEqualTo(LoginState.Failed(EmbeddedLoginError.Network, retryTo = passkeyScreen()))
+            assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+        }
+
+    @Test
+    fun `use passkey - the server stops offering one - its button goes, with no error`() = runTest {
+        startWithPasskey()
+        coEvery { repository.passkeyRequest() } returns failure(EmbeddedLoginError.PasskeyNotOffered)
+
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value).isEqualTo(LoginState.CollectOtpIdentifier())
+        viewModel.send(LoginIntent.UsePasskey)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { repository.passkeyRequest() }
+    }
+
+    @Test
     fun `use passkey - second factor needed - hands over to MFA, and leaving it returns to the first screen`() = runTest {
         startWithPasskey()
         coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns
             failure(EmbeddedLoginError.MfaRequired(listOf(PHONE, TABLET)))
+        screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
 
-        viewModel.usePasskey { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
-        advanceUntilIdle()
+        tapPasskey()
         val mfa = mfaStep()
         viewModel.send(LoginIntent.LeaveMfa)
 
         assertThat(mfa).isEqualTo(MfaState.ChooseFactor(MfaRound(1, listOf(PHONE, TABLET))))
         assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+    }
+
+    @Test
+    fun `use passkey - second factor needed - Back on MFA starts the first screen again`() = runTest {
+        startWithPasskey()
+        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns
+            failure(EmbeddedLoginError.MfaRequired(listOf(PHONE, TABLET)))
+        screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
+        tapPasskey()
+
+        assertThat(viewModel.goBack()).isTrue()
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+    }
+
+    @Test
+    fun `use passkey - from a screen other than the first - is ignored`() = runTest {
+        startWithPasskey()
+        viewModel.send(LoginIntent.SubmitIdentifier(LoginOption.EmailOtp, EMAIL))
+        advanceUntilIdle()
+        val code = viewModel.loginState.value
+
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value).isEqualTo(code)
+        coVerify(exactly = 0) { repository.passkeyRequest() }
+    }
+
+    @Test
+    fun `an answer from the sheet - when no passkey sign-in waits for it - is dropped`() = runTest {
+        startWithPasskey()
+        val first = viewModel.loginState.value
+
+        viewModel.send(LoginIntent.PasskeyAnswered(PasskeySignIn.Signed(PASSKEY_RESPONSE)))
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(first)
+        coVerify(exactly = 0) { repository.verifyPasskey(any()) }
     }
 
     // endregion
@@ -2396,6 +2497,30 @@ class LoginFlowViewModelTest {
     private fun TestScope.startWithPasskey() {
         coEvery { repository.passkeyRequest() } returns Result.Success(PASSKEY_REQUEST)
         startWithMethods(LoginOption.EmailOtp, LoginOption.Passkey)
+    }
+
+    /** Taps the passkey button, and lets everything it starts run. */
+    private fun TestScope.tapPasskey() {
+        viewModel.send(LoginIntent.UsePasskey)
+        advanceUntilIdle()
+    }
+
+    /**
+     * Plays the screen: each time the sign-in asks for the sheet, [answer] says how it ends (null: it stays open).
+     * Returns the requests the sheet was asked for.
+     */
+    private fun TestScope.screenAnswers(answer: (String) -> PasskeySignIn?): List<String> {
+        val asked = mutableListOf<String>()
+        val screen = this
+        // Unconfined, so the collecting starts at once and the event is seen the moment it is sent.
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.filterIsInstance<LoginEvent.ShowPasskeySheet>().collect { event ->
+                asked += event.requestJson
+                // The answer comes later, as the real sheet's does: the sign-in has finished its step by then.
+                answer(event.requestJson)?.let { screen.launch { viewModel.send(LoginIntent.PasskeyAnswered(it)) } }
+            }
+        }
+        return asked
     }
 
     private fun passkeyScreen(isUsingPasskey: Boolean = false, passkeyError: EmbeddedLoginError? = null) =

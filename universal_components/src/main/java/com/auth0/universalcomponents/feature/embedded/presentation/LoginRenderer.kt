@@ -36,8 +36,6 @@ internal class RenderContext(
     val typedPassword: MutableState<String> = mutableStateOf(""),
     /** Opens sign-up from the first screen's link; null when this login offers none. */
     val onSignUp: (() -> Unit)? = null,
-    /** "Continue with passkey" on the first screen. */
-    val usePasskey: () -> Unit = {},
 )
 
 /** The screen for a step, with the data it shows. */
@@ -215,7 +213,7 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
             // A passkey signs in from its button; every other method opens its own screen.
             val choose = { other: LoginOption ->
                 if (other == LoginOption.Passkey) {
-                    context.usePasskey()
+                    context.dispatch(LoginIntent.UsePasskey)
                 } else {
                     context.dispatch(LoginIntent.SwitchMethod(other))
                 }
@@ -387,7 +385,10 @@ internal fun EmbeddedLoginError.text(method: LoginOption = LoginOption.EmailOtp)
     EmbeddedLoginError.PasswordNotAvailable -> stringResource(R.string.embedded_login_error_password_not_available)
     EmbeddedLoginError.NoNextSteps -> stringResource(R.string.embedded_login_error_no_next_steps)
     EmbeddedLoginError.NoPasskey -> stringResource(R.string.embedded_login_error_no_passkey)
-    EmbeddedLoginError.PasskeyFailed -> stringResource(R.string.embedded_login_error_passkey_failed)
+    EmbeddedLoginError.PasskeyUnavailable -> stringResource(R.string.embedded_login_error_passkey_unavailable)
+    // The button is hidden when this happens; the words are only a safe fallback.
+    EmbeddedLoginError.PasskeyFailed, EmbeddedLoginError.PasskeyNotOffered ->
+        stringResource(R.string.embedded_login_error_passkey_failed)
     is EmbeddedLoginError.InvalidIdentifier -> stringResource(
         if (this.method == LoginOption.PhoneOtp) {
             R.string.embedded_login_error_invalid_phone_format

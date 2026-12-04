@@ -137,6 +137,9 @@ internal class LoginFlowViewModel(
 
             LoginIntent.UsePassword -> if (current.canOpenPassword) launchStep { usePassword(current) }
 
+            // The passkey: tapped, then answered by the sheet.
+            LoginIntent.UsePasskey, is LoginIntent.PasskeyAnswered -> passkey(current, event)
+
             // No wait to count down first: nothing was sent since the number was entered, or Back came here from its
             // code, and the server's own limit ends a user who keeps asking.
             is LoginIntent.ChooseDelivery ->
@@ -166,7 +169,7 @@ internal class LoginFlowViewModel(
             LoginIntent.Retry -> if (current is LoginState.Failed) launchStep { retry(current) }
 
             // Its own event, not Back: a second tap on the screen still sliding out must not leave the login.
-            LoginIntent.LeaveMfa -> if (current is LoginState.Mfa) leaveMfa(current)
+            LoginIntent.LeaveMfa -> leaveMfa(current)
 
             is LoginIntent.MfaErrorAnswered -> answerMfaError(current, event.handling)
         }
@@ -400,36 +403,70 @@ internal class LoginFlowViewModel(
     }
 
     /**
-     * "Continue with passkey" on the first screen; ignored anywhere else or while busy. [getPasskey] shows the system
-     * sheet, and comes from the screen because the sheet needs the Activity. Closing the sheet changes nothing. No
-     * passkey, a failed one or a rate limit shows under the button; other errors go full screen. A second factor hands
-     * over to MFA.
+     * The passkey on the first screen. [LoginIntent.UsePasskey] counts only there, and not while busy: a new challenge
+     * is fetched, and the screen is asked to show the system sheet ([LoginEvent.ShowPasskeySheet]) with the Activity it
+     * has by then, because the sheet needs one and a rotation replaces it. The sheet's end comes back as
+     * [LoginIntent.PasskeyAnswered]: closing it changes nothing, and a passkey is checked by the server with the spinner
+     * kept on its button. An answer no passkey sign-in is waiting for is dropped.
      */
-    fun usePasskey(getPasskey: suspend (requestJson: String) -> PasskeySignIn) {
-        val current = _loginState.value
-        if (current !is LoginState.CollectOtpIdentifier || !current.canUsePasskey) return
-        val entry = current.copy(error = null, passkeyError = null)
-        launchStep {
-            _loginState.value = entry.copy(isUsingPasskey = true)
-            when (val result = repository.signInWithPasskey(getPasskey)) {
-                null -> _loginState.value = entry
-                is Result.Success -> signedIn(result.data)
-                is Result.Error -> {
-                    val failure = result.error
-                    val error = failure.error
-                    when {
-                        error is EmbeddedLoginError.MfaRequired ->
-                            startMfa(LoginOption.Passkey, identifier = "", error.factors)
-
-                        error.isShownUnderPasskey -> {
-                            Logger.w(TAG, "Passkey sign-in failed: $error", failure.cause)
-                            _loginState.value = entry.copy(passkeyError = error)
-                        }
-
-                        else -> _loginState.value = failed(failure, retryTo = entry)
+    private fun passkey(current: LoginState, event: LoginIntent) {
+        if (current !is LoginState.CollectOtpIdentifier) return
+        when (event) {
+            LoginIntent.UsePasskey -> if (current.canUsePasskey) {
+                val entry = current.copy(error = null, passkeyError = null)
+                launchStep {
+                    _loginState.value = entry.copy(isUsingPasskey = true)
+                    when (val request = repository.passkeyRequest()) {
+                        is Result.Success -> _events.trySend(LoginEvent.ShowPasskeySheet(request.data))
+                        is Result.Error -> passkeyFailed(entry, request.error)
                     }
                 }
             }
+
+            is LoginIntent.PasskeyAnswered -> if (current.isUsingPasskey) {
+                val entry = current.copy(isUsingPasskey = false)
+                when (val answer = event.answer) {
+                    PasskeySignIn.Cancelled -> _loginState.value = entry
+                    PasskeySignIn.NoPasskey -> passkeyFailed(entry, LoginFailure(EmbeddedLoginError.NoPasskey))
+                    is PasskeySignIn.Unavailable ->
+                        passkeyFailed(entry, LoginFailure(EmbeddedLoginError.PasskeyUnavailable, cause = answer.cause))
+                    is PasskeySignIn.Failed ->
+                        passkeyFailed(entry, LoginFailure(EmbeddedLoginError.PasskeyFailed, cause = answer.cause))
+                    is PasskeySignIn.Signed -> launchStep {
+                        when (val result = repository.verifyPasskey(answer.responseJson)) {
+                            is Result.Success -> signedIn(result.data)
+                            is Result.Error -> passkeyFailed(entry, result.error)
+                        }
+                    }
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    /**
+     * A passkey sign-in failed. No passkey, a failed one, a device that can't do passkeys or a rate limit shows under
+     * its button; other errors go full screen. A second factor hands over to MFA. A server that stopped offering a
+     * passkey loses its button.
+     */
+    private fun passkeyFailed(entry: LoginState.CollectOtpIdentifier, failure: LoginFailure) {
+        val error = failure.error
+        when {
+            error is EmbeddedLoginError.MfaRequired -> startMfa(LoginOption.Passkey, identifier = "", error.factors)
+
+            error == EmbeddedLoginError.PasskeyNotOffered -> {
+                Logger.w(TAG, "The server's new sign-in offers no passkey, so its button is gone")
+                offersPasskey = false
+                _loginState.value = entry.copy(otherMethods = entry.otherMethods - LoginOption.Passkey)
+            }
+
+            error.isShownUnderPasskey -> {
+                Logger.w(TAG, "Passkey sign-in failed: $error", failure.cause)
+                _loginState.value = entry.copy(passkeyError = error)
+            }
+
+            else -> _loginState.value = failed(failure, retryTo = entry)
         }
     }
 
@@ -453,8 +490,9 @@ internal class LoginFlowViewModel(
         engine.start()
     }
 
-    /** Back to the first screen: the code or password is spent, so the first factor starts again. */
-    private fun leaveMfa(mfa: LoginState.Mfa) {
+    /** Back to the first screen: the code or password is spent, so the first factor starts again. Counts only on MFA. */
+    private fun leaveMfa(current: LoginState) {
+        val mfa = current as? LoginState.Mfa ?: return
         mfa.engine.stop()
         // An ending already recorded (an error screen being left) stays what it was.
         if (_mfaResult.value == null) finishMfa(MfaResult.Ended(MfaError.Cancelled()))
@@ -483,14 +521,10 @@ internal class LoginFlowViewModel(
      */
     private fun finishMfa(result: MfaResult) {
         _mfaResult.value = result
-        if (result is MfaResult.Ended && result.error !is MfaError.Cancelled) tellApp(result.error)
-    }
-
-    /**
-     * When no factor can be used the app may take over, so the error screen is held back behind a spinner until it
-     * answers. Every other error already has its screen, which the answer doesn't change: it doesn't wait.
-     */
-    private fun tellApp(error: MfaError) {
+        if (result !is MfaResult.Ended || result.error is MfaError.Cancelled) return
+        val error = result.error
+        // When no factor can be used the app may take over, so the error screen is held back behind a spinner until it
+        // answers. Every other error already has its screen, which the answer doesn't change: it doesn't wait.
         val mfa = _loginState.value as? LoginState.Mfa
         if (mfa != null && error is MfaError.NoEligibleFactors) {
             _loginState.value = LoginState.AwaitingApp(mfa.engine, mfa.identifier, mfa.method)
@@ -617,31 +651,13 @@ internal class LoginFlowViewModel(
 
         /** Passkey errors shown under its button instead of full screen. */
         val EmbeddedLoginError.isShownUnderPasskey: Boolean
-            get() = this == EmbeddedLoginError.NoPasskey || this == EmbeddedLoginError.PasskeyFailed || isRateLimit
+            get() = this == EmbeddedLoginError.NoPasskey || this == EmbeddedLoginError.PasskeyUnavailable ||
+                this == EmbeddedLoginError.PasskeyFailed || isRateLimit
 
         /** What the user can fix on the identifier screen, so it shows there rather than on the error screen. */
         val EmbeddedLoginError.isFixedOnIdentifier: Boolean
             get() = this is EmbeddedLoginError.CodeNotSent ||
                 this == EmbeddedLoginError.PasswordNotAvailable ||
                 this is EmbeddedLoginError.InvalidPassword
-    }
-}
-
-/**
- * Passkey request, then the system sheet, then verify. Null when the user closed the sheet. No passkey on the device,
- * or a sheet failure, comes back as an error.
- */
-private suspend fun EmbeddedLoginRepository.signInWithPasskey(
-    getPasskey: suspend (requestJson: String) -> PasskeySignIn,
-): Result<Credentials, LoginFailure>? {
-    val requestJson = when (val request = passkeyRequest()) {
-        is Result.Success -> request.data
-        is Result.Error -> return request
-    }
-    return when (val answer = getPasskey(requestJson)) {
-        is PasskeySignIn.Signed -> verifyPasskey(answer.responseJson)
-        PasskeySignIn.Cancelled -> null
-        PasskeySignIn.NoPasskey -> Result.Error(LoginFailure(EmbeddedLoginError.NoPasskey))
-        is PasskeySignIn.Failed -> Result.Error(LoginFailure(EmbeddedLoginError.PasskeyFailed, cause = answer.cause))
     }
 }
