@@ -300,14 +300,41 @@ class LoginFlowViewModelTest {
     }
 
     @Test
-    fun `use passkey - the device can't do passkeys - says so under the button, in words with no Try again`() = runTest {
+    fun `use passkey - the device can't do passkeys - the button goes and the message stays`() = runTest {
         startWithPasskey()
         screenAnswers { PasskeySignIn.Unavailable(IllegalStateException("no credential provider")) }
 
         tapPasskey()
 
         assertThat(viewModel.loginState.value)
-            .isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.PasskeyUnavailable))
+            .isEqualTo(LoginState.CollectOtpIdentifier(passkeyError = EmbeddedLoginError.PasskeyUnavailable))
+    }
+
+    @Test
+    fun `use passkey - the device can't do passkeys - the other buttons stay`() = runTest {
+        coEvery { repository.passkeyRequest() } returns Result.Success(PASSKEY_REQUEST)
+        startWithMethods(LoginOption.EmailOtp, LoginOption.PhoneOtp, LoginOption.Passkey)
+        screenAnswers { PasskeySignIn.Unavailable(IllegalStateException("no credential provider")) }
+
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value).isEqualTo(
+            LoginState.CollectOtpIdentifier(
+                otherMethods = listOf(LoginOption.PhoneOtp),
+                passkeyError = EmbeddedLoginError.PasskeyUnavailable,
+            ),
+        )
+    }
+
+    @Test
+    fun `use passkey - the device can't do passkeys - a new start keeps the button away`() = runTest {
+        startWithPasskey()
+        screenAnswers { PasskeySignIn.Unavailable(IllegalStateException("no credential provider")) }
+        tapPasskey()
+
+        startWithMethods(LoginOption.EmailOtp, LoginOption.Passkey, restart = true)
+
+        assertThat(viewModel.loginState.value).isEqualTo(LoginState.CollectOtpIdentifier())
     }
 
     @Test
@@ -353,6 +380,39 @@ class LoginFlowViewModelTest {
 
         assertThat(viewModel.loginState.value)
             .isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.TooManyLogins))
+    }
+
+    @Test
+    fun `use passkey - too many attempts opening the sign-in - shows under the button, not full screen`() = runTest {
+        startWithPasskey()
+        coEvery { repository.passkeyRequest() } returns failure(EmbeddedLoginError.TooManyAttempts)
+
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.TooManyAttempts))
+    }
+
+    @Test
+    fun `use passkey - too many logins opening the sign-in - shows under the button, not full screen`() = runTest {
+        startWithPasskey()
+        coEvery { repository.passkeyRequest() } returns failure(EmbeddedLoginError.TooManyLogins)
+
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.TooManyLogins))
+    }
+
+    @Test
+    fun `use passkey - too many wrong codes opening the sign-in - shows under the button, not full screen`() = runTest {
+        startWithPasskey()
+        coEvery { repository.passkeyRequest() } returns failure(EmbeddedLoginError.TooManyWrongCodes)
+
+        tapPasskey()
+
+        assertThat(viewModel.loginState.value)
+            .isEqualTo(passkeyScreen(passkeyError = EmbeddedLoginError.TooManyWrongCodes))
     }
 
     @Test

@@ -68,7 +68,8 @@ internal interface EmbeddedLoginRepository {
 
     /**
      * Opens a new sign-in and returns the passkey request JSON for the system sheet. Fails with
-     * [EmbeddedLoginError.PasskeyFailed] when the server offers no passkey.
+     * [EmbeddedLoginError.PasskeyNotOffered] when the server's new sign-in offers no passkey. The sign-in stays open if
+     * the sheet is closed, and the next identifier typed reuses it.
      */
     suspend fun passkeyRequest(): Result<String, LoginFailure>
 

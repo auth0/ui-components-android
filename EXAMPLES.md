@@ -572,11 +572,13 @@ Not included: **Forgot password**, and password-manager autofill.
 
 When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with Passkey** as the last button under **OR** on the first screen. Nothing changes in your code: the screens follow what the tenant offers.
 
+Passkey sign-in needs **Auth0.Android `5.0.0-beta.4` or later**.
+
 - **The passkey says who the user is,** so nothing is typed first. A tap asks the server for a new challenge and opens the system passkey sheet. The passkey the user picks signs them in, or moves into MFA when the tenant asks for a second factor.
 - **Closing the sheet** returns to the first screen as it was, with no error. So does a dismissed fingerprint or face prompt that the device reports as "not allowed".
 - **Turning the phone** while the challenge is on its way changes nothing: the sheet opens afterwards, with the screen the user is on. Turning it while the sheet is open cancels that sign-in, and the first screen comes back as it was.
 - **No passkey on the device** shows "We couldn't find a passkey on this device. Log in another way." under the button.
-- **A device that can't do passkeys** (no credential provider, or passkeys not supported) shows "Passkeys aren't available on this device. Log in another way." under the button. Trying again can't help there, so the words don't say to.
+- **A device that can't do passkeys** (no credential provider, or passkeys not supported) loses the passkey button, and "Passkeys aren't available on this device. Log in another way." shows in its place. Trying again can't help there, so the button stays away until the screen is opened again on a device that can.
 - **A passkey that fails,** on the device or on the server, shows "We couldn't log you in with your passkey. Try again or log in another way." under the button. The next tap starts again with a new challenge. An email, phone number or username typed instead opens a new sign-in.
 - **A tenant that stops offering passkeys** between the first screen and a tap removes the button.
 - **Other failures** (no network, for example) go full screen, and **Try again** returns to the first screen.

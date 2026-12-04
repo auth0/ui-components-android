@@ -95,6 +95,9 @@ internal class LoginFlowViewModel(
     /** The server offered a passkey, so the first screen shows its button. */
     private var offersPasskey = false
 
+    /** The device couldn't show the passkey sheet, which no new sign-in changes, so its button stays away. */
+    private var passkeyUnavailable = false
+
     /** The country the phone number was last submitted with, so every way back to its screen shows it again. */
     private var typedCountry: Country? = null
 
@@ -222,7 +225,7 @@ internal class LoginFlowViewModel(
                 // The tenant's order: the first it lists is the first screen, the rest are its buttons.
                 methods = options.filter { it in FIRST_FACTORS }.distinct()
                 offersSignUp = LoginOption.Signup in options
-                offersPasskey = LoginOption.Passkey in options
+                offersPasskey = LoginOption.Passkey in options && !passkeyUnavailable
                 val primary = methods.firstOrNull()
                 if (primary != null) primaryMethod = primary
                 _loginState.value = if (primary != null) identifierStep(primary) else LoginState.NoMethodsAvailable
@@ -446,19 +449,25 @@ internal class LoginFlowViewModel(
     }
 
     /**
-     * A passkey sign-in failed. No passkey, a failed one, a device that can't do passkeys or a rate limit shows under
-     * its button; other errors go full screen. A second factor hands over to MFA. A server that stopped offering a
-     * passkey loses its button.
+     * A passkey sign-in failed. No passkey, a failed one or a rate limit shows under its button; other errors go full
+     * screen. A second factor hands over to MFA. A passkey the server stopped offering, or a device that can't show the
+     * sheet, loses its button: the user is told only in the second case, since they tapped it.
      */
     private fun passkeyFailed(entry: LoginState.CollectOtpIdentifier, failure: LoginFailure) {
         val error = failure.error
         when {
             error is EmbeddedLoginError.MfaRequired -> startMfa(LoginOption.Passkey, identifier = "", error.factors)
 
-            error == EmbeddedLoginError.PasskeyNotOffered -> {
-                Logger.w(TAG, "The server's new sign-in offers no passkey, so its button is gone")
+            error == EmbeddedLoginError.PasskeyNotOffered || error == EmbeddedLoginError.PasskeyUnavailable -> {
+                Logger.w(TAG, "No passkey button any more: $error", failure.cause)
                 offersPasskey = false
-                _loginState.value = entry.copy(otherMethods = entry.otherMethods - LoginOption.Passkey)
+                passkeyUnavailable = passkeyUnavailable || error == EmbeddedLoginError.PasskeyUnavailable
+                val gone = entry.copy(otherMethods = entry.otherMethods - LoginOption.Passkey)
+                _loginState.value = if (error == EmbeddedLoginError.PasskeyUnavailable) {
+                    gone.copy(passkeyError = error)
+                } else {
+                    gone
+                }
             }
 
             error.isShownUnderPasskey -> {
@@ -651,8 +660,7 @@ internal class LoginFlowViewModel(
 
         /** Passkey errors shown under its button instead of full screen. */
         val EmbeddedLoginError.isShownUnderPasskey: Boolean
-            get() = this == EmbeddedLoginError.NoPasskey || this == EmbeddedLoginError.PasskeyUnavailable ||
-                this == EmbeddedLoginError.PasskeyFailed || isRateLimit
+            get() = this == EmbeddedLoginError.NoPasskey || this == EmbeddedLoginError.PasskeyFailed || isRateLimit
 
         /** What the user can fix on the identifier screen, so it shows there rather than on the error screen. */
         val EmbeddedLoginError.isFixedOnIdentifier: Boolean

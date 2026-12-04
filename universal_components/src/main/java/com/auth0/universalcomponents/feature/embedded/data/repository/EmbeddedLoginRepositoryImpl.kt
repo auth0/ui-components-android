@@ -330,7 +330,10 @@ internal class EmbeddedLoginRepositoryImpl(
         result
     }
 
-    /** A challenge works once and expires, so every tap opens a new sign-in. */
+    /**
+     * A challenge works once and expires, so every passkey tap opens a new sign-in. One left open when the sheet is
+     * closed is not wasted: the next email, phone number or username reuses it, as it does the one discovery opened.
+     */
     override suspend fun passkeyRequest(): Result<String, LoginFailure> = oneAtATime.withLock {
         val opened = steps.run { authorize(connection, capabilities = capabilities) }
         if (opened is StepAnswer.Failed) {

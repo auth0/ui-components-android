@@ -17,6 +17,7 @@ import com.auth0.universalcomponents.feature.embedded.presentation.components.Lo
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginFieldLabel
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginInlineError
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginInputField
+import com.auth0.universalcomponents.feature.embedded.presentation.components.isShownWith
 import com.auth0.universalcomponents.feature.embedded.presentation.components.rememberDismissibleError
 import com.auth0.universalcomponents.presentation.ui.flow.FlowPrimaryButton
 
@@ -38,7 +39,7 @@ internal fun LoginUsernameScreen(
     errorMessage: String? = null,
     otherMethods: List<LoginOption> = emptyList(),
     onChooseMethod: (LoginOption) -> Unit = {},
-    alternativesState: AlternativesState = AlternativesState(),
+    alternativesState: AlternativesState = AlternativesState.None,
     isEntry: Boolean = false,
     role: EntryRole = EntryRole.Login(),
 ) {
@@ -83,10 +84,12 @@ internal fun LoginUsernameScreen(
                 enabled = value.isNotBlank() && !isBusy,
             )
         },
-        alternatives = otherMethods.takeIf { it.isNotEmpty() }?.let { others ->
+        alternatives = if (alternativesState.isShownWith(otherMethods)) {
             {
-                LoginAlternativeMethods(others, onChooseMethod, enabled = !isBusy, state = alternativesState)
+                LoginAlternativeMethods(otherMethods, onChooseMethod, enabled = !isBusy, state = alternativesState)
             }
+        } else {
+            null
         },
     )
 }

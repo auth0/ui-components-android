@@ -9,7 +9,6 @@ import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.SignupIdentifier
 import com.auth0.android.embedded.authorize.SignupPassword
 import com.auth0.android.embedded.passkey.PasskeyRequestOptions
-import com.auth0.android.embedded.passkey.SignupPasskey
 import com.auth0.android.embedded.passkey.UserVerification
 import com.auth0.android.request.Request
 import com.auth0.universalcomponents.data.FakeRequestImpl
@@ -82,17 +81,16 @@ internal inline fun <reified T> sdkInstance(vararg args: Pair<Class<*>, Any?>): 
     T::class.java.getConstructor(*args.map { it.first }.toTypedArray())
         .newInstance(*args.map { it.second }.toTypedArray())
 
-/** The server's sign-up offer for [identifiers], with no password and no passkey to set up. */
+/** The server's sign-up offer for [identifiers], with no password to set up. */
 internal fun signupOffer(identifiers: List<SignupIdentifier> = emptyList()): NextAction.Signup =
     sdkInstance(
         List::class.java to identifiers,
         CredentialRequirement::class.java to CredentialRequirement.NONE,
-        CredentialRequirement::class.java to CredentialRequirement.NONE,
     )
 
-/** The step that creates the account, with no password and no passkey to choose. */
+/** The step that creates the account, with no password to choose. */
 internal fun confirmSignup(): NextAction.ConfirmSignup =
-    sdkInstance(SignupPassword::class.java to null, SignupPasskey::class.java to null)
+    sdkInstance(SignupPassword::class.java to null)
 
 /** The server's offer to sign in with a passkey; [requestJson] is what it sends for the system sheet. */
 internal fun passkeyOffer(requestJson: String = "{}"): NextAction.VerifyPasskey = sdkInstance(

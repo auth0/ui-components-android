@@ -17,6 +17,7 @@ import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -29,6 +30,7 @@ import org.junit.Test
  * The screen shows the passkey sheet with the Activity it has, and always tells the sign-in how it ended, so a sign-in
  * never waits for an answer that can't come.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PasskeySheetTest {
 
     private val viewModel = mockk<LoginFlowViewModel>(relaxed = true)
