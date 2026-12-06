@@ -10,11 +10,13 @@ import com.auth0.android.embedded.authorize.OtpChannel
 import com.auth0.android.embedded.authorize.OtpType
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupIdentifier
+import com.auth0.android.embedded.passkey.PasskeyRegistration
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.data.FakeRequestImpl
 import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
 import com.auth0.universalcomponents.data.embeddedauth.InFlightRequest
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
+import com.auth0.universalcomponents.data.embeddedauth.confirmSignupOfferingPasskey
 import com.auth0.universalcomponents.data.embeddedauth.failingWith
 import com.auth0.universalcomponents.data.embeddedauth.sdkException
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
@@ -619,6 +621,20 @@ class EmbeddedSignupRepositoryImplTest {
         every { client.confirmSignup() } returns FakeRequestImpl(response = credentials)
 
         assertThat(repository.createAccount()).isEqualTo(Result.Success(credentials))
+    }
+
+    @Test
+    fun `a sign-up whose account step offers a passkey - never touches it, and creates the account as before`() = runTest {
+        val credentials = mockk<Credentials>()
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(confirmSignupOfferingPasskey())
+        every { client.confirmSignup() } returns FakeRequestImpl(response = credentials)
+
+        val verified = repository.verify(CODE)
+        val created = repository.createAccount()
+
+        assertThat(verified).isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate())))
+        assertThat(created).isEqualTo(Result.Success(credentials))
+        verify(exactly = 0) { client.confirmSignup(any<PasskeyRegistration>()) }
     }
 
     @Test

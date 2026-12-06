@@ -572,7 +572,7 @@ Not included: **Forgot password**, and password-manager autofill.
 
 When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with Passkey** as the last button under **OR** on the first screen. Nothing changes in your code: the screens follow what the tenant offers.
 
-Passkey sign-in needs **Auth0.Android `5.0.0-beta.4` or later**.
+Passkey sign-in needs **Auth0.Android `5.0.0-beta.5` or later**, which also adds PKCE.
 
 - **The passkey says who the user is,** so nothing is typed first. A tap asks the server for a new challenge and opens the system passkey sheet. The passkey the user picks signs them in, or moves into MFA when the tenant asks for a second factor.
 - **Closing the sheet** returns to the first screen as it was, with no error. So does a dismissed fingerprint or face prompt that the device reports as "not allowed".

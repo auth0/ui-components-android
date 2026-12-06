@@ -6,6 +6,7 @@ import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupIdentifier
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
+import com.auth0.universalcomponents.data.embeddedauth.confirmSignupOfferingPasskey
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
 import com.auth0.universalcomponents.data.embeddedauth.signupOffer
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
@@ -205,6 +206,14 @@ class SignupMenuTest {
 
         assertThat(menu.canConfirm).isTrue()
         assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Email)))
+    }
+
+    @Test
+    fun `menu - the account step also offers a passkey - it is left alone, and the account can be created`() {
+        val menu = listOf(confirmSignupOfferingPasskey()).toSignupMenu(required = listOf(SignupKind.Email))
+
+        assertThat(menu.canConfirm).isTrue()
+        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate())
     }
 
     @Test
