@@ -231,6 +231,16 @@ class SignupReducerTest {
     }
 
     @Test
+    fun `code check failed - the server failed - offers only start over`() {
+        val update = reducer.handleOutcome(
+            code(phase = CodePhase.Verifying),
+            SignupOutcome.RequestFailed(SignupError.Ended),
+        )
+
+        assertThat(update.state).isEqualTo(SignupState.Failed(SignupError.Ended, retry = null))
+    }
+
+    @Test
     fun `entry failed - the request never arrived - try again returns to the entry with what was typed`() {
         val update = reducer.handleOutcome(
             entry(value = ADDRESS, isSubmitting = true),

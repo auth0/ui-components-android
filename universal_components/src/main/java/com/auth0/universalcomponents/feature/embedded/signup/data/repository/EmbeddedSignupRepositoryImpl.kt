@@ -49,10 +49,10 @@ internal class EmbeddedSignupRepositoryImpl(
     private var roles = SignupRoles(required = emptyList())
 
     /**
-     * The SDK has ended its session, so the next step would find none: it does so on every failure but a continuation, a
-     * network error or a server error. Set by a failure that ends the sign-up, and by opening until the new one is open.
-     * [identifyAs] then opens a new sign-up first, as it must after a code timed out and the user chose Edit. Read and set
-     * only under [oneAtATime].
+     * The SDK has ended its session, so the next step would find none: it does so on every failure but a continuation or
+     * a network error, and the server may drop it on a server error. Set by a failure that ends the sign-up, and by
+     * opening until the new one is open. [identifyAs] then opens a new sign-up first, as it must after a code timed out
+     * and the user chose Edit. Read and set only under [oneAtATime].
      */
     private var sessionEnded = false
 

@@ -50,11 +50,11 @@ class SignupEmailKeptTest {
     }
 
     @Test
-    fun `the server failing after it accepted the email - Try again returns to the entry with it`() {
+    fun `the connection lost after the server accepted the email - Try again returns to the entry with it`() {
         val journey = Journey().open().submit()
         journey.outcome(SignupOutcome.Identified(EMAIL, CHALLENGE))
 
-        journey.outcome(SignupOutcome.RequestFailed(SignupError.ServerError))
+        journey.outcome(SignupOutcome.RequestFailed(SignupError.Network))
         journey.intent(SignupIntent.Retry)
 
         assertThat(journey.state).isInstanceOf(SignupState.Form::class.java)

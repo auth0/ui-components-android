@@ -310,9 +310,8 @@ internal class SignupReducer {
      */
     private fun requestFailed(state: SignupState, error: SignupError): SignupUpdate = when {
         state is SignupState.Form && state.isSubmitting -> {
-            // A server error may have cancelled the code Edit came from; a lost connection didn't reach the server.
-            val left = state.leftScreen.takeIf { error != SignupError.ServerError }
-            val settled = state.copy(isSubmitting = false, error = null, leftScreen = left)
+            // A lost connection didn't reach the server, so the code Edit came from is still there.
+            val settled = state.copy(isSubmitting = false, error = null)
             val sent = state.draft.pending.firstOrNull()
             failOn(error, settled) { fixable ->
                 val fieldError = sent?.let { SignupFieldError(it.kind, fixable) }

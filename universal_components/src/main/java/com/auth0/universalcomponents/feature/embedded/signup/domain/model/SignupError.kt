@@ -13,7 +13,7 @@ internal sealed interface SignupError {
 
     /**
      * The sign-up is over: only "Start over" follows, because the SDK clears its session on every failure except a
-     * continuation, a network error or a server error (5xx), so another try would find none.
+     * continuation or a network error, and a server error (5xx) may drop it on the server: another try would find none.
      */
     sealed interface Fatal : SignupError
 
@@ -69,9 +69,6 @@ internal sealed interface SignupError {
     data object Unavailable : Fatal
 
     data object Network : Transient
-
-    /** The server failed (5xx), not the request, and the SDK kept its session, so the same step can be sent again. */
-    data object ServerError : Transient
 
     /**
      * An exception that isn't the SDK's, or an answer this flow has no screen for. What state the session is in is

@@ -170,19 +170,18 @@ class SignupErrorMapperTest {
     }
 
     @Test
-    fun `a server error - can be tried again, because the SDK keeps its session`() {
+    fun `a server error - ends the sign-up, because the server may have dropped it`() {
         listOf(500, 503, 599).forEach { status ->
             val failure = failed(EmbeddedAuthError.Unknown, statusCode = status)
 
-            assertThat(failure.error).isEqualTo(SignupError.ServerError)
-            assertThat(failure.error).isInstanceOf(SignupError.Transient::class.java)
+            assertThat(failure.error).isEqualTo(SignupError.Ended)
             assertThat(failure.cause).isInstanceOf(EmbeddedAuthException::class.java)
         }
     }
 
     @Test
-    fun `a server error - wins over what the error would be named, since the session is kept either way`() {
-        assertThat(failed(EmbeddedAuthError.AccessDenied, statusCode = 502).error).isEqualTo(SignupError.ServerError)
+    fun `a server error - wins over what the error would be named`() {
+        assertThat(failed(EmbeddedAuthError.AccessDenied, statusCode = 502).error).isEqualTo(SignupError.Ended)
     }
 
     @Test
@@ -220,7 +219,6 @@ class SignupErrorMapperTest {
         assertThat(SignupError.CodeExpired).isInstanceOf(SignupError.Fatal::class.java)
         assertThat(SignupError.Unavailable).isInstanceOf(SignupError.Fatal::class.java)
         assertThat(SignupError.Network).isInstanceOf(SignupError.Transient::class.java)
-        assertThat(SignupError.ServerError).isInstanceOf(SignupError.Transient::class.java)
         assertThat(SignupError.Unknown("x")).isInstanceOf(SignupError.Fatal::class.java)
     }
 

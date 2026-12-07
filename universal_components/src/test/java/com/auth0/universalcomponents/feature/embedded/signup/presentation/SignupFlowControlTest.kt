@@ -257,18 +257,6 @@ class SignupFlowControlTest {
     }
 
     @Test
-    fun `an edit the server failed on - the old code may be gone, so it isn't returned to`() {
-        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
-        journey.intent(SignupIntent.Back)
-        journey.submit(SignupIdentifier(SignupKind.Email, "jane.doe@example.com"), PHONE)
-
-        journey.outcome(SignupOutcome.RequestFailed(SignupError.ServerError))
-        journey.intent(SignupIntent.Retry)
-
-        assertThat((journey.state as SignupState.Form).leftScreen).isNull()
-    }
-
-    @Test
     fun `an expired code left by edit - comes back expired, with a new code open at once`() {
         val journey = Journey().open(PHONE_REQUIRED_EMAIL_OPTIONAL).submit(PHONE)
         journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))
