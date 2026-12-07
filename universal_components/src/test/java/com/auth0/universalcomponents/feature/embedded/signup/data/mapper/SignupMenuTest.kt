@@ -5,7 +5,10 @@ import com.auth0.android.embedded.authorize.IdentifierType
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupIdentifier
+import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
+import com.auth0.universalcomponents.data.embeddedauth.confirmSignupOfferingPasskey
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
+import com.auth0.universalcomponents.data.embeddedauth.signupOffer
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
@@ -199,10 +202,18 @@ class SignupMenuTest {
 
     @Test
     fun `menu - the account can be created - that comes before asking for anything`() {
-        val menu = listOf(NextAction.IdentifyEmail, NextAction.ConfirmSignup).toSignupMenu()
+        val menu = listOf(NextAction.IdentifyEmail, confirmSignup()).toSignupMenu()
 
         assertThat(menu.canConfirm).isTrue()
         assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Email)))
+    }
+
+    @Test
+    fun `menu - the account step also offers a passkey - it is left alone, and the account can be created`() {
+        val menu = listOf(confirmSignupOfferingPasskey()).toSignupMenu(required = listOf(SignupKind.Email))
+
+        assertThat(menu.canConfirm).isTrue()
+        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate())
     }
 
     @Test
@@ -248,8 +259,8 @@ class SignupMenuTest {
     }
 
     private fun signup(vararg identifiers: Pair<IdentifierType, Boolean>): NextAction.Signup =
-        sdkInstance(
-            List::class.java to identifiers.map { (type, required) ->
+        signupOffer(
+            identifiers.map { (type, required) ->
                 sdkInstance<SignupIdentifier>(IdentifierType::class.java to type, Boolean::class.java to required)
             },
         )

@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -96,8 +97,28 @@ internal fun LoginAlternativeButton(
 }
 
 /**
+ * For the buttons under the first screen's Continue: [loading] spins one, and [error] shows under them all, or alone
+ * when none is left. It is only ever read, so Compose may skip a screen when it is equal to the last one.
+ */
+@Immutable
+internal data class AlternativesState(val loading: LoginOption? = null, val error: String? = null) {
+
+    /** A button's sign-in is on its way, so the whole screen waits. */
+    val isBusy: Boolean get() = loading != null
+
+    companion object {
+        /** No button is loading and there is nothing to say: shared, so a screen with no state allocates none. */
+        val None = AlternativesState()
+    }
+}
+
+/** The block under Continue has something to show: a button, or a message that stays when its button is gone. */
+internal fun AlternativesState.isShownWith(methods: List<LoginOption>): Boolean = methods.isNotEmpty() || error != null
+
+/**
  * "OR", then one button for each of [methods], in the order given. Every button is off while a request is on its way
- * ([enabled] is false), and a tap on one opens that method's own screen.
+ * ([enabled] is false), and a tap on one opens that method's own screen, or signs in with a passkey. See [state].
+ * With no button left, only the message of [state] is shown.
  */
 @Composable
 internal fun LoginAlternativeMethods(
@@ -105,10 +126,11 @@ internal fun LoginAlternativeMethods(
     onChoose: (LoginOption) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    state: AlternativesState = AlternativesState.None,
 ) {
     val spacing = Auth0Theme.dimensions.spacingSm
     Column(modifier = modifier) {
-        LoginMethodDivider()
+        if (methods.isNotEmpty()) LoginMethodDivider()
         methods.forEach { method ->
             Spacer(Modifier.height(spacing))
             LoginAlternativeButton(
@@ -116,29 +138,33 @@ internal fun LoginAlternativeMethods(
                 icon = method.continueWithIcon,
                 onClick = { onChoose(method) },
                 enabled = enabled,
+                isLoading = method == state.loading,
             )
         }
+        state.error?.let { LoginInlineError(it) }
     }
 }
 
 /**
  * What "Continue with …" says for this method, on the first screen. The username path asks for a username first, and
  * only then for its password, so it says "Username". Only an email, a phone number or a username is ever a first
- * screen, so nothing else is asked for here.
+ * screen, and a passkey signs in from its button, so nothing else is asked for here.
  */
 @get:StringRes
 internal val LoginOption.continueWithTitle: Int
     get() = when (this) {
         LoginOption.PhoneOtp -> R.string.embedded_login_continue_with_phone
         LoginOption.Username -> R.string.embedded_login_continue_with_username
+        LoginOption.Passkey -> R.string.embedded_login_continue_with_passkey
         else -> R.string.embedded_login_continue_with_email
     }
 
-/** That button's icon: the envelope, the phone, or the person of a username. */
+/** That button's icon: the envelope, the phone, the person of a username, or the passkey. */
 @get:DrawableRes
 internal val LoginOption.continueWithIcon: Int
     get() = when (this) {
         LoginOption.PhoneOtp -> R.drawable.ic_device
         LoginOption.Username -> R.drawable.ic_username
+        LoginOption.Passkey -> R.drawable.ic_passkey
         else -> R.drawable.ic_email
     }

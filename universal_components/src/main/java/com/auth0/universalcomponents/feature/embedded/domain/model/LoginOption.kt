@@ -14,6 +14,9 @@ internal sealed interface LoginOption {
     /** The password of an email or username the server has just identified. It is never a first screen. */
     data object Password : LoginOption
 
+    /** A passkey on the device. It identifies the user, so nothing is typed first. */
+    data object Passkey : LoginOption
+
     /** The server offers to create an account instead of signing in. It is a link on the first screen, never a screen of its own. */
     data object Signup : LoginOption
 

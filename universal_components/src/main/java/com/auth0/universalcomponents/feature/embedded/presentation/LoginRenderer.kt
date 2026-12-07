@@ -8,6 +8,7 @@ import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.domain.model.EmbeddedLoginError
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
+import com.auth0.universalcomponents.feature.embedded.presentation.components.AlternativesState
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryRole
 import com.auth0.universalcomponents.feature.embedded.presentation.components.continueWithIcon
 import com.auth0.universalcomponents.feature.embedded.presentation.screens.CodeDeliveryScreen
@@ -46,6 +47,7 @@ internal sealed interface ScreenPlan {
      * The email, phone or username entry, as [method] says; [otherMethods] are the ones "Continue with" switches to, in
      * the tenant's order. [isFirst] is false on a method's own screen, opened from the first one. [error] is what the
      * server said that the user can fix here.
+     * [isUsingPasskey] spins the passkey button, and [passkeyError] is shown under it.
      */
     data class Identifier(
         val value: String,
@@ -56,6 +58,8 @@ internal sealed interface ScreenPlan {
         val error: EmbeddedLoginError? = null,
         val isFirst: Boolean = true,
         val canSignUp: Boolean = false,
+        val isUsingPasskey: Boolean = false,
+        val passkeyError: EmbeddedLoginError? = null,
     ) : ScreenPlan
 
     data class OtpCode(
@@ -156,6 +160,8 @@ internal fun plan(step: LoginState): ScreenPlan = when (step) {
         error = step.error,
         isFirst = step.isFirst,
         canSignUp = step.canSignUp,
+        isUsingPasskey = step.isUsingPasskey,
+        passkeyError = step.passkeyError,
     )
     is LoginState.CollectOtpCode -> ScreenPlan.OtpCode(
         identifier = step.identifier,
@@ -204,7 +210,18 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
 
         is ScreenPlan.Identifier -> {
             val error = plan.error?.text(plan.method)
-            val choose = { other: LoginOption -> context.dispatch(LoginIntent.SwitchMethod(other)) }
+            // A passkey signs in from its button; every other method opens its own screen.
+            val choose = { other: LoginOption ->
+                if (other == LoginOption.Passkey) {
+                    context.dispatch(LoginIntent.UsePasskey)
+                } else {
+                    context.dispatch(LoginIntent.SwitchMethod(other))
+                }
+            }
+            val alternatives = AlternativesState(
+                loading = LoginOption.Passkey.takeIf { plan.isUsingPasskey },
+                error = plan.passkeyError?.text(),
+            )
             // The link to sign-up only where the server offered it and the app can open it.
             val entryRole = EntryRole.Login(onSignUp = context.onSignUp.takeIf { plan.canSignUp })
             when (plan.method) {
@@ -215,6 +232,7 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
                     errorMessage = error,
                     otherMethods = plan.otherMethods,
                     onChooseMethod = choose,
+                    alternativesState = alternatives,
                     isEntry = plan.isFirst,
                     role = entryRole,
                     onContinue = { number, country ->
@@ -228,6 +246,7 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
                     errorMessage = error,
                     otherMethods = plan.otherMethods,
                     onChooseMethod = choose,
+                    alternativesState = alternatives,
                     isEntry = plan.isFirst,
                     role = entryRole,
                     onContinue = { context.dispatch(LoginIntent.SubmitIdentifier(plan.method, it)) },
@@ -239,6 +258,7 @@ internal fun LoginRenderer(plan: ScreenPlan, context: RenderContext) {
                     errorMessage = error,
                     otherMethods = plan.otherMethods,
                     onChooseMethod = choose,
+                    alternativesState = alternatives,
                     isEntry = plan.isFirst,
                     role = entryRole,
                     onContinue = { context.dispatch(LoginIntent.SubmitIdentifier(plan.method, it)) },
@@ -364,6 +384,11 @@ internal fun EmbeddedLoginError.text(method: LoginOption = LoginOption.EmailOtp)
     EmbeddedLoginError.PasswordLeaked -> stringResource(R.string.embedded_login_error_password_leaked)
     EmbeddedLoginError.PasswordNotAvailable -> stringResource(R.string.embedded_login_error_password_not_available)
     EmbeddedLoginError.NoNextSteps -> stringResource(R.string.embedded_login_error_no_next_steps)
+    EmbeddedLoginError.NoPasskey -> stringResource(R.string.embedded_login_error_no_passkey)
+    EmbeddedLoginError.PasskeyUnavailable -> stringResource(R.string.embedded_login_error_passkey_unavailable)
+    // The button is hidden when this happens; the words are only a safe fallback.
+    EmbeddedLoginError.PasskeyFailed, EmbeddedLoginError.PasskeyNotOffered ->
+        stringResource(R.string.embedded_login_error_passkey_failed)
     is EmbeddedLoginError.InvalidIdentifier -> stringResource(
         if (this.method == LoginOption.PhoneOtp) {
             R.string.embedded_login_error_invalid_phone_format

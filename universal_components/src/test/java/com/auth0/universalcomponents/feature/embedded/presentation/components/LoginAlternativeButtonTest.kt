@@ -19,8 +19,14 @@ class LoginAlternativeButtonTest {
     }
 
     @Test
+    fun `the passkey - says Passkey, with its own icon`() {
+        assertThat(LoginOption.Passkey.continueWithTitle).isEqualTo(R.string.embedded_login_continue_with_passkey)
+        assertThat(LoginOption.Passkey.continueWithIcon).isEqualTo(R.drawable.ic_passkey)
+    }
+
+    @Test
     fun `no two ways on the first screen - share a button title`() {
-        val titles = listOf(LoginOption.EmailOtp, LoginOption.PhoneOtp, LoginOption.Username)
+        val titles = listOf(LoginOption.EmailOtp, LoginOption.PhoneOtp, LoginOption.Username, LoginOption.Passkey)
             .map { it.continueWithTitle }
 
         assertThat(titles.toSet()).hasSize(titles.size)

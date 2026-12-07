@@ -10,13 +10,17 @@ import com.auth0.android.embedded.authorize.OtpChannel
 import com.auth0.android.embedded.authorize.OtpType
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupIdentifier
+import com.auth0.android.embedded.passkey.PasskeyRegistration
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.data.FakeRequestImpl
 import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
 import com.auth0.universalcomponents.data.embeddedauth.InFlightRequest
+import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
+import com.auth0.universalcomponents.data.embeddedauth.confirmSignupOfferingPasskey
 import com.auth0.universalcomponents.data.embeddedauth.failingWith
 import com.auth0.universalcomponents.data.embeddedauth.sdkException
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
+import com.auth0.universalcomponents.data.embeddedauth.signupOffer
 import com.auth0.universalcomponents.data.embeddedauth.step
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
@@ -179,7 +183,7 @@ class EmbeddedSignupRepositoryImplTest {
 
     @Test
     fun `open - every required identifier already verified - the account is ready to create`() = runTest {
-        every { client.signup() } returns step(NextAction.ConfirmSignup)
+        every { client.signup() } returns step(confirmSignup())
 
         assertThat(repository.open().next()).isEqualTo(SignupNext.ReadyToCreate())
     }
@@ -555,7 +559,7 @@ class EmbeddedSignupRepositoryImplTest {
 
     @Test
     fun `verify - every required identifier verified - the account is ready to create`() = runTest {
-        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(NextAction.ConfirmSignup)
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(confirmSignup())
 
         assertThat(repository.verify(CODE))
             .isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate())))
@@ -620,6 +624,20 @@ class EmbeddedSignupRepositoryImplTest {
     }
 
     @Test
+    fun `a sign-up whose account step offers a passkey - never touches it, and creates the account as before`() = runTest {
+        val credentials = mockk<Credentials>()
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(confirmSignupOfferingPasskey())
+        every { client.confirmSignup() } returns FakeRequestImpl(response = credentials)
+
+        val verified = repository.verify(CODE)
+        val created = repository.createAccount()
+
+        assertThat(verified).isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate())))
+        assertThat(created).isEqualTo(Result.Success(credentials))
+        verify(exactly = 0) { client.confirmSignup(any<PasskeyRegistration>()) }
+    }
+
+    @Test
     fun `createAccount - the tenant wants more, a second factor say - fails with more steps required`() = runTest {
         every { client.confirmSignup() } returns step(NextAction.IdentifyEmail)
 
@@ -671,8 +689,8 @@ class EmbeddedSignupRepositoryImplTest {
     // endregion
 
     private fun signup(vararg identifiers: Pair<IdentifierType, Boolean>): NextAction.Signup =
-        sdkInstance(
-            List::class.java to identifiers.map { (type, required) ->
+        signupOffer(
+            identifiers.map { (type, required) ->
                 sdkInstance<SignupIdentifier>(IdentifierType::class.java to type, Boolean::class.java to required)
             },
         )

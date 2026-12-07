@@ -10,12 +10,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
+import com.auth0.universalcomponents.feature.embedded.presentation.components.AlternativesState
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryRole
 import com.auth0.universalcomponents.feature.embedded.presentation.components.EntryStepLayout
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginAlternativeMethods
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginFieldLabel
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginInlineError
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginInputField
+import com.auth0.universalcomponents.feature.embedded.presentation.components.isShownWith
 import com.auth0.universalcomponents.feature.embedded.presentation.components.rememberDismissibleError
 import com.auth0.universalcomponents.presentation.ui.flow.FlowPrimaryButton
 
@@ -37,22 +39,24 @@ internal fun LoginUsernameScreen(
     errorMessage: String? = null,
     otherMethods: List<LoginOption> = emptyList(),
     onChooseMethod: (LoginOption) -> Unit = {},
+    alternativesState: AlternativesState = AlternativesState.None,
     isEntry: Boolean = false,
     role: EntryRole = EntryRole.Login(),
 ) {
+    val isBusy = isLoading || alternativesState.isBusy
     var value by rememberSaveable { mutableStateOf(username) }
     val serverError = rememberDismissibleError(errorMessage)
     val activeError = serverError.message
     val submit = {
         val trimmed = value.trim()
         // A second tap while the request is on its way is dropped.
-        if (!isLoading && trimmed.isNotEmpty()) onContinue(trimmed)
+        if (!isBusy && trimmed.isNotEmpty()) onContinue(trimmed)
     }
 
     EntryStepLayout(
         isEntry = isEntry,
         role = role,
-        isEnabled = !isLoading,
+        isEnabled = !isBusy,
         title = title,
         modifier = modifier,
         field = {
@@ -64,9 +68,11 @@ internal fun LoginUsernameScreen(
                     serverError.dismiss()
                 },
                 isInvalid = activeError != null,
-                enabled = !isLoading,
+                enabled = !isBusy,
                 keyboardType = KeyboardType.Text,
                 onDone = submit,
+                // The first screen leaves the keyboard closed until the user taps the field.
+                requestFocusOnAppear = !isEntry,
             )
             activeError?.let { LoginInlineError(it) }
         },
@@ -75,13 +81,15 @@ internal fun LoginUsernameScreen(
                 title = stringResource(R.string.embedded_login_continue),
                 onClick = submit,
                 isLoading = isLoading,
-                enabled = value.isNotBlank() && !isLoading,
+                enabled = value.isNotBlank() && !isBusy,
             )
         },
-        alternatives = otherMethods.takeIf { it.isNotEmpty() }?.let { others ->
+        alternatives = if (alternativesState.isShownWith(otherMethods)) {
             {
-                LoginAlternativeMethods(methods = others, onChoose = onChooseMethod, enabled = !isLoading)
+                LoginAlternativeMethods(otherMethods, onChooseMethod, enabled = !isBusy, state = alternativesState)
             }
+        } else {
+            null
         },
     )
 }
