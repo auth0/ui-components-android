@@ -133,6 +133,7 @@ internal fun SignupPasswordScreen(
                     style = Auth0Theme.typography.label.copy(textDecoration = TextDecoration.Underline),
                     isLoading = isContinuingWithout,
                     onClickLabel = stringResource(R.string.embedded_signup_continue_without_password_action),
+                    color = Auth0Theme.colors.foregroundLinkPrimary,
                 )
             }
         } else {

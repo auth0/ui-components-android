@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -23,6 +25,7 @@ import com.auth0.universalcomponents.theme.Auth0Theme
  * A centred text action under the main button, like "Choose another device" or Resend; the full width is the tap
  * target. Its colour fades between enabled and disabled. While [isLoading] a spinner takes the place of the words, which
  * a screen reader still says, and the action is off. [onClickLabel] is what a screen reader says the action does.
+ * [color] is the colour while it can be tapped; unspecified, the bold text colour.
  */
 @Composable
 internal fun FlowTextButton(
@@ -33,10 +36,15 @@ internal fun FlowTextButton(
     style: TextStyle = Auth0Theme.typography.label,
     isLoading: Boolean = false,
     onClickLabel: String? = null,
+    color: Color = Color.Unspecified,
 ) {
     val colors = Auth0Theme.colors
-    val color by animateColorAsState(
-        targetValue = if (enabled || isLoading) colors.textBold else colors.textDisabled,
+    val tint by animateColorAsState(
+        targetValue = when {
+            !enabled && !isLoading -> colors.textDisabled
+            color.isSpecified -> color
+            else -> colors.textBold
+        },
         label = "textButtonColor",
     )
     Box(
@@ -55,10 +63,10 @@ internal fun FlowTextButton(
         if (isLoading) {
             CircularLoader(
                 modifier = Modifier.size(Auth0Theme.sizes.iconSmall).semantics { contentDescription = title },
-                color = color,
+                color = tint,
             )
         } else {
-            Text(text = title, style = style, color = color)
+            Text(text = title, style = style, color = tint)
         }
     }
 }
