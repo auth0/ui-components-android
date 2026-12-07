@@ -27,6 +27,11 @@ internal fun SignupError.Fixable.text(kind: SignupKind): String = stringResource
             SignupKind.Email -> R.string.embedded_login_error_code_not_sent
             SignupKind.Phone -> R.string.embedded_login_error_code_not_sent_phone
         }
+
+        SignupError.InvalidPassword -> R.string.embedded_signup_error_invalid_password
+        SignupError.PasswordRequired -> R.string.embedded_signup_error_password_required
+        // Sent again at once without the password; only a second refusal, which ends the sign-up, is ever shown.
+        SignupError.PasswordNotAccepted -> R.string.embedded_signup_error_ended
     },
 )
 
@@ -44,6 +49,7 @@ internal fun SignupError.text(): String = stringResource(
         SignupError.CodeExpired -> R.string.embedded_signup_error_code_expired
         SignupError.TooManyCodesRequested -> R.string.embedded_signup_error_too_many_codes_requested
         SignupError.Denied -> R.string.embedded_signup_error_denied
+        SignupError.PasswordLeaked -> R.string.embedded_signup_error_password_leaked
         is SignupError.IdentifierRejected -> when (kind) {
             SignupKind.Email -> R.string.embedded_signup_error_identifier_rejected_email
             SignupKind.Phone -> R.string.embedded_signup_error_identifier_rejected_phone

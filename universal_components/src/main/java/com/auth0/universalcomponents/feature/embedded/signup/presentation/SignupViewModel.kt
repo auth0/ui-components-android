@@ -1,5 +1,8 @@
 package com.auth0.universalcomponents.feature.embedded.signup.presentation
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.auth0.universalcomponents.domain.network.Result
@@ -41,6 +44,14 @@ internal class SignupViewModel(
     /** What happens once, not what the screen draws: the credentials for the app, and leaving. Never repeated by a rotation. */
     val effects: Flow<SignupEffect> = _effects.receiveAsFlow()
 
+    /**
+     * What is typed in the password field. Here so a rotation doesn't lose it, and only in memory: it is never in the
+     * saved state, so it goes with the process. Emptied as soon as the sign-up is anywhere it isn't needed
+     * ([keepsPassword]): created, left, or ended. What is sent is the password Create account carries, not this.
+     */
+    var typedPassword by mutableStateOf("")
+        private set
+
     /** The call on its way, if any. The reducer lets only one be out at a time, and the repository runs it alone. */
     private var work: Job? = null
 
@@ -49,10 +60,15 @@ internal class SignupViewModel(
 
     fun send(intent: SignupIntent) = apply(reducer.handleIntent(_state.value, intent))
 
+    fun onPasswordTyped(password: String) {
+        typedPassword = password
+    }
+
     private fun onOutcome(outcome: SignupOutcome) = apply(reducer.handleOutcome(_state.value, outcome))
 
     private fun apply(update: SignupUpdate) {
         _state.value = update.state
+        if (!update.state.keepsPassword) typedPassword = ""
         update.commands.forEach(::run)
         update.effect?.let { _effects.trySend(it) }
     }
@@ -65,7 +81,7 @@ internal class SignupViewModel(
             }
 
             is SignupCommand.Identify -> launchWork {
-                val identified = repository.identify(command.identifier)
+                val identified = repository.identify(command.identifier, command.startsOver)
                 onOutcome(
                     identified.asOutcome(SignupOutcome::RequestFailed) {
                         SignupOutcome.Identified(command.identifier, it)
@@ -96,10 +112,7 @@ internal class SignupViewModel(
                 onOutcome(verified.asOutcome(SignupOutcome::RequestFailed) { SignupOutcome.Verified(it) })
             }
 
-            SignupCommand.CreateAccount -> launchWork {
-                val created = repository.createAccount()
-                onOutcome(created.asOutcome(SignupOutcome::CreateFailed) { SignupOutcome.AccountCreated(it) })
-            }
+            is SignupCommand.CreateAccount -> launchWork { createAccount(command.password) }
 
             SignupCommand.CountDownResend -> countDownResend()
 
@@ -108,6 +121,11 @@ internal class SignupViewModel(
                 countdown?.cancel()
             }
         }
+    }
+
+    private suspend fun createAccount(password: String?) {
+        val created = repository.createAccount(password)
+        onOutcome(created.asOutcome(SignupOutcome::CreateFailed) { SignupOutcome.AccountCreated(it) })
     }
 
     /** A call already on its way is the SDK's to finish; cancelling only stops its answer from being heard. */

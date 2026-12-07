@@ -54,6 +54,24 @@ class SignupErrorMapperTest {
     }
 
     @Test
+    fun `a password the policy refuses - can be fixed on the password screen`() {
+        assertThat(next(Reason.INVALID_PASSWORD, "invalid_password").toSignupFailure()?.error)
+            .isEqualTo(SignupError.InvalidPassword)
+    }
+
+    @Test
+    fun `a password the server wants after all - can be fixed on the password screen`() {
+        assertThat(next(Reason.PASSWORD_REQUIRED, "password_required").toSignupFailure()?.error)
+            .isEqualTo(SignupError.PasswordRequired)
+    }
+
+    @Test
+    fun `a password sent where none is taken - is its own failure, for the account to be asked again without it`() {
+        assertThat(next(Reason.PASSWORD_NOT_ACCEPTED, "password_not_accepted").toSignupFailure()?.error)
+            .isEqualTo(SignupError.PasswordNotAccepted)
+    }
+
+    @Test
     fun `a continuation about a code that mentions the email - is just the next menu`() {
         assertThat(next(Reason.NONE, "Invalid code. Check your email.").toSignupFailure()).isNull()
     }
@@ -121,12 +139,16 @@ class SignupErrorMapperTest {
             EmbeddedAuthError.Unknown,
             EmbeddedAuthError.IpBlocked,
             EmbeddedAuthError.ConsentRequired,
-            EmbeddedAuthError.PasswordLeaked,
             EmbeddedAuthError.NoNextSteps,
             EmbeddedAuthError.NoActiveSession,
             EmbeddedAuthError.SessionExpired,
             EmbeddedAuthError.NoEligibleFactors,
         ).forEach { assertThat(failed(it).error).isEqualTo(SignupError.Ended) }
+    }
+
+    @Test
+    fun `a password found in a data breach - ends the sign-up in words of its own`() {
+        assertThat(failed(EmbeddedAuthError.PasswordLeaked).error).isEqualTo(SignupError.PasswordLeaked)
     }
 
     @Test

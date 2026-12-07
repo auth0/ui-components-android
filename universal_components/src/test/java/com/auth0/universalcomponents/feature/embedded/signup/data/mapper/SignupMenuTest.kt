@@ -1,14 +1,18 @@
 package com.auth0.universalcomponents.feature.embedded.signup.data.mapper
 
+import com.auth0.android.embedded.authorize.CredentialRequirement
 import com.auth0.android.embedded.authorize.EmbeddedCapability
 import com.auth0.android.embedded.authorize.IdentifierType
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupIdentifier
+import com.auth0.android.embedded.authorize.SignupPasswordComplexity.CharacterType
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignupOfferingPasskey
+import com.auth0.universalcomponents.data.embeddedauth.passwordPolicy
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
 import com.auth0.universalcomponents.data.embeddedauth.signupOffer
+import com.auth0.universalcomponents.data.embeddedauth.signupPassword
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
@@ -65,6 +69,24 @@ class SignupMenuTest {
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Phone)
         assertThat(offer?.roles?.optional).containsExactly(SignupKind.Email)
         assertThat(offer?.isSupported).isTrue()
+    }
+
+    @Test
+    fun `offer - a password required with an email - it can be finished here`() {
+        val offer = listOf(signup(EMAIL to true, PHONE to false, password = REQUIRED)).toSignupOffer()
+
+        assertThat(offer?.isSupported).isTrue()
+    }
+
+    @Test
+    fun `offer - a password with a phone and no email - it can be finished here`() {
+        listOf(
+            signup(PHONE to true, password = REQUIRED),
+            signup(PHONE to true, EMAIL to false, password = REQUIRED),
+            signup(PHONE to true, password = CredentialRequirement.OPTIONAL),
+        ).forEach { offered ->
+            assertThat(listOf(offered).toSignupOffer()?.isSupported).isTrue()
+        }
     }
 
     @Test
@@ -217,6 +239,35 @@ class SignupMenuTest {
     }
 
     @Test
+    fun `menu - the account takes a password - its rules come with it, whichever identifier is required`() {
+        val password = signupPassword(required = false)
+
+        listOf(SignupKind.Email, SignupKind.Phone).forEach { kind ->
+            val menu = listOf(confirmSignup(password)).toSignupMenu(required = listOf(kind))
+
+            assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate(password = passwordPolicy(required = false)))
+        }
+    }
+
+    @Test
+    fun `menu - a kind of character the server lists twice - is asked for once, and no length below 0`() {
+        val twice = listOf(CharacterType.NUMBER, CharacterType.LOWERCASE, CharacterType.NUMBER)
+        val password = signupPassword(minLength = -1, types = twice)
+
+        val menu = listOf(confirmSignup(password)).toSignupMenu(required = listOf(SignupKind.Email))
+
+        val expected = passwordPolicy(minLength = 0, types = listOf(CharacterType.NUMBER, CharacterType.LOWERCASE))
+        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate(password = expected))
+    }
+
+    @Test
+    fun `menu - the account takes no password - none is asked for`() {
+        val menu = listOf(confirmSignup()).toSignupMenu(required = listOf(SignupKind.Email))
+
+        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate())
+    }
+
+    @Test
     fun `menu - nothing this flow can use - there is nothing to do`() {
         val menu = listOf(NextAction.IdentifyUsername).toSignupMenu()
 
@@ -258,12 +309,15 @@ class SignupMenuTest {
         assertThat(SignupKind.Email.recoversExpiredCode).isFalse()
     }
 
-    private fun signup(vararg identifiers: Pair<IdentifierType, Boolean>): NextAction.Signup =
-        signupOffer(
-            identifiers.map { (type, required) ->
-                sdkInstance<SignupIdentifier>(IdentifierType::class.java to type, Boolean::class.java to required)
-            },
-        )
+    private fun signup(
+        vararg identifiers: Pair<IdentifierType, Boolean>,
+        password: CredentialRequirement = CredentialRequirement.NONE,
+    ): NextAction.Signup = signupOffer(
+        identifiers.map { (type, required) ->
+            sdkInstance<SignupIdentifier>(IdentifierType::class.java to type, Boolean::class.java to required)
+        },
+        password,
+    )
 
     private fun challengeEmail(at: Int): NextAction.ChallengeEmail =
         sdkInstance(Int::class.java to at, String::class.java to "j***@example.com")
@@ -280,5 +334,6 @@ class SignupMenuTest {
         val EMAIL = IdentifierType.EMAIL
         val PHONE = IdentifierType.PHONE
         val USERNAME = IdentifierType.USERNAME
+        val REQUIRED = CredentialRequirement.REQUIRED
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,10 +50,12 @@ import com.auth0.universalcomponents.utils.findActivity
  *
  * [onAuthenticated] gets the credentials, once. [onAccountCreated] follows it, once, only for an account the user just
  * created (not when the server signed an existing user in) and only when [onAuthenticated] returned. "Email verified"
- * and the like show as a toast over the screen of the next identifier, which the toast outlasts.
+ * and the like show as a toast over the screen that follows the code (the next identifier's, or the password's), which
+ * the toast outlasts.
  *
- * [onExit] is the user leaving sign-up: Back from any screen but the code screen and the choice of how to get it (which
- * return to the entry, or to the form when it asks for several identifiers), or "Go back"; Back waits while a request
+ * [onExit] is the user leaving sign-up: Back from any screen but the code screen, the choice of how to get it and the
+ * password screen (which return to the entry, or to the form when it asks for several identifiers), or "Go back"; Back
+ * waits while a request
  * is running. [onLogIn], when sign-up was opened from the login, adds "Already have an account? Log in" to the entry of
  * a single identifier; the form of several has no link, and the link is what returns there. The sign-up is left, so the
  * next visit opens a new one, when this leaves the composition, unless it only leaves to be drawn again (a rotation).
@@ -71,10 +74,13 @@ internal fun SignupHost(
     val currentOnAccountCreated by rememberUpdatedState(onAccountCreated)
     val currentOnExit by rememberUpdatedState(onExit)
     // The host's, not the screen's: it stays through the change of screen it was asked for on. Only the kind is kept, so
-    // a rotation while the toast shows brings it back, from the start.
+    // a rotation while the toast shows brings it back, from the start. Each notice is a new toast, even for the same kind.
     var verifiedKind by rememberSaveable { mutableStateOf<SignupKind?>(null) }
+    var verifiedCount by rememberSaveable { mutableIntStateOf(0) }
     val verifiedTexts = SignupKind.entries.associateWith { stringResource(it.verifiedToast) }
-    val toast = remember(verifiedKind) { verifiedKind?.let { Auth0ToastMessage(verifiedTexts.getValue(it)) } }
+    val toast = remember(verifiedKind, verifiedCount) {
+        verifiedKind?.let { Auth0ToastMessage(verifiedTexts.getValue(it)) }
+    }
 
     LaunchedEffect(viewModel) { viewModel.send(SignupIntent.Start) }
     // Keyed on the ViewModel: a new sign-up (another connection) has effects of its own.
@@ -82,7 +88,10 @@ internal fun SignupHost(
         effect.handle(
             onAuthenticated = currentOnAuthenticated,
             onAccountCreated = currentOnAccountCreated,
-            onVerified = { kind -> verifiedKind = kind },
+            onVerified = { kind ->
+                verifiedKind = kind
+                verifiedCount++
+            },
             onExit = currentOnExit,
         )
     }
@@ -111,6 +120,7 @@ internal fun SignupHost(
                 modifier = Modifier.fillMaxSize(),
                 label = "signupState",
             ) { shown ->
+                val isCurrent = shown.transitionIdentity == state.transitionIdentity
                 SignupScreen(
                     state = shown,
                     send = send,
@@ -118,6 +128,8 @@ internal fun SignupHost(
                     onLogIn = onLogIn,
                     typedCountry = Country.countries.getOrNull(typedCountry),
                     onCountryTyped = { typedCountry = Country.countries.indexOf(it) },
+                    password = rememberShownPassword(viewModel.typedPassword, isCurrent),
+                    onPasswordChange = viewModel::onPasswordTyped,
                 )
             }
         }
@@ -170,10 +182,12 @@ private fun SignupScreen(
     onLogIn: (() -> Unit)?,
     typedCountry: Country?,
     onCountryTyped: (Country) -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
 ) {
     when (state) {
         // Drawn alike, so the first frame, before Start, is already the spinner.
-        SignupState.Idle, SignupState.Loading, SignupState.Creating -> FlowLoadingScreen()
+        SignupState.Idle, SignupState.Loading, is SignupState.Creating -> FlowLoadingScreen()
 
         is SignupState.Form -> if (state.entryKind == null) {
             SignupFormScreen(
@@ -254,6 +268,25 @@ private fun SignupScreen(
             resendTitle = stringResource(state.delivery.resendTitleRes),
         )
 
+        // "Try again" sends the account again full screen, as it does without a password.
+        is SignupState.Password -> if (state.isRetrying) {
+            FlowLoadingScreen()
+        } else {
+            val account = state.draft.account
+            SignupPasswordScreen(
+                account = account?.value.orEmpty(),
+                rules = state.rules,
+                isRequired = state.isRequired,
+                password = password,
+                onPasswordChange = onPasswordChange,
+                onCreateAccount = { send(SignupIntent.SubmitPassword(it)) },
+                onContinueWithout = { send(SignupIntent.ContinueWithoutPassword) },
+                isCreating = state.sending != null && state.sending != PasswordSending.ContinueWithout,
+                isContinuingWithout = state.sending == PasswordSending.ContinueWithout,
+                errorMessage = state.error?.text(account?.kind ?: SignupKind.Email),
+            )
+        }
+
         SignupState.Authenticated -> LoginSuccessScreen()
 
         SignupState.Unavailable -> FlowErrorScreen(
@@ -276,6 +309,17 @@ private fun SignupScreen(
 }
 
 /** What the code screen is titled and its field labelled, by what is being verified. */
+/**
+ * [password] while the screen [isCurrent]; once it is leaving, what it last showed. The ViewModel empties the password
+ * as soon as the password screen is left, and the screen fading out mustn't empty its field and untick its rules.
+ */
+@Composable
+private fun rememberShownPassword(password: String, isCurrent: Boolean): String {
+    val shown = remember { mutableStateOf(password) }
+    SideEffect { if (isCurrent) shown.value = password }
+    return if (isCurrent) password else shown.value
+}
+
 private val SignupKind.codeTitle: Int
     get() = when (this) {
         SignupKind.Email -> R.string.embedded_signup_code_title_email
@@ -328,7 +372,8 @@ private val SignupChallenge.fontFeatures: String?
  */
 internal val SignupState.transitionIdentity: String
     get() = when (this) {
-        SignupState.Idle, SignupState.Loading, SignupState.Creating -> "loading"
+        SignupState.Idle, SignupState.Loading, is SignupState.Creating -> "loading"
+        is SignupState.Password -> if (isRetrying) "loading" else "password"
         is SignupState.Form -> entryKind?.let { "entry:${it.name}" } ?: "form"
         is SignupState.Delivery -> "delivery"
         is SignupState.Code -> "code:${identifier.kind.name}"
@@ -340,13 +385,16 @@ internal val SignupState.transitionIdentity: String
 /**
  * Compared across a change: deeper pushes, shallower pops. Each identifier owns two steps, its choice of how to get the
  * code and its code screen, in the order the identifiers are sent, so going on to the next identifier slides forward.
+ * The password comes after them all.
  */
 internal val SignupState.navigationDepth: Int
     get() = when (this) {
-        SignupState.Idle, SignupState.Loading, SignupState.Creating -> 0
+        SignupState.Idle, SignupState.Loading, is SignupState.Creating -> 0
         is SignupState.Form -> 1
         is SignupState.Delivery -> 2 * (draft.position(identifier.kind) + 1)
         is SignupState.Code -> 2 * (draft.position(identifier.kind) + 1) + 1
+        // After every identifier's two steps; drawn as the spinner while "Try again" sends it again.
+        is SignupState.Password -> if (isRetrying) 0 else 2 * (draft.roles.all.size + 1)
         SignupState.Authenticated, SignupState.Unavailable, is SignupState.Failed -> Int.MAX_VALUE
     }
 

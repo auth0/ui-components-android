@@ -28,9 +28,13 @@ internal interface EmbeddedSignupRepository {
      * Tells the server what the new account is identified by and returns the code it will send. Nothing is sent to
      * the user yet. Fails with [SignupError.CodeNotSent] when the server offers no way to send one. When the last
      * failure ended the sign-up (a code that timed out, say) it opens a new one first, so editing the number and
-     * continuing works as a new sign-up would.
+     * continuing works as a new sign-up would. [startsOver] opens a new one first too: a value already verified has
+     * spent its code, so another one needs a sign-up of its own.
      */
-    suspend fun identify(identifier: SignupIdentifier): Result<SignupChallenge, SignupFailure>
+    suspend fun identify(
+        identifier: SignupIdentifier,
+        startsOver: Boolean = false,
+    ): Result<SignupChallenge, SignupFailure>
 
     /**
      * Sends the code [challenge] stands for, the way given: [delivery] is null for an email, which is only ever emailed,
@@ -51,8 +55,9 @@ internal interface EmbeddedSignupRepository {
     suspend fun verify(code: String): Result<SignupProgress, SignupFailure>
 
     /**
-     * Creates the account once every required identifier is verified. Fails with [SignupError.MoreStepsRequired] when
-     * the tenant wants more than a sign-up gives.
+     * Creates the account once every required identifier is verified, with [password] when the server takes one; null
+     * sends none. A password the connection's policy refuses fails with [SignupError.InvalidPassword] and keeps the
+     * session. Fails with [SignupError.MoreStepsRequired] when the tenant wants more than a sign-up gives.
      */
-    suspend fun createAccount(): Result<Credentials, SignupFailure>
+    suspend fun createAccount(password: String? = null): Result<Credentials, SignupFailure>
 }

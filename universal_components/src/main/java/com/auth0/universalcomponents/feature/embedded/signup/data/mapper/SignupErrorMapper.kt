@@ -39,6 +39,9 @@ internal fun StepAnswer.Next.toSignupFailure(): SignupFailure? = when {
     reason == Reason.NONE && (description == INVALID_PHONE || description.rejectedKind() == SignupKind.Phone) ->
         SignupFailure(SignupError.InvalidPhone)
     reason in INVALID_CODE_REASONS -> SignupFailure(SignupError.InvalidCode)
+    reason == Reason.INVALID_PASSWORD -> SignupFailure(SignupError.InvalidPassword)
+    reason == Reason.PASSWORD_REQUIRED -> SignupFailure(SignupError.PasswordRequired)
+    reason == Reason.PASSWORD_NOT_ACCEPTED -> SignupFailure(SignupError.PasswordNotAccepted)
     else -> null
 }
 
@@ -63,6 +66,7 @@ internal fun StepAnswer.Failed.toSignupFailure(): SignupFailure {
         EmbeddedAuthError.TooManyAttempts, EmbeddedAuthError.TooManyLogins -> SignupError.TooManyAttempts
         EmbeddedAuthError.TooManyWrongOtpAttempts -> SignupError.TooManyWrongCodes
         EmbeddedAuthError.ChallengeExpired -> SignupError.CodeExpired
+        EmbeddedAuthError.PasswordLeaked -> SignupError.PasswordLeaked
         EmbeddedAuthError.AccessDenied ->
             if (exception.description == TOO_MANY_RESEND_ATTEMPTS) SignupError.TooManyCodesRequested else SignupError.Denied
         EmbeddedAuthError.Network -> SignupError.Network

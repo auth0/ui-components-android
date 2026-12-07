@@ -58,8 +58,13 @@ internal class EmbeddedSignupRepositoryImpl(
 
     override suspend fun open(): Result<SignupOpened, SignupFailure> = oneAtATime.withLock { openSignup() }
 
-    override suspend fun identify(identifier: SignupIdentifier): Result<SignupChallenge, SignupFailure> =
-        oneAtATime.withLock { identifyAs(identifier) }
+    override suspend fun identify(
+        identifier: SignupIdentifier,
+        startsOver: Boolean,
+    ): Result<SignupChallenge, SignupFailure> = oneAtATime.withLock {
+        if (startsOver) sessionEnded = true
+        identifyAs(identifier)
+    }
 
     override suspend fun sendCode(
         challenge: SignupChallenge,
@@ -94,8 +99,8 @@ internal class EmbeddedSignupRepositoryImpl(
         }
     }
 
-    override suspend fun createAccount(): Result<Credentials, SignupFailure> = oneAtATime.withLock {
-        when (val answer = steps.run { confirmSignup() }) {
+    override suspend fun createAccount(password: String?): Result<Credentials, SignupFailure> = oneAtATime.withLock {
+        when (val answer = steps.run { confirmSignup(password) }) {
             is StepAnswer.Done -> Result.Success(answer.value)
             // Anything but a failure of its own means the tenant wants more than a sign-up gives (a second factor,
             // say). Sending the confirmation again would get the same answer.

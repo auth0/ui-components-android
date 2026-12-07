@@ -29,6 +29,15 @@ internal sealed interface SignupError {
     /** The server offered no way to send a code. */
     data object CodeNotSent : Fixable
 
+    /** The connection's password policy refused the password; another one may pass. */
+    data object InvalidPassword : Fixable
+
+    /** The server wants a password after all: it was optional when the screen opened. */
+    data object PasswordRequired : Fixable
+
+    /** The connection takes no password after all: the account is asked for again without it. Never shown. */
+    data object PasswordNotAccepted : Fixable
+
     data object TooManyAttempts : Fatal
 
     data object TooManyWrongCodes : Fatal
@@ -43,6 +52,9 @@ internal sealed interface SignupError {
 
     /** The server closed its session over an email address or phone number it found wrong: nothing to fix on a screen. */
     data class IdentifierRejected(val kind: SignupKind) : Fatal
+
+    /** The password is known from a data breach, so the server ended the sign-up. */
+    data object PasswordLeaked : Fatal
 
     /** Anything else that closed the session, or an answer this flow has no screen for. */
     data object Ended : Fatal

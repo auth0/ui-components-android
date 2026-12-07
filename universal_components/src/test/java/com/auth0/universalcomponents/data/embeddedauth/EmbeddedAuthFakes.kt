@@ -8,6 +8,7 @@ import com.auth0.android.embedded.authorize.CredentialRequirement
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.SignupIdentifier
 import com.auth0.android.embedded.authorize.SignupPassword
+import com.auth0.android.embedded.authorize.SignupPasswordComplexity
 import com.auth0.android.embedded.authorize.SignupPasswordComplexity.CharacterType
 import com.auth0.android.embedded.passkey.PasskeyCreationOptions
 import com.auth0.android.embedded.passkey.PasskeyRequestOptions
@@ -86,17 +87,32 @@ internal inline fun <reified T> sdkInstance(vararg args: Pair<Class<*>, Any?>): 
     T::class.java.getConstructor(*args.map { it.first }.toTypedArray())
         .newInstance(*args.map { it.second }.toTypedArray())
 
-/** The server's sign-up offer for [identifiers], with no password and no passkey to set up. */
-internal fun signupOffer(identifiers: List<SignupIdentifier> = emptyList()): NextAction.Signup =
-    sdkInstance(
-        List::class.java to identifiers,
-        CredentialRequirement::class.java to CredentialRequirement.NONE,
-        CredentialRequirement::class.java to CredentialRequirement.NONE,
-    )
+/** The server's sign-up offer for [identifiers], with [password] as it collects one, and no passkey to set up. */
+internal fun signupOffer(
+    identifiers: List<SignupIdentifier> = emptyList(),
+    password: CredentialRequirement = CredentialRequirement.NONE,
+): NextAction.Signup = sdkInstance(
+    List::class.java to identifiers,
+    CredentialRequirement::class.java to password,
+    CredentialRequirement::class.java to CredentialRequirement.NONE,
+)
 
-/** The step that creates the account, with no password and no passkey to choose. */
-internal fun confirmSignup(): NextAction.ConfirmSignup =
-    sdkInstance(SignupPassword::class.java to null, SignupPasskey::class.java to null)
+/** The step that creates the account, taking [password] when given, and no passkey to choose. */
+internal fun confirmSignup(password: SignupPassword? = null): NextAction.ConfirmSignup =
+    sdkInstance(SignupPassword::class.java to password, SignupPasskey::class.java to null)
+
+/** A password the server takes with the account: at least [minLength] characters, with one of each of [types]. */
+internal fun signupPassword(
+    required: Boolean = true,
+    minLength: Int = 8,
+    types: List<CharacterType> = listOf(CharacterType.LOWERCASE, CharacterType.NUMBER),
+): SignupPassword = sdkInstance(
+    Boolean::class.java to required,
+    SignupPasswordComplexity::class.java to sdkInstance<SignupPasswordComplexity>(
+        Int::class.java to minLength,
+        List::class.java to types,
+    ),
+)
 
 /** The step that creates the account, when the connection also offers to create a passkey, as SDK beta.5 can read. */
 internal fun confirmSignupOfferingPasskey(): NextAction.ConfirmSignup = sdkInstance(

@@ -18,9 +18,11 @@ import com.auth0.universalcomponents.data.embeddedauth.InFlightRequest
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignupOfferingPasskey
 import com.auth0.universalcomponents.data.embeddedauth.failingWith
+import com.auth0.universalcomponents.data.embeddedauth.passwordPolicy
 import com.auth0.universalcomponents.data.embeddedauth.sdkException
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
 import com.auth0.universalcomponents.data.embeddedauth.signupOffer
+import com.auth0.universalcomponents.data.embeddedauth.signupPassword
 import com.auth0.universalcomponents.data.embeddedauth.step
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
@@ -413,6 +415,22 @@ class EmbeddedSignupRepositoryImplTest {
     }
 
     @Test
+    fun `identify - starting over, after a verified code - opens a new sign-up first`() = runTest {
+        phoneSignup()
+        repository.open()
+
+        val identified = repository.identify(PHONE_NUMBER, startsOver = true)
+
+        assertThat(identified).isInstanceOf(Result.Success::class.java)
+        verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
+        verifyOrder {
+            client.signup()
+            client.signup()
+            client.identify(NUMBER, IdentifierType.PHONE)
+        }
+    }
+
+    @Test
     fun `identify - after a failure that leaves the session - does not open again`() = runTest {
         phoneSignup()
         every { client.verifyOtp(CODE, OtpType.OOB) } returns failingWith(EmbeddedAuthError.Network)
@@ -566,6 +584,16 @@ class EmbeddedSignupRepositoryImplTest {
     }
 
     @Test
+    fun `verify - an email sign-up whose account takes a password - the password comes with it`() = runTest {
+        val password = signupPassword()
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(confirmSignup(password))
+        repository.open()
+
+        assertThat(repository.verify(CODE))
+            .isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate(password = passwordPolicy()))))
+    }
+
+    @Test
     fun `verify - the server asks for the email again - asks for it`() = runTest {
         every { client.verifyOtp(CODE, OtpType.OOB) } returns step(NextAction.IdentifyEmail)
 
@@ -635,6 +663,56 @@ class EmbeddedSignupRepositoryImplTest {
         assertThat(verified).isEqualTo(Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate())))
         assertThat(created).isEqualTo(Result.Success(credentials))
         verify(exactly = 0) { client.confirmSignup(any<PasskeyRegistration>()) }
+    }
+
+    @Test
+    fun `createAccount - with a password - sends it with the confirmation`() = runTest {
+        val credentials = mockk<Credentials>()
+        every { client.confirmSignup(PASSWORD) } returns FakeRequestImpl(response = credentials)
+
+        assertThat(repository.createAccount(PASSWORD)).isEqualTo(Result.Success(credentials))
+        verify(exactly = 1) { client.confirmSignup(PASSWORD) }
+    }
+
+    @Test
+    fun `createAccount - a password the policy refuses - fails with a fixable error and keeps the session`() = runTest {
+        val credentials = mockk<Credentials>()
+        every { client.confirmSignup(PASSWORD) } returns
+            step(confirmSignup(signupPassword()), reason = Reason.INVALID_PASSWORD)
+        every { client.confirmSignup(OTHER_PASSWORD) } returns FakeRequestImpl(response = credentials)
+
+        assertThat(repository.createAccount(PASSWORD).failure().error).isEqualTo(SignupError.InvalidPassword)
+        assertThat(repository.createAccount(OTHER_PASSWORD)).isEqualTo(Result.Success(credentials))
+        verify(exactly = 0) { client.authorize(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `createAccount - a password where the connection takes none - fails on its own, and keeps the session`() =
+        runTest {
+            val credentials = mockk<Credentials>()
+            every { client.confirmSignup(PASSWORD) } returns
+                step(confirmSignup(), reason = Reason.PASSWORD_NOT_ACCEPTED)
+            every { client.confirmSignup() } returns FakeRequestImpl(response = credentials)
+
+            assertThat(repository.createAccount(PASSWORD).failure().error).isEqualTo(SignupError.PasswordNotAccepted)
+            assertThat(repository.createAccount()).isEqualTo(Result.Success(credentials))
+            repository.identify(EMAIL_ADDRESS)
+            verify(exactly = 0) { client.authorize(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `createAccount - no password where one is required - fails with a fixable error`() = runTest {
+        every { client.confirmSignup() } returns
+            step(confirmSignup(signupPassword()), reason = Reason.PASSWORD_REQUIRED)
+
+        assertThat(repository.createAccount().failure().error).isEqualTo(SignupError.PasswordRequired)
+    }
+
+    @Test
+    fun `createAccount - a password found in a data breach - ends the sign-up`() = runTest {
+        every { client.confirmSignup(PASSWORD) } returns failingWith(EmbeddedAuthError.PasswordLeaked)
+
+        assertThat(repository.createAccount(PASSWORD).failure().error).isEqualTo(SignupError.PasswordLeaked)
     }
 
     @Test
@@ -720,6 +798,8 @@ class EmbeddedSignupRepositoryImplTest {
         const val NUMBER = "+15551234567"
         const val MASKED_NUMBER = "+1XXXXXX4567"
         const val CODE = "123456"
+        const val PASSWORD = "correct horse 7"
+        const val OTHER_PASSWORD = "battery staple 8"
         val EMAIL_ADDRESS = KindIdentifier(SignupKind.Email, ADDRESS)
         val PHONE_NUMBER = KindIdentifier(SignupKind.Phone, NUMBER)
     }
