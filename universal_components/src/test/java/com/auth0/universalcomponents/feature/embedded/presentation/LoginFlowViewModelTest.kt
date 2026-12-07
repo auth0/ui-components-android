@@ -216,11 +216,11 @@ class LoginFlowViewModelTest {
     // region passkey
 
     @Test
-    fun `start - the server offers a passkey - it is the last of the first screen's buttons`() = runTest {
-        startWithMethods(LoginOption.EmailOtp, LoginOption.Passkey, LoginOption.PhoneOtp)
+    fun `start - the server offers a passkey - it is the first of the first screen's buttons`() = runTest {
+        startWithMethods(LoginOption.EmailOtp, LoginOption.PhoneOtp, LoginOption.Passkey)
 
         assertThat(viewModel.loginState.value).isEqualTo(
-            LoginState.CollectOtpIdentifier(otherMethods = listOf(LoginOption.PhoneOtp, LoginOption.Passkey)),
+            LoginState.CollectOtpIdentifier(otherMethods = listOf(LoginOption.Passkey, LoginOption.PhoneOtp)),
         )
     }
 
@@ -499,6 +499,66 @@ class LoginFlowViewModelTest {
         advanceUntilIdle()
 
         assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen())
+    }
+
+    @Test
+    fun `use passkey - second factor needed - Cancel on MFA starts the first screen again, and the passkey works again`() =
+        runTest {
+            startWithPasskey()
+            coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } returns
+                failure(EmbeddedLoginError.MfaRequired(listOf(PHONE, TABLET)))
+            val asked = screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
+            tapPasskey()
+
+            (viewModel.loginState.value as LoginState.Mfa).engine.onIntent(MfaIntent.Cancel)
+            advanceUntilIdle()
+            val restarted = viewModel.loginState.value
+            val result = viewModel.mfaResult.value
+            tapPasskey()
+
+            assertThat(restarted).isEqualTo(passkeyScreen())
+            assertThat((result as MfaResult.Ended).error).isInstanceOf(MfaError.Cancelled::class.java)
+            assertThat(asked).hasSize(2)
+            coVerify(exactly = 2) { repository.passkeyRequest() }
+        }
+
+    @Test
+    fun `use passkey - tapped again while the challenge is on its way - asks the server once`() = runTest {
+        startWithPasskey()
+        val request = CompletableDeferred<String>()
+        coEvery { repository.passkeyRequest() } coAnswers { Result.Success(request.await()) }
+        val asked = screenAnswers { null }
+
+        viewModel.send(LoginIntent.UsePasskey)
+        runCurrent()
+        viewModel.send(LoginIntent.UsePasskey)
+        runCurrent()
+        request.complete(PASSKEY_REQUEST)
+        advanceUntilIdle()
+
+        assertThat(viewModel.loginState.value).isEqualTo(passkeyScreen(isUsingPasskey = true))
+        assertThat(asked).containsExactly(PASSKEY_REQUEST)
+        coVerify(exactly = 1) { repository.passkeyRequest() }
+    }
+
+    @Test
+    fun `use passkey - tapped again while the server checks it - checks it once and opens no new sheet`() = runTest {
+        startWithPasskey()
+        val checked = CompletableDeferred<Credentials>()
+        coEvery { repository.verifyPasskey(PASSKEY_RESPONSE) } coAnswers { Result.Success(checked.await()) }
+        val asked = screenAnswers { PasskeySignIn.Signed(PASSKEY_RESPONSE) }
+
+        tapPasskey()
+        val checking = viewModel.loginState.value
+        tapPasskey()
+        checked.complete(mockk())
+        advanceUntilIdle()
+
+        assertThat(checking).isEqualTo(passkeyScreen(isUsingPasskey = true))
+        assertThat(viewModel.loginState.value).isEqualTo(LoginState.Authenticated)
+        assertThat(asked).hasSize(1)
+        coVerify(exactly = 1) { repository.passkeyRequest() }
+        coVerify(exactly = 1) { repository.verifyPasskey(any()) }
     }
 
     @Test

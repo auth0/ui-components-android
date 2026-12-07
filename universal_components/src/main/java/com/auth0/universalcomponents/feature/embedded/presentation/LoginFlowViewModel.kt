@@ -609,7 +609,7 @@ internal class LoginFlowViewModel(
         return LoginState.CollectOtpIdentifier(
             method = method,
             value = value,
-            otherMethods = if (isFirst) methods.filter { it != method } + passkeyButton else emptyList(),
+            otherMethods = if (isFirst) passkeyButton + methods.filter { it != method } else emptyList(),
             isSubmitting = isSubmitting,
             country = typedCountry.takeIf { method == LoginOption.PhoneOtp && value.isNotEmpty() },
             error = error,
@@ -618,7 +618,7 @@ internal class LoginFlowViewModel(
         )
     }
 
-    /** The passkey button, last on the first screen, when offered. */
+    /** The passkey button, first on the first screen when offered: it is the safest way in. */
     private val passkeyButton: List<LoginOption>
         get() = if (offersPasskey) listOf(LoginOption.Passkey) else emptyList()
 

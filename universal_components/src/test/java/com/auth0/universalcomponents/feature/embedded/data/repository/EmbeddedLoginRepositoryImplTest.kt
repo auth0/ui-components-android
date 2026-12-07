@@ -31,10 +31,13 @@ import com.auth0.universalcomponents.feature.embedded.domain.model.LoginFailure
 import com.auth0.universalcomponents.feature.embedded.domain.model.LoginOption
 import com.auth0.universalcomponents.feature.embedded.domain.model.PhoneCodeChoice
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
+import com.auth0.universalcomponents.utils.logging.Logger
 import com.google.common.truth.Truth.assertThat
 import io.mockk.clearAllMocks
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -62,6 +65,7 @@ class EmbeddedLoginRepositoryImplTest {
 
     @After
     fun tearDown() {
+        unmockkAll()
         clearAllMocks()
     }
 
@@ -1264,6 +1268,34 @@ class EmbeddedLoginRepositoryImplTest {
         val failure = repository.verifyPasskey(PASSKEY_RESPONSE).failure()
 
         assertThat(failure.error).isEqualTo(EmbeddedLoginError.PasskeyFailed)
+    }
+
+    @Test
+    fun `verifyPasskey - rejected by the server - logs the app-registration hint once`() = runTest {
+        mockkObject(Logger)
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        every { client.verifyPasskey(any()) } returns step(PASSKEY_OFFER, reason = Reason.INVALID_PASSKEY)
+        repository.passkeyRequest()
+
+        repository.verifyPasskey(PASSKEY_RESPONSE)
+
+        verify(exactly = 1) { Logger.w(any(), match { it.contains("SHA-256 certificate fingerprint") }, any()) }
+    }
+
+    @Test
+    fun `verifyPasskey - not rejected by the server - logs no hint`() = runTest {
+        mockkObject(Logger)
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        repository.passkeyRequest()
+
+        every { client.verifyPasskey(any()) } returns failingWith(EmbeddedAuthError.InvalidInput)
+        repository.verifyPasskey(PASSKEY_RESPONSE)
+        every { client.verifyPasskey(any()) } returns failingWith(EmbeddedAuthError.Network)
+        repository.verifyPasskey(PASSKEY_RESPONSE)
+        every { client.verifyPasskey(any()) } returns FakeRequestImpl(response = mockk<Credentials>())
+        repository.verifyPasskey(PASSKEY_RESPONSE)
+
+        verify(exactly = 0) { Logger.w(any(), match { it.contains("SHA-256 certificate fingerprint") }, any()) }
     }
 
     @Test

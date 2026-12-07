@@ -570,7 +570,7 @@ Not included: **Forgot password**, and password-manager autofill.
 
 ### Sign in with a Passkey
 
-When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with Passkey** as the last button under **OR** on the first screen. Nothing changes in your code: the screens follow what the tenant offers.
+When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with Passkey** as the first button under **OR** on the first screen, above the other ways in. Nothing changes in your code: the screens follow what the tenant offers.
 
 Passkey sign-in needs **Auth0.Android `5.0.0-beta.5` or later**, which also adds PKCE.
 
@@ -578,7 +578,7 @@ Passkey sign-in needs **Auth0.Android `5.0.0-beta.5` or later**, which also adds
 - **Closing the sheet** returns to the first screen as it was, with no error. So does a dismissed fingerprint or face prompt that the device reports as "not allowed".
 - **Turning the phone** while the challenge is on its way changes nothing: the sheet opens afterwards, with the screen the user is on. Turning it while the sheet is open cancels that sign-in, and the first screen comes back as it was.
 - **No passkey on the device** shows "We couldn't find a passkey on this device. Log in another way." under the button.
-- **A device that can't do passkeys** (no credential provider, or passkeys not supported) loses the passkey button, and "Passkeys aren't available on this device. Log in another way." shows in its place. Trying again can't help there, so the button stays away until the screen is opened again on a device that can.
+- **A device that can't do passkeys** (no credential provider, or passkeys not supported) loses the passkey button, and "Passkeys aren't available on this device. Log in another way." shows in its place. Trying again can't help there, so the button stays away for as long as this sign-in lasts, rotations included. It comes back only with a new sign-in: when the Activity or navigation destination that holds `EmbeddedLoginScreen` is finished and opened again, or when its connection, preference or sign-up setting changes.
 - **A passkey that fails,** on the device or on the server, shows "We couldn't log you in with your passkey. Try again or log in another way." under the button. The next tap starts again with a new challenge. An email, phone number or username typed instead opens a new sign-in.
 - **A tenant that stops offering passkeys** between the first screen and a tap removes the button.
 - **Other failures** (no network, for example) go full screen, and **Try again** returns to the first screen.
