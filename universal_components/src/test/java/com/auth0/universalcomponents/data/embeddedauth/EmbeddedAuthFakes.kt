@@ -8,6 +8,7 @@ import com.auth0.android.embedded.authorize.CredentialRequirement
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.SignupIdentifier
 import com.auth0.android.embedded.authorize.SignupPassword
+import com.auth0.android.embedded.authorize.SignupPasswordComplexity.CharacterType
 import com.auth0.android.embedded.passkey.PasskeyCreationOptions
 import com.auth0.android.embedded.passkey.PasskeyRequestOptions
 import com.auth0.android.embedded.passkey.ResidentKey
@@ -15,6 +16,7 @@ import com.auth0.android.embedded.passkey.SignupPasskey
 import com.auth0.android.embedded.passkey.UserVerification
 import com.auth0.android.request.Request
 import com.auth0.universalcomponents.data.FakeRequestImpl
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.PasswordPolicy
 import kotlinx.coroutines.CompletableDeferred
 
 /** A step that answers "not finished yet, do one of [next]", the way every step before the last does. */
@@ -137,3 +139,10 @@ internal fun passkeyOffer(requestJson: String = "{}"): NextAction.VerifyPasskey 
     ),
     String::class.java to requestJson,
 )
+
+/** A password the sign-up takes: at least [minLength] characters, with one of each of [types]. */
+internal fun passwordPolicy(
+    required: Boolean = true,
+    minLength: Int = 8,
+    types: List<CharacterType> = listOf(CharacterType.LOWERCASE, CharacterType.NUMBER),
+): PasswordPolicy = PasswordPolicy(isRequired = required, minLength = minLength, characterTypes = types)

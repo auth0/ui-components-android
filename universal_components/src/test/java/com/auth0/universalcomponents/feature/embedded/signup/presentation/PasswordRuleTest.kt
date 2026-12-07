@@ -1,0 +1,66 @@
+package com.auth0.universalcomponents.feature.embedded.signup.presentation
+
+import com.auth0.android.embedded.authorize.SignupPasswordComplexity.CharacterType
+import com.auth0.universalcomponents.data.embeddedauth.passwordPolicy
+import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
+import org.junit.Test
+
+class PasswordRuleTest {
+
+    @Test
+    fun `rules - the length first, then each kind of character, in the server's order`() {
+        val password = passwordPolicy(minLength = 8, types = listOf(CharacterType.NUMBER, CharacterType.LOWERCASE))
+
+        assertThat(password.rules).containsExactly(
+            PasswordRule.MinLength(8),
+            PasswordRule.Contains(CharacterType.NUMBER),
+            PasswordRule.Contains(CharacterType.LOWERCASE),
+        ).inOrder()
+    }
+
+    @Test
+    fun `rules - no length to meet - is left out`() {
+        assertThat(passwordPolicy(minLength = 0, types = emptyList()).rules).isEmpty()
+    }
+
+    @Test
+    fun `length - counts every character typed`() {
+        val rule = PasswordRule.MinLength(8)
+
+        assertThat(rule.isMetBy("1234567")).isFalse()
+        assertThat(rule.isMetBy("12345678")).isTrue()
+        assertThat(rule.isMetBy("   spaces ")).isTrue()
+    }
+
+    @Test
+    fun `each kind - is broad, so it is never stricter than the server`() {
+        listOf(
+            Triple(CharacterType.LOWERCASE, "ABCé", true),
+            Triple(CharacterType.LOWERCASE, "ABC1", false),
+            Triple(CharacterType.UPPERCASE, "abcÉ", true),
+            Triple(CharacterType.UPPERCASE, "abc1", false),
+            Triple(CharacterType.NUMBER, "abc٣", true),
+            Triple(CharacterType.NUMBER, "abcd", false),
+            Triple(CharacterType.SPECIAL, "abc!", true),
+            Triple(CharacterType.SPECIAL, "abc€", true),
+            Triple(CharacterType.SPECIAL, "abc d", true),
+            Triple(CharacterType.SPECIAL, "abc1", false),
+            // An accent typed as its own character belongs to its letter.
+            Triple(CharacterType.SPECIAL, "abcé", false),
+        ).forEach { (type, password, isMet) ->
+            assertWithMessage("$type in $password").that(PasswordRule.Contains(type).isMetBy(password)).isEqualTo(isMet)
+        }
+    }
+
+    @Test
+    fun `every rule - must be met, and an empty password never is`() {
+        val rules = passwordPolicy(minLength = 8, types = listOf(CharacterType.LOWERCASE, CharacterType.NUMBER)).rules
+
+        assertThat(rules.areMetBy("sunrise42")).isTrue()
+        assertThat(rules.areMetBy("sunrise")).isFalse()
+        assertThat(rules.areMetBy("SUNRISE42")).isFalse()
+        assertThat(emptyList<PasswordRule>().areMetBy("")).isFalse()
+        assertThat(emptyList<PasswordRule>().areMetBy(" ")).isTrue()
+    }
+}
