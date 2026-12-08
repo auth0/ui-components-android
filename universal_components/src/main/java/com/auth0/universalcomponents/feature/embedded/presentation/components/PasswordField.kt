@@ -32,16 +32,17 @@ private const val EYE_DISABLED_ALPHA = 0.4f
 /**
  * A password field with the eye that shows it. [password] is held by the caller, and [onPasswordChange] is only called
  * while nothing is on its way ([isBusy]); the field isn't turned off then, because a disabled field loses focus. A
- * screen reader names it [label]. The text is hidden again when a request starts and the moment the app is paused (the
- * recent-apps preview is taken before the screen stops), and the field is focused again once a request came back.
- * While the text is readable, the Activity's window is kept out of screenshots, screen recordings and that preview
+ * screen reader names it [contentDescription]. The text is hidden again when a request starts and the moment the app is
+ * paused (the recent-apps preview is taken before the screen stops); a system dialog, a biometric prompt or another app
+ * taking the focus in split screen pause it too. The field is focused again once a request came back. While the text
+ * is readable, the Activity's window is kept out of screenshots, screen recordings and that preview
  * ([SecureWindow]); hidden, it needs none. Done on the keyboard calls [onDone] and keeps the keyboard up.
  */
 @Composable
 internal fun PasswordField(
     password: String,
     onPasswordChange: (String) -> Unit,
-    label: String,
+    contentDescription: String,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     isBusy: Boolean = false,
@@ -72,7 +73,7 @@ internal fun PasswordField(
         // What is typed while a request is on its way is ignored.
         onValueChange = { if (!isBusy) onPasswordChange(it) },
         // The visible label is a separate node, so TalkBack would land on an unnamed edit box.
-        modifier = modifier.semantics { contentDescription = label },
+        modifier = modifier.semantics { this.contentDescription = contentDescription },
         isInvalid = isInvalid,
         keyboardType = KeyboardType.Password,
         placeholder = placeholder,

@@ -228,6 +228,7 @@
     <string name="embedded_signup_password_rules_met">All requirements met</string>
     <string name="embedded_signup_create_account">Create account</string>
     <string name="embedded_signup_continue_without_password">Continue without password</string>
+    <!-- Read by the screen reader after "Double tap to"; starts lowercase. -->
     <string name="embedded_signup_continue_without_password_action">create your account without a password</string>
 
     <!-- MFA strings -->

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -71,7 +72,7 @@ internal fun SignupPasswordScreen(
         if (canCreate) onCreateAccount(password)
     }
     val name = stringResource(R.string.embedded_login_password_label)
-    // Said on the field too, so a screen reader landing on it first still hears whether it is required.
+    // Said on the field, so a screen reader hears whether it is required once, wherever it lands.
     val spokenName = stringResource(
         if (isRequired) {
             R.string.embedded_signup_field_required_description
@@ -95,7 +96,7 @@ internal fun SignupPasswordScreen(
                     if (isRequired) R.string.embedded_signup_field_required else R.string.embedded_signup_field_optional,
                     name,
                 ),
-                description = spokenName,
+                modifier = Modifier.clearAndSetSemantics {},
             )
             PasswordField(
                 password = password,
@@ -103,7 +104,7 @@ internal fun SignupPasswordScreen(
                     onPasswordChange(it)
                     serverError.dismiss()
                 },
-                label = spokenName,
+                contentDescription = spokenName,
                 onDone = { submit() },
                 isBusy = isBusy,
                 isInvalid = activeError != null,

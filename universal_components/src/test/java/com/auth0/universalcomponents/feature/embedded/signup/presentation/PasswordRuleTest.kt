@@ -34,6 +34,19 @@ class PasswordRuleTest {
     }
 
     @Test
+    fun `length - in UTF-16 units, so an emoji counts twice`() {
+        val rule = PasswordRule.MinLength(8)
+
+        assertThat(rule.isMetBy("😀".repeat(3))).isFalse()
+        assertThat(rule.isMetBy("😀".repeat(4))).isTrue()
+    }
+
+    @Test
+    fun `rules - a length below 0 - is left out`() {
+        assertThat(passwordPolicy(minLength = -1, types = emptyList()).rules).isEmpty()
+    }
+
+    @Test
     fun `each kind - is broad, so it is never stricter than the server`() {
         listOf(
             Triple(CharacterType.LOWERCASE, "ABCé", true),
@@ -47,7 +60,13 @@ class PasswordRuleTest {
             Triple(CharacterType.SPECIAL, "abc d", true),
             Triple(CharacterType.SPECIAL, "abc1", false),
             // An accent typed as its own character belongs to its letter.
-            Triple(CharacterType.SPECIAL, "abcé", false),
+            Triple(CharacterType.SPECIAL, "abce\u0301", false),
+            Triple(CharacterType.SPECIAL, "abc_", true),
+            Triple(CharacterType.SPECIAL, "abc\ud83d\ude00", true),
+            // A title-case letter is a letter, though neither case.
+            Triple(CharacterType.SPECIAL, "abc\u01c5", false),
+            Triple(CharacterType.NUMBER, "abc\u2163", true),
+            Triple(CharacterType.SPECIAL, "abc\u2163", false),
         ).forEach { (type, password, isMet) ->
             assertWithMessage("$type in $password").that(PasswordRule.Contains(type).isMetBy(password)).isEqualTo(isMet)
         }

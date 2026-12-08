@@ -81,7 +81,7 @@ internal fun LoginPasswordScreen(
                     onPasswordChange(it)
                     serverError.dismiss()
                 },
-                label = passwordLabel,
+                contentDescription = passwordLabel,
                 onDone = { submit() },
                 isBusy = isBusy,
                 isInvalid = activeError != null,
