@@ -717,13 +717,13 @@ class SignupFlowControlTest {
     }
 
     @Test
-    fun `the sign-up is left while the account is made - the answer tells nobody, and try again goes on`() {
+    fun `the sign-up is left while the account is made - the answer tells nobody, and the next visit starts over`() {
         val journey = journeyAtPhoneCode().verify(SignupNext.ReadyToCreate())
         journey.intent(SignupIntent.Leave)
 
         journey.outcome(SignupOutcome.AccountCreated(mockk<Credentials>()))
 
-        assertThat((journey.state as SignupState.Failed).retry).isInstanceOf(SignupRetry.CreateAccount::class.java)
+        assertThat(journey.state).isEqualTo(SignupState.Idle)
         assertThat(journey.effects.filterIsInstance<SignupEffect.AccountCreated>()).isEmpty()
     }
 

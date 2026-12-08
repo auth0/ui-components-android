@@ -414,17 +414,14 @@ class SignupPasswordTest {
     }
 
     @Test
-    fun `left while the account is on its way - the password is dropped, and Try again asks for it again`() {
+    fun `left while the account is on its way - the password is dropped, and the next visit starts over`() {
         val journey = journeyAtPassword()
-        val shown = journey.state
         journey.intent(SignupIntent.SubmitPassword(GOOD))
 
         journey.intent(SignupIntent.Leave)
-        val failed = journey.state as SignupState.Failed
-        assertThat(failed.keepsPassword).isFalse()
-        journey.intent(SignupIntent.Retry)
 
-        assertThat(journey.state).isEqualTo(shown)
+        assertThat(journey.state).isEqualTo(SignupState.Idle)
+        assertThat(journey.state.keepsPassword).isFalse()
         assertThat(journey.requests.count { it is SignupCommand.CreateAccount }).isEqualTo(1)
     }
 

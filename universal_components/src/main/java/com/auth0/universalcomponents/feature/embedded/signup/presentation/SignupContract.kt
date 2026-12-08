@@ -281,8 +281,8 @@ internal sealed interface SignupIntent {
     data object Back : SignupIntent
 
     /**
-     * The host leaves sign-up: the next [Start] opens a new one, unless a code was accepted and what follows it was on
-     * its way. Then the error screen comes back, and "Try again" goes on ([resumeAfterLeaving]).
+     * The host leaves sign-up: the next [Start] opens a new one, unless a code was accepted and the next identifier was
+     * on its way. Then the error screen comes back, and "Try again" goes on ([resumeAfterLeaving]).
      */
     data object Leave : SignupIntent
 }
@@ -408,16 +408,12 @@ internal val SignupState.keepsPassword: Boolean
     get() = this is SignupState.Password || (this is SignupState.Failed && retry is SignupRetry.ResendPassword)
 
 /**
- * What "Try again" does when the screen went away while a request ran after a code was accepted: what follows the code,
- * or the account, can't be undone, so it goes on from there. Null for anything else, which a new sign-up replaces.
+ * What "Try again" does when the screen went away while the next identifier was sent after a code was accepted: the
+ * code can't be undone, so it goes on from there. Null for anything else, which a new sign-up replaces. That includes
+ * the account on its way: its request finishes without the screen and ends the SDK's session, so it can't be sent again.
  */
 internal val SignupState.resumeAfterLeaving: SignupRetry?
     get() = when {
-        this is SignupState.Creating -> SignupRetry.CreateAccount(draft)
         this is SignupState.Code && phase == CodePhase.SendingNext -> SignupRetry.ContinueAfterVerified(this)
-        this is SignupState.Code && phase == CodePhase.Verifying && identifier.kind in draft.verified ->
-            SignupRetry.CreateAccount(draft)
-        // The typed password isn't kept once the sign-up is left: "Try again" asks for it again.
-        this is SignupState.Password && isSubmitting -> SignupRetry.ReturnTo(copy(request = null))
         else -> null
     }

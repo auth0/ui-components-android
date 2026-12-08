@@ -10,6 +10,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.mockk.mockk
 import org.junit.Test
 
@@ -641,21 +642,21 @@ class SignupReducerTest {
     }
 
     @Test
-    fun `leave - with the account on its way after a code - try again goes on from there`() {
+    fun `leave - with the account on its way - starts over, since the request ends the session without the screen`() {
         val accepted = code(phase = CodePhase.Verifying).let {
             it.copy(draft = it.draft.copy(verified = setOf(SignupKind.Email)))
         }
-        listOf(CREATING, accepted).forEach { state ->
+        val sendingPassword = SignupState.Password(
+            CREATING.draft,
+            rules = emptyList(),
+            isRequired = true,
+            request = PasswordRequest(PasswordSending.CreateAccount, "sunrise42"),
+        )
+        listOf(CREATING, accepted, sendingPassword).forEach { state ->
             val left = reducer.handleIntent(state, SignupIntent.Leave)
+
+            assertWithMessage("$state").that(left.state).isEqualTo(SignupState.Idle)
             assertThat(left.commands).containsExactly(SignupCommand.CancelWork)
-            val failed = left.state as SignupState.Failed
-            assertThat(failed.retry).isInstanceOf(SignupRetry.CreateAccount::class.java)
-            assertThat(reducer.handleIntent(failed, SignupIntent.Start).state).isEqualTo(failed)
-
-            val again = reducer.handleIntent(failed, SignupIntent.Retry)
-
-            assertThat(again.state).isInstanceOf(SignupState.Creating::class.java)
-            assertThat(again.commands).containsExactly(SignupCommand.CreateAccount())
         }
     }
 
