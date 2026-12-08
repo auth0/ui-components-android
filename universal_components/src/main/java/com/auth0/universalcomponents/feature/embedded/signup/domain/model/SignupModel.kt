@@ -1,6 +1,7 @@
 package com.auth0.universalcomponents.feature.embedded.signup.domain.model
 
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
+import com.auth0.android.embedded.authorize.SignupPasswordComplexity.CharacterType
 import com.auth0.android.result.Credentials
 
 /**
@@ -97,3 +98,14 @@ internal sealed interface SignupProgress {
     /** The sign-up goes on; [next] says how. */
     data class Continue(val next: SignupNext) : SignupProgress
 }
+
+/**
+ * The password the server takes with the account: whether one [isRequired], and the rules it sent. The rules are only a
+ * guide: the server checks its whole policy, so a password that meets them can still be refused. [minLength] is 0 when
+ * the server sent none; [characterTypes] must all appear, in the server's order, each once.
+ */
+internal data class PasswordPolicy(
+    val isRequired: Boolean,
+    val minLength: Int = 0,
+    val characterTypes: List<CharacterType> = emptyList(),
+)

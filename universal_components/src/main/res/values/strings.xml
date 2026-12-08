@@ -211,6 +211,25 @@
     <string name="embedded_signup_error_ended">We couldn\'t finish creating your account. Please start again.</string>
     <string name="embedded_signup_error_identifier_rejected_email">That email address isn\'t valid. Please start again.</string>
     <string name="embedded_signup_error_identifier_rejected_phone">That phone number isn\'t valid. Please start again.</string>
+    <string name="embedded_signup_password_title">Create a password</string>
+    <string name="embedded_signup_password_subtitle">For %1$s</string>
+    <string name="embedded_signup_password_placeholder">Your password</string>
+    <string name="embedded_signup_password_rules_title">Your password must contain</string>
+    <plurals name="embedded_signup_password_rule_min_length">
+        <item quantity="one">At least %d character</item>
+        <item quantity="other">At least %d characters</item>
+    </plurals>
+    <string name="embedded_signup_password_rule_lowercase">A lowercase letter</string>
+    <string name="embedded_signup_password_rule_uppercase">An uppercase letter</string>
+    <string name="embedded_signup_password_rule_number">A number</string>
+    <string name="embedded_signup_password_rule_special">A special character</string>
+    <string name="embedded_signup_password_rule_met">Met</string>
+    <string name="embedded_signup_password_rule_not_met">Not met</string>
+    <string name="embedded_signup_password_rules_met">All requirements met</string>
+    <string name="embedded_signup_create_account">Create account</string>
+    <string name="embedded_signup_continue_without_password">Continue without password</string>
+    <!-- Read by the screen reader after "Double tap to"; starts lowercase. -->
+    <string name="embedded_signup_continue_without_password_action">create your account without a password</string>
 
     <!-- MFA strings -->
     <string name="auth0_mfa_authenticator_list_headers_challenge_title">Verify it\'s you</string>

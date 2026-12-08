@@ -28,10 +28,10 @@ import com.auth0.universalcomponents.feature.mfachallenge.MfaPresentation
 import com.auth0.universalcomponents.feature.mfachallenge.MfaStepStream
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaEngine
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaForegroundEffect
-import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaSecureWindow
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.isShowingNewRecoveryCode
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.mirror
 import com.auth0.universalcomponents.presentation.ui.utils.ObserveAsEvents
+import com.auth0.universalcomponents.presentation.ui.utils.SecureWindow
 import com.auth0.universalcomponents.presentation.ui.utils.stepTransition
 import com.auth0.universalcomponents.utils.PasskeySignIn
 import com.auth0.universalcomponents.utils.findActivity
@@ -99,7 +99,7 @@ internal fun LoginRenderingHost(
 
     // The new recovery code is a live secret, so the window is kept out of screenshots while it is on show. Here and not
     // in MfaHost, so a headless app, which draws no MfaHost, is covered too.
-    if (engine.isShowingNewRecoveryCode()) MfaSecureWindow()
+    if (engine.isShowingNewRecoveryCode()) SecureWindow()
     val screen = plan(step)
     LoginScreenFrame(
         onBack = onBack,

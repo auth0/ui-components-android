@@ -11,12 +11,12 @@ import com.auth0.universalcomponents.theme.Auth0Theme
 
 /** The label above a field, followed by the gap to the field. A screen reader says [description] instead, when given. */
 @Composable
-internal fun LoginFieldLabel(text: String, description: String? = null) {
+internal fun LoginFieldLabel(text: String, modifier: Modifier = Modifier, description: String? = null) {
     Text(
         text = text,
         style = Auth0Theme.typography.label,
         color = Auth0Theme.colors.textBold,
-        modifier = if (description == null) Modifier else Modifier.semantics { contentDescription = description },
+        modifier = if (description == null) modifier else modifier.semantics { contentDescription = description },
     )
     Spacer(Modifier.height(Auth0Theme.dimensions.spacingMd))
 }
