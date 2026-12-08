@@ -104,7 +104,7 @@ internal class LoginFlowViewModel(
     /** The last email, phone number or username submitted, with its method: a way back after a passkey shows it again. */
     private var typedIdentifier: Pair<LoginOption, String>? = null
 
-    /** The first screen as it was when the passkey was tapped: closing the sheet brings it back, errors included. */
+    /** The first screen when the passkey was tapped, until the sheet answers: closing it brings back its errors. */
     private var beforePasskey: LoginState.CollectOtpIdentifier? = null
 
     /** It keeps counting while the user is elsewhere, so the password screen shows the wait of the code screen. */
@@ -147,7 +147,7 @@ internal class LoginFlowViewModel(
 
             LoginIntent.UsePassword -> if (current.canOpenPassword) launchStep { usePassword(current) }
 
-            // The passkey: tapped, then answered by the sheet.
+            // The passkey: tapped, then answered by the sheet; and its message, dropped when sign-up opens.
             LoginIntent.UsePasskey, is LoginIntent.PasskeyAnswered, LoginIntent.OpenSignUp -> passkey(current, event)
 
             // No wait to count down first: nothing was sent since the number was entered, or Back came here from its
@@ -436,8 +436,11 @@ internal class LoginFlowViewModel(
 
             is LoginIntent.PasskeyAnswered -> if (current.isUsingPasskey) {
                 val entry = current.copy(isUsingPasskey = false)
+                val before = beforePasskey
+                beforePasskey = null
                 when (val answer = event.answer) {
-                    PasskeySignIn.Cancelled -> _loginState.value = beforePasskey ?: entry
+                    PasskeySignIn.Cancelled ->
+                        _loginState.value = entry.copy(error = before?.error, passkeyError = before?.passkeyError)
                     PasskeySignIn.NoPasskey -> passkeyFailed(entry, LoginFailure(EmbeddedLoginError.NoPasskey))
                     is PasskeySignIn.Unavailable ->
                         passkeyFailed(entry, LoginFailure(EmbeddedLoginError.PasskeyUnavailable, cause = answer.cause))
@@ -467,17 +470,25 @@ internal class LoginFlowViewModel(
      */
     private fun passkeyFailed(entry: LoginState.CollectOtpIdentifier, failure: LoginFailure) {
         val error = failure.error
-        if (error !is EmbeddedLoginError.MfaRequired) Logger.w(TAG, "Passkey sign-in failed: $error", failure.cause)
         when {
-            error is EmbeddedLoginError.MfaRequired -> startMfa(LoginOption.Passkey, identifier = "", error.factors)
+            // Nothing is typed for a passkey: what was typed before, if anything, comes back if the user leaves MFA.
+            error is EmbeddedLoginError.MfaRequired -> {
+                val (method, typed) = typedIdentifier ?: (LoginOption.Passkey to "")
+                startMfa(method, typed, error.factors)
+            }
 
             error == EmbeddedLoginError.PasskeyNotOffered || error == EmbeddedLoginError.PasskeyUnavailable -> {
+                Logger.w(TAG, "No passkey button any more: $error", failure.cause)
                 offersPasskey = false
                 passkeyUnavailable = passkeyUnavailable || error == EmbeddedLoginError.PasskeyUnavailable
                 _loginState.value = entry.copy(otherMethods = entry.otherMethods - LoginOption.Passkey, error = error)
             }
 
-            error.isShownUnderPasskey -> _loginState.value = entry.copy(passkeyError = error)
+            error.isShownUnderPasskey -> {
+                // Only a failed passkey is worth a look: no passkey on the device is the user's answer.
+                if (error == EmbeddedLoginError.PasskeyFailed) Logger.w(TAG, "Passkey sign-in failed", failure.cause)
+                _loginState.value = entry.copy(passkeyError = error)
+            }
 
             // Whether the server got the passkey is unknown, so it isn't sent again: the next tap gets a new challenge.
             error == EmbeddedLoginError.Network ->
@@ -632,15 +643,9 @@ internal class LoginFlowViewModel(
     private val passkeyButton: List<LoginOption>
         get() = if (offersPasskey) listOf(LoginOption.Passkey) else emptyList()
 
-    /**
-     * The first screen, pre-filled with what was typed when it asks for the same [method]. A passkey has nothing typed,
-     * so the identifier last submitted is shown again.
-     */
-    private fun firstScreen(method: LoginOption, identifier: String): LoginState.CollectOtpIdentifier {
-        val (typedFor, typed) =
-            if (method == LoginOption.Passkey) typedIdentifier ?: (method to "") else method to identifier
-        return identifierStep(primaryMethod, value = if (typedFor == primaryMethod) typed else "")
-    }
+    /** The first screen, pre-filled with what was typed when it asks for the same [method]. */
+    private fun firstScreen(method: LoginOption, identifier: String) =
+        identifierStep(primaryMethod, value = if (method == primaryMethod) identifier else "")
 
     /** The full-screen error. Logged once here, with its cause, so a failure in a live app can be traced. */
     private fun failed(failure: LoginFailure, retryTo: LoginState?): LoginState {

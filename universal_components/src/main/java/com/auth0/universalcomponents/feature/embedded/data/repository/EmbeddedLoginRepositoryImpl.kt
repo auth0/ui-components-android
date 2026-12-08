@@ -51,9 +51,11 @@ internal class EmbeddedLoginRepositoryImpl(
 ) : EmbeddedLoginRepository {
 
     /** What the server is told this sign-in can drive: [CAPABILITIES], with sign-up and the passkey when offered. */
-    private val capabilities = CAPABILITIES +
-        (if (offersSignup) SIGNUP_CAPABILITIES else emptySet()) +
-        (if (offersPasskey) setOf(EmbeddedCapability.VERIFY_PASSKEY) else emptySet())
+    private val capabilities = buildSet {
+        addAll(CAPABILITIES)
+        if (offersSignup) addAll(SIGNUP_CAPABILITIES)
+        if (offersPasskey) add(EmbeddedCapability.VERIFY_PASSKEY)
+    }
 
     /** Who a sign-in is for: what it takes to open it again. */
     private data class Identity(val method: LoginOption, val identifier: String)
@@ -109,7 +111,7 @@ internal class EmbeddedLoginRepositoryImpl(
 
     override suspend fun discover(): Result<List<LoginOption>, LoginFailure> = oneAtATime.withLock {
         if (connection.isBlank()) return@withLock Result.Error(LoginFailure(EmbeddedLoginError.ConnectionMissing))
-        val opened = steps.run { authorize(connection, capabilities = capabilities) }
+        val opened = openSignIn()
         if (opened is StepAnswer.Failed) {
             loop = Loop.Closed
             return@withLock Result.Error(opened.failure)
@@ -178,6 +180,15 @@ internal class EmbeddedLoginRepositoryImpl(
     }
 
     /**
+     * Opens a new sign-in. The SDK drops the old session as soon as this starts, so its passkey challenge goes first:
+     * if opening fails, none is left that can't be answered.
+     */
+    private suspend fun openSignIn(): StepAnswer<*> {
+        passkeyOffer = null
+        return steps.run { authorize(connection, capabilities = capabilities) }
+    }
+
+    /**
      * Opens the sign-in (the one [discover] opened, the first time) and tells the server who it is for, keeping what
      * it offers next. Null when that worked, else why not. A method nobody signs in as (the password, one these screens
      * can't drive) fails before anything is opened.
@@ -189,7 +200,7 @@ internal class EmbeddedLoginRepositoryImpl(
         // then refuse a second one on the same session as a bad request, and blame the identifier. So only the session
         // discovery opened is reused; any other starts over.
         if (loop != Loop.Opened(null)) {
-            val opened = steps.run { authorize(connection, capabilities = capabilities) }
+            val opened = openSignIn()
             if (opened is StepAnswer.Failed) return opened.recorded()
         }
         // From here a failure still knows who this is for, so the next try can open it again.
@@ -356,7 +367,7 @@ internal class EmbeddedLoginRepositoryImpl(
      */
     override suspend fun passkeyRequest(): Result<String, LoginFailure> = oneAtATime.withLock {
         passkeyOffer?.let { return@withLock Result.Success(it) }
-        val opened = steps.run { authorize(connection, capabilities = capabilities) }
+        val opened = openSignIn()
         if (opened is StepAnswer.Failed) {
             loop = Loop.Closed
             return@withLock Result.Error(opened.failure)

@@ -1242,6 +1242,22 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
+    fun `passkeyRequest - a new sign-in that failed to open - leaves no old challenge to answer`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        every { client.verifyPasskey(any()) } returns
+            step(passkeyOffer(NEXT_PASSKEY_REQUEST), reason = Reason.INVALID_PASSKEY)
+        repository.discover()
+        repository.passkeyRequest()
+        repository.verifyPasskey(PASSKEY_RESPONSE)
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns failingWith(EmbeddedAuthError.Network)
+        repository.identify(LoginOption.EmailOtp, EMAIL)
+
+        val next = repository.passkeyRequest()
+
+        assertThat(next.failure().error).isEqualTo(EmbeddedLoginError.Network)
+    }
+
+    @Test
     fun `passkeyRequest - after an email was submitted - opens a new sign-in, as the offer went with it`() = runTest {
         every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
         repository.discover()
