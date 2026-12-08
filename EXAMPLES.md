@@ -588,7 +588,19 @@ Not included: **Forgot password**, and password-manager autofill.
 
 ### Sign in with a Passkey
 
-When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with passkey** as the first button under **OR** on the first screen, above the other ways in. Nothing changes in your code: the screens follow what the tenant offers.
+Passkey sign-in is off by default, since a passkey only works once your app is set up for it (see **Setup** below). Once it is, turn it on:
+
+```kotlin
+EmbeddedLoginScreen(
+    connection = "Username-Password-Authentication",
+    onAuthenticated = { credentials -> /* store them */ },
+    onExit = { /* close the screen */ },
+    passkey = EmbeddedLoginPasskey.Offered,
+)
+```
+
+When the connection offers passkeys, `EmbeddedLoginScreen` then adds **Continue with passkey** as the first button under **OR** on the first screen, above the other ways in. With `EmbeddedLoginPasskey.Hidden`, the default, there is no button and the login tells the server nothing about passkeys. Changing it starts the sign-in again.
+
 
 Passkey sign-in needs **Auth0.Android `5.0.0-beta.5` or later**, which also adds PKCE.
 

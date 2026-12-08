@@ -39,16 +39,21 @@ import kotlinx.coroutines.sync.withLock
  * [steps] holds the client and its session, so MFA continues on the same instance. [preference] decides which of a code
  * and a password leads when the server offers both. With [offersSignup] the server is also told it may offer to create
  * an account, which then comes back as [LoginOption.Signup]; without it, sign-up is never mentioned.
+ * With [offersPasskey] the server is told the login can sign in with a passkey, which then comes back as
+ * [LoginOption.Passkey]; without it, a passkey is never offered.
  */
 internal class EmbeddedLoginRepositoryImpl(
     private val steps: EmbeddedAuthSteps,
     private val connection: String,
     private val preference: EmbeddedLoginPreference = EmbeddedLoginPreference.Server,
     offersSignup: Boolean = false,
+    private val offersPasskey: Boolean = false,
 ) : EmbeddedLoginRepository {
 
-    /** What the server is told this sign-in can drive; [CAPABILITIES], and sign-up's own two steps when it is offered. */
-    private val capabilities = if (offersSignup) CAPABILITIES + SIGNUP_CAPABILITIES else CAPABILITIES
+    /** What the server is told this sign-in can drive: [CAPABILITIES], with sign-up and the passkey when offered. */
+    private val capabilities = CAPABILITIES +
+        (if (offersSignup) SIGNUP_CAPABILITIES else emptySet()) +
+        (if (offersPasskey) setOf(EmbeddedCapability.VERIFY_PASSKEY) else emptySet())
 
     /** Who a sign-in is for: what it takes to open it again. */
     private data class Identity(val method: LoginOption, val identifier: String)
@@ -112,7 +117,9 @@ internal class EmbeddedLoginRepositoryImpl(
         loop = Loop.Opened(null)
         lastNextActions = opened.nextActions
         passkeyOffer = opened.nextActions.passkeyChallenge()
-        Result.Success(opened.nextActions.map { it.toLoginOption() })
+        // A passkey the app didn't turn on is never shown, even if the server lists one.
+        val options = opened.nextActions.map { it.toLoginOption() }
+        Result.Success(options.filter { offersPasskey || it != LoginOption.Passkey })
     }
 
     override suspend fun identify(
@@ -496,7 +503,7 @@ internal class EmbeddedLoginRepositoryImpl(
 
         /**
          * What these screens can drive, told to the server so it only offers those: a code sent to an email or a phone,
-         * a username with its password, or a passkey, then a push, a code sent to a phone or an email, the code of an
+         * a username with its password, then a push, a code sent to a phone or an email, the code of an
          * authenticator app, or a recovery code (typed, then confirmed once its replacement is saved). One fixed set, sent
          * once when the sign-in opens, for the whole sign-in.
          */
@@ -507,7 +514,6 @@ internal class EmbeddedLoginRepositoryImpl(
             EmbeddedCapability.IDENTIFY_USERNAME,
             EmbeddedCapability.VERIFY_OTP,
             EmbeddedCapability.VERIFY_PASSWORD,
-            EmbeddedCapability.VERIFY_PASSKEY,
             EmbeddedCapability.CHALLENGE_PUSH,
             EmbeddedCapability.CHALLENGE_PHONE,
             EmbeddedCapability.VERIFY_OOB,

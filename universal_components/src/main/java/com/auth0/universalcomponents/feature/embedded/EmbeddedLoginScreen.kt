@@ -49,6 +49,10 @@ import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
  * [entry] and theme, and [onAuthenticated] is called when the account is created, as it is after a sign-in. Changing it
  * starts the sign-in again. Use [EmbeddedSignupScreen] to open sign-up on its own.
  *
+ * [passkey] chooses whether the first screen offers "Continue with passkey" when the tenant does:
+ * [EmbeddedLoginPasskey.Hidden] by default. Turn it on once the app is set up for passkeys. Changing it starts the
+ * sign-in again.
+ *
  * [onAccountCreated] lets the app say an account was created on its next screen, for example with an
  * "Account created" toast (`Auth0ToastHost`). It is called on the main thread, once, right after [onAuthenticated]
  * returned with the credentials of an account the user just created from the "Sign up" link. It is not called for a
@@ -68,19 +72,21 @@ fun EmbeddedLoginScreen(
     preference: EmbeddedLoginPreference = EmbeddedLoginPreference.Server,
     entry: EmbeddedEntryConfiguration = EmbeddedEntryConfiguration.Default,
     signup: EmbeddedLoginSignup = EmbeddedLoginSignup.Offered,
+    passkey: EmbeddedLoginPasskey = EmbeddedLoginPasskey.Hidden,
     onAccountCreated: () -> Unit = {},
 ) {
     Auth0Theme(configuration = themeConfiguration) {
         // Remembered so a recomposition doesn't build an SDK client that's never used.
-        val factory = remember(connection, preference, signup) {
+        val factory = remember(connection, preference, signup, passkey) {
             UniversalComponentsModule.provideLoginFlowViewModelFactory(
                 connection = connection,
                 preference = preference,
                 offersSignup = signup == EmbeddedLoginSignup.Offered,
+                offersPasskey = passkey == EmbeddedLoginPasskey.Offered,
             )
         }
         val loginViewModel: LoginFlowViewModel = viewModel(
-            key = "embedded-login:$connection:$preference:$signup",
+            key = "embedded-login:$connection:$preference:$signup:$passkey",
             factory = factory,
         )
         CompositionLocalProvider(LocalEmbeddedEntry provides entry) {

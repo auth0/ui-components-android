@@ -57,7 +57,7 @@ class EmbeddedLoginRepositoryImplTest {
     @Before
     fun setup() {
         client = mockk()
-        repository = EmbeddedLoginRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION)
+        repository = EmbeddedLoginRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION, offersPasskey = true)
         every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail)
         every { client.identify(EMAIL, IdentifierType.EMAIL) } returns step(challengeEmail(at = 0))
         every { client.challengeEmail(any()) } returns step(verifyOtp(OtpChannel.EMAIL, EMAIL))
@@ -134,6 +134,17 @@ class EmbeddedLoginRepositoryImplTest {
                 match { SIGNUP in it && CONFIRM_SIGNUP in it && EmbeddedCapability.IDENTIFY_EMAIL in it },
             )
         }
+    }
+
+    @Test
+    fun `discover - passkey hidden by the app - tells the server nothing about it, and drops one it lists`() = runTest {
+        val hidden = EmbeddedLoginRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION)
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+
+        val options = hidden.discover()
+
+        assertThat(options).isEqualTo(Result.Success(listOf(LoginOption.EmailOtp)))
+        verify { client.authorize(CONNECTION, any(), any(), match { EmbeddedCapability.VERIFY_PASSKEY !in it }) }
     }
 
     @Test
