@@ -23,8 +23,8 @@ internal fun List<PasswordRule>.areMetBy(password: String): Boolean =
     password.isNotEmpty() && all { it.isMetBy(password) }
 
 /**
- * Broad on purpose, so a rule is never stricter than the server: a letter, digit or symbol of any script counts. The
- * length is in UTF-16 units, as the server counts it.
+ * The server's own character sets: a-z, A-Z, 0-9 and its special characters, so a ticked rule is one the server
+ * counts. The length is in UTF-16 units, as the server counts it.
  */
 internal fun PasswordRule.isMetBy(password: String): Boolean = when (this) {
     is PasswordRule.MinLength -> password.length >= length
@@ -32,23 +32,14 @@ internal fun PasswordRule.isMetBy(password: String): Boolean = when (this) {
 }
 
 private fun Int.isOf(type: CharacterType): Boolean = when (type) {
-    CharacterType.LOWERCASE -> Character.isLowerCase(this)
-    CharacterType.UPPERCASE -> Character.isUpperCase(this)
-    CharacterType.NUMBER -> isNumber()
-    // A space counts too, as the server's policy counts it. An accent typed on its own belongs to its letter.
-    CharacterType.SPECIAL -> !Character.isLetter(this) && !isNumber() && Character.getType(this) !in MARKS
+    CharacterType.LOWERCASE -> this in 'a'.code..'z'.code
+    CharacterType.UPPERCASE -> this in 'A'.code..'Z'.code
+    CharacterType.NUMBER -> this in '0'.code..'9'.code
+    // Below 0x80 only: toChar() would drop the high bits of a code point above it.
+    CharacterType.SPECIAL -> this < ASCII_END && SPECIAL.indexOf(toChar()) >= 0
 }
 
-private fun Int.isNumber(): Boolean = Character.getType(this) in NUMBERS
+/** The server's special characters, a space included. */
+private const val SPECIAL = " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
-private val NUMBERS = setOf(
-    Character.DECIMAL_DIGIT_NUMBER.toInt(),
-    Character.LETTER_NUMBER.toInt(),
-    Character.OTHER_NUMBER.toInt(),
-)
-
-private val MARKS = setOf(
-    Character.NON_SPACING_MARK.toInt(),
-    Character.ENCLOSING_MARK.toInt(),
-    Character.COMBINING_SPACING_MARK.toInt(),
-)
+private const val ASCII_END = 0x80

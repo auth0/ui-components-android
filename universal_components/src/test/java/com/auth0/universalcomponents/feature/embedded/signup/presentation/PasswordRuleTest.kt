@@ -47,29 +47,39 @@ class PasswordRuleTest {
     }
 
     @Test
-    fun `each kind - is broad, so it is never stricter than the server`() {
+    fun `each kind - counts only the server's characters, so a tick is one the server counts`() {
         listOf(
-            Triple(CharacterType.LOWERCASE, "ABCé", true),
+            Triple(CharacterType.LOWERCASE, "ABCa", true),
+            Triple(CharacterType.LOWERCASE, "ABCé", false),
             Triple(CharacterType.LOWERCASE, "ABC1", false),
-            Triple(CharacterType.UPPERCASE, "abcÉ", true),
+            Triple(CharacterType.UPPERCASE, "abcZ", true),
+            Triple(CharacterType.UPPERCASE, "abcÉ", false),
             Triple(CharacterType.UPPERCASE, "abc1", false),
-            Triple(CharacterType.NUMBER, "abc٣", true),
+            Triple(CharacterType.NUMBER, "abc9", true),
+            Triple(CharacterType.NUMBER, "abc٣", false),
+            Triple(CharacterType.NUMBER, "abcⅣ", false),
             Triple(CharacterType.NUMBER, "abcd", false),
             Triple(CharacterType.SPECIAL, "abc!", true),
-            Triple(CharacterType.SPECIAL, "abc€", true),
             Triple(CharacterType.SPECIAL, "abc d", true),
-            Triple(CharacterType.SPECIAL, "abc1", false),
-            // An accent typed as its own character belongs to its letter.
-            Triple(CharacterType.SPECIAL, "abce\u0301", false),
             Triple(CharacterType.SPECIAL, "abc_", true),
-            Triple(CharacterType.SPECIAL, "abc\ud83d\ude00", true),
-            // A title-case letter is a letter, though neither case.
-            Triple(CharacterType.SPECIAL, "abc\u01c5", false),
-            Triple(CharacterType.NUMBER, "abc\u2163", true),
-            Triple(CharacterType.SPECIAL, "abc\u2163", false),
+            Triple(CharacterType.SPECIAL, "abc~", true),
+            Triple(CharacterType.SPECIAL, "abc\\", true),
+            Triple(CharacterType.SPECIAL, "abc€", false),
+            Triple(CharacterType.SPECIAL, "abcé", false),
+            Triple(CharacterType.SPECIAL, "abc😀", false),
+            Triple(CharacterType.SPECIAL, "abc1", false),
         ).forEach { (type, password, isMet) ->
             assertWithMessage("$type in $password").that(PasswordRule.Contains(type).isMetBy(password)).isEqualTo(isMet)
         }
+    }
+
+    @Test
+    fun `special - is exactly the server's 33 characters`() {
+        val special = PasswordRule.Contains(CharacterType.SPECIAL)
+
+        val counted = (0 until 0x80).filter { special.isMetBy(it.toChar().toString()) }
+
+        assertThat(counted.map(Int::toChar).joinToString("")).isEqualTo(" !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
     }
 
     @Test
