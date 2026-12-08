@@ -13,7 +13,7 @@ internal sealed interface SignupError {
 
     /**
      * The sign-up is over: only "Start over" follows, because the SDK clears its session on every failure except a
-     * continuation, a network error or a server error (5xx), so another try would find none.
+     * continuation or a network error, and a server error (5xx) may drop it on the server: another try would find none.
      */
     sealed interface Fatal : SignupError
 
@@ -28,6 +28,15 @@ internal sealed interface SignupError {
 
     /** The server offered no way to send a code. */
     data object CodeNotSent : Fixable
+
+    /** The connection's password policy refused the password; another one may pass. */
+    data object InvalidPassword : Fixable
+
+    /** The server wants a password after all: it was optional when the screen opened. */
+    data object PasswordRequired : Fixable
+
+    /** The connection takes no password after all: the account is asked for again without it. Never shown. */
+    data object PasswordNotAccepted : Fixable
 
     data object TooManyAttempts : Fatal
 
@@ -44,6 +53,9 @@ internal sealed interface SignupError {
     /** The server closed its session over an email address or phone number it found wrong: nothing to fix on a screen. */
     data class IdentifierRejected(val kind: SignupKind) : Fatal
 
+    /** The password is known from a data breach, so the server ended the sign-up. */
+    data object PasswordLeaked : Fatal
+
     /** Anything else that closed the session, or an answer this flow has no screen for. */
     data object Ended : Fatal
 
@@ -57,9 +69,6 @@ internal sealed interface SignupError {
     data object Unavailable : Fatal
 
     data object Network : Transient
-
-    /** The server failed (5xx), not the request, and the SDK kept its session, so the same step can be sent again. */
-    data object ServerError : Transient
 
     /**
      * An exception that isn't the SDK's, or an answer this flow has no screen for. What state the session is in is

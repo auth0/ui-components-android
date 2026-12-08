@@ -54,6 +54,24 @@ class SignupErrorMapperTest {
     }
 
     @Test
+    fun `a password the policy refuses - can be fixed on the password screen`() {
+        assertThat(next(Reason.INVALID_PASSWORD, "invalid_password").toSignupFailure()?.error)
+            .isEqualTo(SignupError.InvalidPassword)
+    }
+
+    @Test
+    fun `a password the server wants after all - can be fixed on the password screen`() {
+        assertThat(next(Reason.PASSWORD_REQUIRED, "password_required").toSignupFailure()?.error)
+            .isEqualTo(SignupError.PasswordRequired)
+    }
+
+    @Test
+    fun `a password sent where none is taken - is its own failure, for the account to be asked again without it`() {
+        assertThat(next(Reason.PASSWORD_NOT_ACCEPTED, "password_not_accepted").toSignupFailure()?.error)
+            .isEqualTo(SignupError.PasswordNotAccepted)
+    }
+
+    @Test
     fun `a continuation about a code that mentions the email - is just the next menu`() {
         assertThat(next(Reason.NONE, "Invalid code. Check your email.").toSignupFailure()).isNull()
     }
@@ -121,12 +139,16 @@ class SignupErrorMapperTest {
             EmbeddedAuthError.Unknown,
             EmbeddedAuthError.IpBlocked,
             EmbeddedAuthError.ConsentRequired,
-            EmbeddedAuthError.PasswordLeaked,
             EmbeddedAuthError.NoNextSteps,
             EmbeddedAuthError.NoActiveSession,
             EmbeddedAuthError.SessionExpired,
             EmbeddedAuthError.NoEligibleFactors,
         ).forEach { assertThat(failed(it).error).isEqualTo(SignupError.Ended) }
+    }
+
+    @Test
+    fun `a password found in a data breach - ends the sign-up in words of its own`() {
+        assertThat(failed(EmbeddedAuthError.PasswordLeaked).error).isEqualTo(SignupError.PasswordLeaked)
     }
 
     @Test
@@ -148,19 +170,18 @@ class SignupErrorMapperTest {
     }
 
     @Test
-    fun `a server error - can be tried again, because the SDK keeps its session`() {
+    fun `a server error - ends the sign-up, because the server may have dropped it`() {
         listOf(500, 503, 599).forEach { status ->
             val failure = failed(EmbeddedAuthError.Unknown, statusCode = status)
 
-            assertThat(failure.error).isEqualTo(SignupError.ServerError)
-            assertThat(failure.error).isInstanceOf(SignupError.Transient::class.java)
+            assertThat(failure.error).isEqualTo(SignupError.Ended)
             assertThat(failure.cause).isInstanceOf(EmbeddedAuthException::class.java)
         }
     }
 
     @Test
-    fun `a server error - wins over what the error would be named, since the session is kept either way`() {
-        assertThat(failed(EmbeddedAuthError.AccessDenied, statusCode = 502).error).isEqualTo(SignupError.ServerError)
+    fun `a server error - wins over what the error would be named`() {
+        assertThat(failed(EmbeddedAuthError.AccessDenied, statusCode = 502).error).isEqualTo(SignupError.Ended)
     }
 
     @Test
@@ -198,7 +219,6 @@ class SignupErrorMapperTest {
         assertThat(SignupError.CodeExpired).isInstanceOf(SignupError.Fatal::class.java)
         assertThat(SignupError.Unavailable).isInstanceOf(SignupError.Fatal::class.java)
         assertThat(SignupError.Network).isInstanceOf(SignupError.Transient::class.java)
-        assertThat(SignupError.ServerError).isInstanceOf(SignupError.Transient::class.java)
         assertThat(SignupError.Unknown("x")).isInstanceOf(SignupError.Fatal::class.java)
     }
 

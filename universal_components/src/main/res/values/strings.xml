@@ -230,6 +230,9 @@
     <string name="embedded_signup_continue_without_password">Continue without password</string>
     <!-- Read by the screen reader after "Double tap to"; starts lowercase. -->
     <string name="embedded_signup_continue_without_password_action">create your account without a password</string>
+    <string name="embedded_signup_error_invalid_password">This password isn\'t allowed. Choose a different one.</string>
+    <string name="embedded_signup_error_password_required">A password is required to create your account.</string>
+    <string name="embedded_signup_error_password_leaked">This password appeared in a data breach and can\'t be used. Start again and choose a different one.</string>
 
     <!-- MFA strings -->
     <string name="auth0_mfa_authenticator_list_headers_challenge_title">Verify it\'s you</string>

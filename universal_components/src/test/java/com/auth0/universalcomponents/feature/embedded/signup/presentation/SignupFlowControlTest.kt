@@ -49,7 +49,7 @@ class SignupFlowControlTest {
             SignupCommand.Identify(PHONE),
             SignupCommand.SendCode(PHONE, PHONE_TEXT_ONLY, PhoneDeliveryMethod.TEXT),
             SignupCommand.Verify(CODE),
-            SignupCommand.CreateAccount,
+            SignupCommand.CreateAccount(),
         ).inOrder()
     }
 
@@ -77,7 +77,7 @@ class SignupFlowControlTest {
         journey.verify(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Phone)))
 
         assertThat(journey.requests.last()).isEqualTo(SignupCommand.Identify(PHONE))
-        assertThat(journey.requests).doesNotContain(SignupCommand.CreateAccount)
+        assertThat(journey.requests).doesNotContain(SignupCommand.CreateAccount())
     }
 
     @Test
@@ -88,7 +88,7 @@ class SignupFlowControlTest {
 
         journey.verify(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Phone)))
 
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
         assertThat(journey.requests).doesNotContain(SignupCommand.Identify(PHONE))
     }
 
@@ -100,7 +100,7 @@ class SignupFlowControlTest {
 
         journey.verify(SignupNext.ReadyToCreate())
 
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
     }
 
     @Test
@@ -257,18 +257,6 @@ class SignupFlowControlTest {
     }
 
     @Test
-    fun `an edit the server failed on - the old code may be gone, so it isn't returned to`() {
-        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
-        journey.intent(SignupIntent.Back)
-        journey.submit(SignupIdentifier(SignupKind.Email, "jane.doe@example.com"), PHONE)
-
-        journey.outcome(SignupOutcome.RequestFailed(SignupError.ServerError))
-        journey.intent(SignupIntent.Retry)
-
-        assertThat((journey.state as SignupState.Form).leftScreen).isNull()
-    }
-
-    @Test
     fun `an expired code left by edit - comes back expired, with a new code open at once`() {
         val journey = Journey().open(PHONE_REQUIRED_EMAIL_OPTIONAL).submit(PHONE)
         journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))
@@ -340,8 +328,8 @@ class SignupFlowControlTest {
 
         journey.submit(EMAIL, SignupIdentifier(SignupKind.Phone, ""))
 
-        assertThat(journey.state).isEqualTo(SignupState.Creating)
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+        assertThat(journey.state).isInstanceOf(SignupState.Creating::class.java)
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
     }
 
     @Test
@@ -446,7 +434,7 @@ class SignupFlowControlTest {
 
         journey.verify(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Email)))
 
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
         assertThat(journey.requests.count { it == SignupCommand.Identify(EMAIL) }).isEqualTo(1)
     }
 
@@ -485,8 +473,8 @@ class SignupFlowControlTest {
 
         journey.submit(EMAIL, SignupIdentifier(SignupKind.Phone, ""))
 
-        assertThat(journey.state).isEqualTo(SignupState.Creating)
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+        assertThat(journey.state).isInstanceOf(SignupState.Creating::class.java)
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
     }
 
     @Test
@@ -597,7 +585,7 @@ class SignupFlowControlTest {
     }
 
     @Test
-    fun `one identifier - even when the server asks for another kind, nothing is said`() {
+    fun `one identifier - the server asks for another kind - says the phone is verified`() {
         val journey = Journey().open(SignupRoles(listOf(SignupKind.Phone))).submit(PHONE)
         journey.outcome(SignupOutcome.Identified(PHONE, PHONE_TEXT_ONLY))
         journey.outcome(SignupOutcome.CodeSent(PHONE, PHONE_TEXT_ONLY, PhoneDeliveryMethod.TEXT))
@@ -605,7 +593,7 @@ class SignupFlowControlTest {
         journey.verify(SignupNext.AskFor(listOf(SignupKind.Email)))
 
         assertThat((journey.state as SignupState.Form).entryKind).isEqualTo(SignupKind.Email)
-        assertThat(journey.effects).isEmpty()
+        assertThat(journey.effects).containsExactly(SignupEffect.Verified(SignupKind.Phone))
     }
 
     @Test
@@ -642,7 +630,7 @@ class SignupFlowControlTest {
 
         journey.verify(SignupNext.ReadyToCreate())
 
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
         assertThat(journey.effects).hasSize(saidBefore)
     }
 
@@ -655,7 +643,7 @@ class SignupFlowControlTest {
             .submit(EMAIL).emailCodeSent().verify(SignupNext.ReadyToCreate())
 
         listOf(optionalEmpty, single).forEach { journey ->
-            assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount)
+            assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
             assertThat(journey.effects).isEmpty()
         }
     }
@@ -701,7 +689,7 @@ class SignupFlowControlTest {
     fun `try again after the account request was lost - tells the app once`() {
         val journey = journeyAtPhoneCode().verify(SignupNext.ReadyToCreate())
         journey.outcome(SignupOutcome.CreateFailed(SignupError.Network))
-        assertThat(journey.state).isEqualTo(SignupState.Failed(SignupError.Network, SignupRetry.CreateAccount))
+        assertThat((journey.state as SignupState.Failed).retry).isInstanceOf(SignupRetry.CreateAccount::class.java)
         val credentials = mockk<Credentials>()
 
         journey.intent(SignupIntent.Retry)
@@ -729,7 +717,7 @@ class SignupFlowControlTest {
     }
 
     @Test
-    fun `the sign-up is left while the account is made - the answer tells nobody anything`() {
+    fun `the sign-up is left while the account is made - the answer tells nobody, and the next visit starts over`() {
         val journey = journeyAtPhoneCode().verify(SignupNext.ReadyToCreate())
         journey.intent(SignupIntent.Leave)
 
@@ -737,6 +725,18 @@ class SignupFlowControlTest {
 
         assertThat(journey.state).isEqualTo(SignupState.Idle)
         assertThat(journey.effects.filterIsInstance<SignupEffect.AccountCreated>()).isEmpty()
+    }
+
+    @Test
+    fun `the sign-up is left while the held phone is sent - try again sends it, after the verified email`() {
+        val journey = Journey().open(BOTH_REQUIRED).submit(EMAIL, PHONE).emailCodeSent()
+        journey.verify(SignupNext.AskFor(listOf(SignupKind.Phone)))
+
+        journey.intent(SignupIntent.Leave)
+        journey.intent(SignupIntent.Retry)
+
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.Identify(PHONE))
+        assertThat((journey.state as SignupState.Code).phase).isEqualTo(CodePhase.SendingNext)
     }
 
     // endregion

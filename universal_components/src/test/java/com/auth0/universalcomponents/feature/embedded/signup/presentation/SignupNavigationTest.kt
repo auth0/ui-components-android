@@ -74,6 +74,43 @@ class SignupNavigationTest {
         assertThat(form.transitionIdentity).isNotEqualTo(SignupState.Form(draft, SignupKind.Email).transitionIdentity)
     }
 
+    @Test
+    fun `the password - comes after every identifier's code, and the end after it`() {
+        val draft = draft(SignupRoles(listOf(SignupKind.Email, SignupKind.Phone)))
+
+        val password = password(draft)
+
+        assertThat(password.navigationDepth)
+            .isGreaterThan(SignupState.Code(PHONE, CHALLENGE, PhoneDeliveryMethod.TEXT, draft).navigationDepth)
+        assertThat(password.navigationDepth).isLessThan(SignupState.Failed(SignupError.Network).navigationDepth)
+    }
+
+    @Test
+    fun `the password screen keeps one name while it sends, and Try again draws the spinner instead`() {
+        val password = password(draft(SignupRoles(listOf(SignupKind.Email))))
+        val sending = password.copy(request = PasswordRequest(PasswordSending.CreateAccount))
+        val retrying = password.copy(request = PasswordRequest(PasswordSending.CreateAccount, isRetry = true))
+
+        assertThat(sending.transitionIdentity).isEqualTo(password.transitionIdentity)
+        assertThat(retrying.transitionIdentity).isEqualTo(SignupState.Loading.transitionIdentity)
+        assertThat(retrying.navigationDepth).isEqualTo(SignupState.Loading.navigationDepth)
+    }
+
+    @Test
+    fun `the password screen - spins the button that sent the account`() {
+        val password = password(draft(SignupRoles(listOf(SignupKind.Email))))
+
+        fun spinning(sending: PasswordSending?) = password.copy(request = sending?.let(::PasswordRequest))
+            .let { it.isCreating to it.isContinuingWithout }
+
+        assertThat(spinning(null)).isEqualTo(false to false)
+        assertThat(spinning(PasswordSending.CreateAccount)).isEqualTo(true to false)
+        assertThat(spinning(PasswordSending.CreateAccountWithout)).isEqualTo(true to false)
+        assertThat(spinning(PasswordSending.ContinueWithout)).isEqualTo(false to true)
+    }
+
+    private fun password(draft: SignupDraft) = SignupState.Password(draft, rules = emptyList(), isRequired = true)
+
     private fun draft(roles: SignupRoles) = SignupDraft(roles, SignupNext.AskFor(roles.all))
 
     private companion object {

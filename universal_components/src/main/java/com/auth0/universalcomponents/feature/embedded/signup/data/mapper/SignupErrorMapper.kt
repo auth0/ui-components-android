@@ -39,20 +39,24 @@ internal fun StepAnswer.Next.toSignupFailure(): SignupFailure? = when {
     reason == Reason.NONE && (description == INVALID_PHONE || description.rejectedKind() == SignupKind.Phone) ->
         SignupFailure(SignupError.InvalidPhone)
     reason in INVALID_CODE_REASONS -> SignupFailure(SignupError.InvalidCode)
+    reason == Reason.INVALID_PASSWORD -> SignupFailure(SignupError.InvalidPassword)
+    reason == Reason.PASSWORD_REQUIRED -> SignupFailure(SignupError.PasswordRequired)
+    reason == Reason.PASSWORD_NOT_ACCEPTED -> SignupFailure(SignupError.PasswordNotAccepted)
     else -> null
 }
 
 /**
  * Names a failed step in our terms, keeping it as the cause. The SDK ends its session on every failure except a
- * network error or a server error (5xx), so anything else not named here ends the sign-up. The exception is the last
- * step that makes the account: the SDK has already cleared its session before it asks for the tokens, so a network or
- * server error there is retryable on paper, but the retry finds no session and ends the sign-up.
+ * network error, so anything else not named here ends the sign-up. A server error (5xx) ends it too: the server may
+ * have dropped the sign-up as it failed, so the same step would find none. The exception is the last step that makes
+ * the account: the SDK has already cleared its session before it asks for the tokens, so a network error there is
+ * retryable on paper, but the retry finds no session and ends the sign-up.
  */
 internal fun StepAnswer.Failed.toSignupFailure(): SignupFailure {
     val exception = error as? EmbeddedAuthException
         ?: return SignupFailure(SignupError.Unknown(error.message ?: error.javaClass.name), cause = error)
-    // The server failed, not the request, and the session is still there: the same step can be sent again.
-    if (exception.statusCode in SERVER_ERROR_STATUS) return SignupFailure(SignupError.ServerError, cause = exception)
+    // The server failed, and may have dropped the sign-up with it, whatever the error is named.
+    if (exception.statusCode in SERVER_ERROR_STATUS) return SignupFailure(SignupError.Ended, cause = exception)
     // A wrong email or phone number that closed the server's session, named in the server's own words.
     if (exception.error == EmbeddedAuthError.InvalidRequest) {
         exception.description.rejectedKind()?.let {
@@ -63,6 +67,7 @@ internal fun StepAnswer.Failed.toSignupFailure(): SignupFailure {
         EmbeddedAuthError.TooManyAttempts, EmbeddedAuthError.TooManyLogins -> SignupError.TooManyAttempts
         EmbeddedAuthError.TooManyWrongOtpAttempts -> SignupError.TooManyWrongCodes
         EmbeddedAuthError.ChallengeExpired -> SignupError.CodeExpired
+        EmbeddedAuthError.PasswordLeaked -> SignupError.PasswordLeaked
         EmbeddedAuthError.AccessDenied ->
             if (exception.description == TOO_MANY_RESEND_ATTEMPTS) SignupError.TooManyCodesRequested else SignupError.Denied
         EmbeddedAuthError.Network -> SignupError.Network

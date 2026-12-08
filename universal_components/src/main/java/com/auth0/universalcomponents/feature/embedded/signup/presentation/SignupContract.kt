@@ -34,19 +34,24 @@ internal val RESEND_WAIT_SECONDS = CodeCooldown.DEFAULT_WAIT.inWholeSeconds.toIn
 
 /**
  * What one sign-up has collected so far: what it asks for ([roles]), the server's latest word on what comes next
- * ([next]), what the user typed, in sending order, and the kinds already verified.
+ * ([next]), what the user typed, in sending order, and the kinds already verified. [needsPassword] is the server's word,
+ * after an account was asked for without one, that it needs a password: from then on the password is required.
  */
 internal data class SignupDraft(
     val roles: SignupRoles,
     val next: SignupNext,
     val typed: List<SignupIdentifier> = emptyList(),
     val verified: Set<SignupKind> = emptySet(),
+    val needsPassword: Boolean = false,
 ) {
     /** More than one kind is asked for: one form for all of them, and Edit may return to the code it left. */
     val isSeveral: Boolean get() = roles.all.size > 1
 
     /** What was typed and isn't verified yet, in sending order. */
     val pending: List<SignupIdentifier> get() = typed.filter { it.kind !in verified }
+
+    /** Who the account is for: the first identifier verified (required ones come first), else the first typed. */
+    val account: SignupIdentifier? get() = typed.firstOrNull { it.kind in verified } ?: typed.firstOrNull()
 
     fun valueOf(kind: SignupKind): String = typed.firstOrNull { it.kind == kind }?.value.orEmpty()
 }
@@ -66,6 +71,13 @@ internal sealed interface SignupLeftScreen {
         val delivery: PhoneDeliveryMethod?,
         val isExpired: Boolean,
     ) : SignupLeftScreen
+
+    /** The password screen for the account of [identifier], with its [rules] and whether a password is required. */
+    data class Password(
+        override val identifier: SignupIdentifier,
+        val rules: List<PasswordRule>,
+        val isRequired: Boolean,
+    ) : SignupLeftScreen
 }
 
 /** The sign-up screen on show, with everything it draws; the states are mutually exclusive, one per screen. */
@@ -78,11 +90,11 @@ internal sealed interface SignupState {
     data object Loading : SignupState
 
     /**
-     * The account is being created with no code screen to hold the spinner: after "Try again", or when the server
-     * needs nothing more to create it. Back waits, because leaving now would make the account and drop its
-     * credentials.
+     * The account is being created with no screen to hold the spinner: after "Try again", or when the server needs
+     * nothing more to create it. [draft] is what the sign-up collected, for a password the server may still ask for.
+     * Back waits, because leaving now would make the account and drop its credentials.
      */
-    data object Creating : SignupState
+    data class Creating(val draft: SignupDraft) : SignupState
 
     /**
      * Asks for every kind the sign-up needs, each filled with what was last submitted; a verified one can't change.
@@ -128,6 +140,32 @@ internal sealed interface SignupState {
         val isExpired: Boolean = false,
     ) : SignupState
 
+    /**
+     * Every identifier is verified and the server takes a password with the account, under [rules] (none when it sent
+     * none). [isRequired] says whether one must be given; when not, the account can be created without one. The
+     * typed password isn't here: [SignupViewModel] holds it for the field. [request] is the request on its way, if any,
+     * with the password it sent. [error] is the server's word on the password, shown under the field.
+     */
+    data class Password(
+        val draft: SignupDraft,
+        val rules: List<PasswordRule>,
+        val isRequired: Boolean,
+        val request: PasswordRequest? = null,
+        val error: SignupError.Fixable? = null,
+    ) : SignupState {
+        val isSubmitting: Boolean get() = request != null
+        val sending: PasswordSending? get() = request?.sending
+
+        /** Create account spins, also while the account is sent again without the password. */
+        val isCreating: Boolean get() = sending != null && sending != PasswordSending.ContinueWithout
+
+        /** "Continue without password" spins. */
+        val isContinuingWithout: Boolean get() = sending == PasswordSending.ContinueWithout
+
+        /** Sent again by "Try again", so drawn full screen, as "Try again" does for an account. */
+        val isRetrying: Boolean get() = request?.isRetry == true
+    }
+
     /** The account exists and the credentials went to the host. */
     data object Authenticated : SignupState
 
@@ -160,6 +198,32 @@ internal enum class CodePhase {
     SendingNext,
 }
 
+/**
+ * The account request on its way from the password screen: which action sent it, the [password] it carries (null for
+ * none), and whether "Try again" sent it. The password is kept only until the answer comes, so "Try again" after a lost
+ * connection can send it again: the SDK keeps none. A live credential, so [toString] leaves it out.
+ */
+internal data class PasswordRequest(
+    val sending: PasswordSending,
+    val password: String? = null,
+    val isRetry: Boolean = false,
+) {
+    override fun toString(): String = "PasswordRequest($sending, withPassword=${password != null}, isRetry=$isRetry)"
+}
+
+/** The action on the password screen that asked for the account, so it is the one that spins. */
+internal enum class PasswordSending {
+
+    /** Create account, with the typed password. */
+    CreateAccount,
+
+    /** "Continue without password". */
+    ContinueWithout,
+
+    /** Create account again without the password, which the connection doesn't take; Create account goes on spinning. */
+    CreateAccountWithout,
+}
+
 /** Where "Try again" leads from [SignupState.Failed]. */
 internal sealed interface SignupRetry {
 
@@ -167,10 +231,13 @@ internal sealed interface SignupRetry {
     data class ReturnTo(val state: SignupState) : SignupRetry
 
     /** The last code was verified and only the account is missing, so it is created again, without asking for the code. */
-    data object CreateAccount : SignupRetry
+    data class CreateAccount(val draft: SignupDraft) : SignupRetry
 
     /** The code on [from] was verified, but sending the next identifier failed, so it is sent again. */
     data class ContinueAfterVerified(val from: SignupState.Code) : SignupRetry
+
+    /** The account asked for from the password [screen] got no answer, so the same request goes again. */
+    data class ResendPassword(val screen: SignupState.Password, val request: PasswordRequest) : SignupRetry
 
     /** Nothing to go back to: the sign-up opens again. */
     data object Reopen : SignupRetry
@@ -196,13 +263,27 @@ internal sealed interface SignupIntent {
     /** A new code, to the same address as the last and the way the last went. */
     data object Resend : SignupIntent
 
+    /**
+     * Create account on the password screen, with the password as typed. Counts only once it meets every rule. A live
+     * credential, so [toString] leaves it out.
+     */
+    data class SubmitPassword(val password: String) : SignupIntent {
+        override fun toString(): String = "SubmitPassword"
+    }
+
+    /** "Continue without password": the account is created without one. Counts only while a password is optional. */
+    data object ContinueWithoutPassword : SignupIntent
+
     /** The button on the error screen, "Try again" or "Start over". */
     data object Retry : SignupIntent
 
     /** System back, the top-bar arrow, Edit on the code screen, or "Go back" when sign-up is unavailable. */
     data object Back : SignupIntent
 
-    /** The host leaves sign-up: the next [Start] opens a new one. */
+    /**
+     * The host leaves sign-up: the next [Start] opens a new one, unless a code was accepted and the next identifier was
+     * on its way. Then the error screen comes back, and "Try again" goes on ([resumeAfterLeaving]).
+     */
     data object Leave : SignupIntent
 }
 
@@ -248,7 +329,8 @@ internal sealed interface SignupCommand {
     /** Opens a sign-up, which also starts it over. */
     data object Open : SignupCommand
 
-    data class Identify(val identifier: SignupIdentifier) : SignupCommand
+    /** Sends [identifier]; [startsOver] opens a new sign-up for it first, as one already verified has spent its own. */
+    data class Identify(val identifier: SignupIdentifier, val startsOver: Boolean = false) : SignupCommand
 
     /**
      * Sends the code for [challenge], to [identifier], the way [delivery] says (null for an email). A resend is the
@@ -268,7 +350,10 @@ internal sealed interface SignupCommand {
         override fun toString(): String = "Verify"
     }
 
-    data object CreateAccount : SignupCommand
+    /** Creates the account, with [password] or none. A live credential, so [toString] leaves it out. */
+    data class CreateAccount(val password: String? = null) : SignupCommand {
+        override fun toString(): String = "CreateAccount(withPassword=${password != null})"
+    }
 
     /** Waits one second, then counts the resend wait on show down by that many; the reducer decides whether to go on. */
     data object CountDownResend : SignupCommand
@@ -310,6 +395,25 @@ internal val SignupState.isBusy: Boolean
         is SignupState.Form -> isSubmitting
         is SignupState.Delivery -> isSubmitting
         is SignupState.Code -> phase != CodePhase.Ready
-        SignupState.Creating -> true
+        is SignupState.Password -> isSubmitting
+        is SignupState.Creating -> true
         else -> false
+    }
+
+/**
+ * The typed password may be held: the password screen is on show, or the error screen over it sends it again with Try
+ * again. Anywhere else it is dropped.
+ */
+internal val SignupState.keepsPassword: Boolean
+    get() = this is SignupState.Password || (this is SignupState.Failed && retry is SignupRetry.ResendPassword)
+
+/**
+ * What "Try again" does when the screen went away while the next identifier was sent after a code was accepted: the
+ * code can't be undone, so it goes on from there. Null for anything else, which a new sign-up replaces. That includes
+ * the account on its way: its request finishes without the screen and ends the SDK's session, so it can't be sent again.
+ */
+internal val SignupState.resumeAfterLeaving: SignupRetry?
+    get() = when {
+        this is SignupState.Code && phase == CodePhase.SendingNext -> SignupRetry.ContinueAfterVerified(this)
+        else -> null
     }

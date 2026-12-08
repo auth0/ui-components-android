@@ -10,6 +10,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import io.mockk.mockk
 import org.junit.Test
 
@@ -29,7 +30,7 @@ class SignupReducerTest {
 
     @Test
     fun `start - already started - changes nothing, however far it got`() {
-        listOf(SignupState.Loading, SignupState.Creating, entry(), code(), SignupState.Authenticated).forEach { state ->
+        listOf(SignupState.Loading, CREATING, entry(), code(), SignupState.Authenticated).forEach { state ->
             val update = reducer.handleIntent(state, SignupIntent.Start)
 
             assertThat(update.state).isEqualTo(state)
@@ -64,8 +65,8 @@ class SignupReducerTest {
 
         val update = reducer.handleOutcome(SignupState.Loading, opened)
 
-        assertThat(update.state).isEqualTo(SignupState.Creating)
-        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
+        assertThat(update.state).isEqualTo(CREATING)
+        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount())
     }
 
     @Test
@@ -231,6 +232,16 @@ class SignupReducerTest {
     }
 
     @Test
+    fun `code check failed - the server failed - offers only start over`() {
+        val update = reducer.handleOutcome(
+            code(phase = CodePhase.Verifying),
+            SignupOutcome.RequestFailed(SignupError.Ended),
+        )
+
+        assertThat(update.state).isEqualTo(SignupState.Failed(SignupError.Ended, retry = null))
+    }
+
+    @Test
     fun `entry failed - the request never arrived - try again returns to the entry with what was typed`() {
         val update = reducer.handleOutcome(
             entry(value = ADDRESS, isSubmitting = true),
@@ -302,7 +313,7 @@ class SignupReducerTest {
 
         val verified = verifying.draft.copy(next = SignupNext.ReadyToCreate(), verified = setOf(SignupKind.Email))
         assertThat(update.state).isEqualTo(verifying.copy(draft = verified))
-        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
+        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount())
     }
 
     @Test
@@ -450,7 +461,7 @@ class SignupReducerTest {
     fun `account created - while creating it with no code screen - signs in`() {
         val credentials = mockk<Credentials>()
 
-        val update = reducer.handleOutcome(SignupState.Creating, SignupOutcome.AccountCreated(credentials))
+        val update = reducer.handleOutcome(CREATING, SignupOutcome.AccountCreated(credentials))
 
         assertThat(update.effect).isEqualTo(SignupEffect.AccountCreated(credentials))
     }
@@ -472,13 +483,14 @@ class SignupReducerTest {
             SignupOutcome.CreateFailed(SignupError.Network),
         )
 
-        assertThat(update.state).isEqualTo(SignupState.Failed(SignupError.Network, SignupRetry.CreateAccount))
+        assertThat(update.state)
+            .isEqualTo(SignupState.Failed(SignupError.Network, SignupRetry.CreateAccount(code().draft)))
     }
 
     @Test
     fun `create failed - refused, or the tenant wants more - offers only start over`() {
         listOf(SignupError.Denied, SignupError.MoreStepsRequired, SignupError.Ended).forEach { error ->
-            val update = reducer.handleOutcome(SignupState.Creating, SignupOutcome.CreateFailed(error))
+            val update = reducer.handleOutcome(CREATING, SignupOutcome.CreateFailed(error))
 
             assertThat(update.state).isEqualTo(SignupState.Failed(error, retry = null))
         }
@@ -522,12 +534,12 @@ class SignupReducerTest {
     @Test
     fun `try again - to creating the account - shows the busy spinner and creates it`() {
         val update = reducer.handleIntent(
-            SignupState.Failed(SignupError.Network, SignupRetry.CreateAccount),
+            SignupState.Failed(SignupError.Network, CREATE_AGAIN),
             SignupIntent.Retry,
         )
 
-        assertThat(update.state).isEqualTo(SignupState.Creating)
-        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
+        assertThat(update.state).isEqualTo(CREATING)
+        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount())
     }
 
     @Test
@@ -545,7 +557,7 @@ class SignupReducerTest {
 
     @Test
     fun `try again - from any other screen - is dropped`() {
-        listOf(entry(), code(), SignupState.Loading, SignupState.Creating, SignupState.Unavailable).forEach { state ->
+        listOf(entry(), code(), SignupState.Loading, CREATING, SignupState.Unavailable).forEach { state ->
             val update = reducer.handleIntent(state, SignupIntent.Retry)
 
             assertThat(update.state).isEqualTo(state)
@@ -572,7 +584,7 @@ class SignupReducerTest {
             entry(isSubmitting = true),
             code(phase = CodePhase.Verifying),
             code(phase = CodePhase.Resending),
-            SignupState.Creating,
+            CREATING,
         ).forEach { state ->
             val update = reducer.handleIntent(state, SignupIntent.Back)
 
@@ -583,7 +595,7 @@ class SignupReducerTest {
 
     @Test
     fun `back - while the account is created again after try again - is ignored, so its credentials aren't dropped`() {
-        val failed = SignupState.Failed(SignupError.Network, SignupRetry.CreateAccount)
+        val failed = SignupState.Failed(SignupError.Network, CREATE_AGAIN)
         val creating = reducer.handleIntent(failed, SignupIntent.Retry).state
 
         val update = reducer.handleIntent(creating, SignupIntent.Back)
@@ -614,18 +626,37 @@ class SignupReducerTest {
     // region leave, and the wait
 
     @Test
-    fun `leave - from anywhere - goes back to the start and stops the work`() {
+    fun `leave - with no code accepted on its way - goes back to the start and stops the work`() {
         listOf(
             entry(isSubmitting = true),
             code(),
+            code(phase = CodePhase.Verifying),
             SignupState.Authenticated,
             SignupState.Loading,
-            SignupState.Creating,
         ).forEach { state ->
             val update = reducer.handleIntent(state, SignupIntent.Leave)
 
             assertThat(update.state).isEqualTo(SignupState.Idle)
             assertThat(update.commands).containsExactly(SignupCommand.CancelWork)
+        }
+    }
+
+    @Test
+    fun `leave - with the account on its way - starts over, since the request ends the session without the screen`() {
+        val accepted = code(phase = CodePhase.Verifying).let {
+            it.copy(draft = it.draft.copy(verified = setOf(SignupKind.Email)))
+        }
+        val sendingPassword = SignupState.Password(
+            CREATING.draft,
+            rules = emptyList(),
+            isRequired = true,
+            request = PasswordRequest(PasswordSending.CreateAccount, "sunrise42"),
+        )
+        listOf(CREATING, accepted, sendingPassword).forEach { state ->
+            val left = reducer.handleIntent(state, SignupIntent.Leave)
+
+            assertWithMessage("$state").that(left.state).isEqualTo(SignupState.Idle)
+            assertThat(left.commands).containsExactly(SignupCommand.CancelWork)
         }
     }
 
@@ -674,7 +705,7 @@ class SignupReducerTest {
             entry(),
             SignupState.Idle,
             SignupState.Failed(SignupError.Ended),
-            SignupState.Failed(SignupError.Network, SignupRetry.CreateAccount),
+            SignupState.Failed(SignupError.Network, CREATE_AGAIN),
             SignupState.Failed(SignupError.Network, SignupRetry.ReturnTo(entry(value = ADDRESS))),
         ).forEach { state ->
             val update = reducer.handleSecondsPassed(state, seconds = 1)
@@ -1161,5 +1192,7 @@ class SignupReducerTest {
         val PHONE = SignupIdentifier(SignupKind.Phone, NUMBER)
         val BOTH_WAYS = SignupChallenge(1, MASKED_NUMBER, listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))
         val EMAIL_ROLES = SignupRoles(listOf(SignupKind.Email))
+        val CREATING = SignupState.Creating(SignupDraft(EMAIL_ROLES, SignupNext.ReadyToCreate()))
+        val CREATE_AGAIN = SignupRetry.CreateAccount(CREATING.draft)
     }
 }

@@ -82,8 +82,12 @@ internal sealed interface SignupNext {
     /**
      * Every required identifier is verified: the account can be created. [stillAskedFor] are the kinds the server would
      * still take an entry for, so an optional one the user already typed is sent before the account is created.
+     * [password] is the password the server takes with the account; null when it takes none.
      */
-    data class ReadyToCreate(val stillAskedFor: List<SignupKind> = emptyList()) : SignupNext
+    data class ReadyToCreate(
+        val stillAskedFor: List<SignupKind> = emptyList(),
+        val password: PasswordPolicy? = null,
+    ) : SignupNext
 
     /** The server asks for nothing this flow can give. */
     data object NothingToDo : SignupNext

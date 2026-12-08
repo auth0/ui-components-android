@@ -41,7 +41,7 @@ class SignupMenuFlowTest {
         update = reducer.handleIntent(update.state, SignupIntent.SubmitCode(CODE))
         update = reducer.handleOutcome(update.state, verified(roles, listOf(confirmSignup())))
 
-        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
+        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount())
     }
 
     @Test
@@ -60,7 +60,7 @@ class SignupMenuFlowTest {
         update = reducer.handleIntent(update.state, SignupIntent.SubmitCode(CODE))
         update = reducer.handleOutcome(update.state, verified(roles, listOf(confirmSignup())))
 
-        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount)
+        assertThat(update.commands).containsExactly(SignupCommand.CreateAccount())
     }
 
     private fun open(roles: SignupRoles, menu: List<NextAction>): SignupUpdate = reducer.handleOutcome(

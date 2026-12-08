@@ -439,7 +439,9 @@ fun CreateAccountScreen(
 - The server decides what it asks for. A connection that requires something this screen can't ask for, such as a username, shows "Sign-up isn't available".
 - If the email already has an account, the server signs that user in, and `onAuthenticated` is called the same way.
 - A wrong code stays on the code screen. Too many wrong codes, or too many codes requested, end the sign-up with **Start over**.
+- A lost connection shows **Try again**, which sends the same step again. A server error (5xx) ends the sign-up with **Start over**, at any step: the server drops the sign-up when it fails, so the same step would find none.
 - Back calls `onExit` from the first screen, and from the loading, error and success screens.
+- When your app takes the sign-up screen away while the account is being created after a verified code, the sign-up starts over the next time it opens: the request may still have created the account, and signing up again with the same email or phone number signs that user in.
 
 ### Sign up with a Phone Number
 
@@ -457,10 +459,26 @@ When the connection asks for an email and a phone number, the same `EmbeddedSign
 - A verified identifier stays on the form as a read-only field under its own label, and is never sent again. A screen reader says it is verified.
 - **Edit**, and Back, on a code screen return to the form with what was typed. When the value being verified is unchanged, **Continue** returns to its code screen without sending a new code, which would cancel the one already sent.
 - A phone's code that timed out, after another identifier was verified, ends the sign-up with **Start over**: a new code would start the sign-up again and lose the verified one.
-- When the first code is verified and the other identifier's screen comes next (the screen that asks how to get its code, its code screen, or an entry screen the server asks for), a toast at the top says "Email verified" (or "Phone number verified") over it. There is none when the code creates the account at once, when the form comes back to fix a value, or with one identifier. To change the words, declare strings with the names `embedded_signup_toast_email_verified` and `embedded_signup_toast_phone_verified`.
+- When a code is verified and another screen comes next (the screen that asks how to get the other identifier's code, its code screen, an entry screen the server asks for, or the password screen), a toast at the top says "Email verified" (or "Phone number verified") over it. There is none when the code creates the account at once, or when the form comes back to fix a value. To change the words, declare strings with the names `embedded_signup_toast_email_verified` and `embedded_signup_toast_phone_verified`.
 - The form shows `entry.messages.signUpTitle` ("Create your account") as a plain title, with no logo and no "Log in" link, so a custom `entry.layout` doesn't apply to it.
 
 **Upgrading from an earlier version.** A connection that requires two identifiers used to show "Sign-up isn't available" and now signs users up. A connection with a required identifier and an optional one used to ask for the required one only, and now shows the form with both fields. The sign-up code screens now read "Verify your email" or "Verify your phone number", with the field "Email verification code" or "Phone verification code", instead of the login's words. To change them, declare strings with the names `embedded_signup_code_title_email`, `embedded_signup_code_title_phone`, `embedded_signup_code_label_email` and `embedded_signup_code_label_phone`; a string you declared as `embedded_login_code_title` or `embedded_login_code_label` no longer applies to sign-up.
+
+### Sign up with a Password
+
+When the connection collects a password at sign-up, the same `EmbeddedSignupScreen` asks for one after the email or phone number is verified, on a "Create a password" screen for that email or number. Nothing changes in your code. Whether the password is required or optional is set on the connection.
+
+- The screen lists the rules the server sends ("At least 8 characters", "A lowercase letter", "A number" …), each ticked as the user types; a screen reader says "All requirements met" once the last one is. **Create account** is on once every rule is met. The server checks its whole password policy, so a password that meets these rules can still be refused: it then stays in the field with "This password isn't allowed. Choose a different one.", and the user can change it and try again.
+- When the password is optional, the field reads "Password (Optional)" and **Continue without password** creates the account without one. When the server then says the account needs one, the password becomes required, with "A password is required to create your account."
+- The password comes once every email or phone number the user entered is verified: with an optional phone number left empty, right after the email.
+- The password screen opens with a toast that says "Email verified" (or "Phone number verified") for the code just verified.
+- Back returns to the entry screen (or to the form, with two identifiers) with what was typed; the password is dropped. **Continue** with nothing changed returns to the password screen without sending anything. Another email or phone number starts a new sign-up for it, since the code of the verified one is used up.
+- A lost connection while the account is created shows **Try again**, which sends the same request again, with the same password.
+- A connection that takes no password after all gets the account request once more without it.
+- A password found in a data breach ([Breached Password Detection](https://auth0.com/docs/secure/attack-protection/breached-password-detection)) ends the sign-up with "This password appeared in a data breach and can't be used. Start again and choose a different one."
+- What is typed is kept through a rotation, in memory only: it is never saved, and it is dropped once the account is created, or the sign-up ends or is left. Only the lost-connection error screen keeps it, so its **Try again** can send the same request.
+
+**Upgrading from an earlier version.** A connection that requires a password used to fail at the end of the sign-up with "We couldn't finish creating your account", and now asks for the password.
 
 ### Say "Account created" on Your Next Screen
 

@@ -4,6 +4,8 @@ import com.auth0.android.embedded.authorize.EmbeddedCapability
 import com.auth0.android.embedded.authorize.IdentifierType
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
+import com.auth0.android.embedded.authorize.SignupPassword
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.PasswordPolicy
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
@@ -92,12 +94,14 @@ internal data class SignupMenu(
     val challenges: Map<SignupKind, SignupChallenge>,
     /** Every required identifier is verified: the account can be created. */
     val canConfirm: Boolean,
+    /** The password the server takes with the account; null when it takes none. */
+    val password: PasswordPolicy? = null,
 ) {
     fun challengeFor(kind: SignupKind): SignupChallenge? = challenges[kind]
 
     val next: SignupNext
         get() = when {
-            canConfirm -> SignupNext.ReadyToCreate(stillAskedFor = askedFor)
+            canConfirm -> SignupNext.ReadyToCreate(stillAskedFor = askedFor, password = password)
             askedFor.isNotEmpty() -> SignupNext.AskFor(askedFor)
             else -> SignupNext.NothingToDo
         }
@@ -109,6 +113,7 @@ internal data class SignupMenu(
  */
 internal fun List<NextAction>.toSignupMenu(required: List<SignupKind> = emptyList()): SignupMenu {
     val actions = this
+    val confirm = actions.filterIsInstance<NextAction.ConfirmSignup>().firstOrNull()
     return SignupMenu(
         askedFor = SignupKind.entries.filter { kind -> actions.any { it.asksFor(kind) } }.sortedBy { it !in required },
         challenges = buildMap {
@@ -117,6 +122,13 @@ internal fun List<NextAction>.toSignupMenu(required: List<SignupKind> = emptyLis
                 action.toSignupChallenge()?.let { (kind, challenge) -> if (kind !in this) put(kind, challenge) }
             }
         },
-        canConfirm = actions.any { it is NextAction.ConfirmSignup },
+        canConfirm = confirm != null,
+        password = confirm?.password?.toPasswordPolicy(),
     )
 }
+
+private fun SignupPassword.toPasswordPolicy() = PasswordPolicy(
+    isRequired = required,
+    minLength = complexity.minLength.coerceAtLeast(0),
+    characterTypes = complexity.characterTypes.distinct(),
+)

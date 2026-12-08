@@ -87,7 +87,8 @@ internal fun SignupPasswordScreen(
         pageDescription = {
             FlowScreenHeader(
                 title = stringResource(R.string.embedded_signup_password_title),
-                subtitle = stringResource(R.string.embedded_signup_password_subtitle, account),
+                subtitle = account.takeIf { it.isNotBlank() }
+                    ?.let { stringResource(R.string.embedded_signup_password_subtitle, it) },
             )
         },
         content = {

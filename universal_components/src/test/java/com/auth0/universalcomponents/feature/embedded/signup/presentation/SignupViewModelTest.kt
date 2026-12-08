@@ -2,6 +2,7 @@ package com.auth0.universalcomponents.feature.embedded.signup.presentation
 
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.result.Credentials
+import com.auth0.universalcomponents.data.embeddedauth.passwordPolicy
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
@@ -157,8 +158,8 @@ class SignupViewModelTest {
         startAtCode()
         viewModel.send(SignupIntent.SubmitCode(CODE))
         advanceUntilIdle()
-        assertThat(viewModel.state.value)
-            .isEqualTo(SignupState.Failed(SignupError.Network, SignupRetry.CreateAccount))
+        val failed = viewModel.state.value as SignupState.Failed
+        assertThat(failed.retry).isInstanceOf(SignupRetry.CreateAccount::class.java)
         viewModel.send(SignupIntent.Retry)
         advanceUntilIdle()
 
@@ -374,6 +375,89 @@ class SignupViewModelTest {
     }
 
     /** An email and a phone, both required: the email's code is checked first, and the phone's second. */
+    @Test
+    fun `a password sign-up - the typed password goes with the account, then is dropped`() = runTest {
+        coEvery { repository.verify(CODE) } returns
+            Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate(password = passwordPolicy())))
+        coEvery { repository.createAccount(PASSWORD) } returns Result.Success(credentials)
+        val effects = collectEffects()
+        startAtCode()
+        viewModel.send(SignupIntent.SubmitCode(CODE))
+        advanceUntilIdle()
+        assertThat(viewModel.state.value).isInstanceOf(SignupState.Password::class.java)
+
+        viewModel.onPasswordTyped(PASSWORD)
+        viewModel.send(SignupIntent.SubmitPassword(PASSWORD))
+        assertThat(viewModel.typedPassword).isEqualTo(PASSWORD)
+        advanceUntilIdle()
+
+        assertThat(effects).containsExactly(
+            SignupEffect.Verified(SignupKind.Email),
+            SignupEffect.AccountCreated(credentials),
+        ).inOrder()
+        assertThat(viewModel.typedPassword).isEmpty()
+        coVerify(exactly = 1) { repository.createAccount(PASSWORD) }
+    }
+
+    @Test
+    fun `a password sign-up - the password checked is the one sent, even when the field was never written`() = runTest {
+        coEvery { repository.verify(CODE) } returns
+            Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate(password = passwordPolicy())))
+        coEvery { repository.createAccount(PASSWORD) } returns Result.Success(credentials)
+        startAtCode()
+        viewModel.send(SignupIntent.SubmitCode(CODE))
+        advanceUntilIdle()
+
+        viewModel.send(SignupIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { repository.createAccount(PASSWORD) }
+        assertThat(viewModel.state.value).isEqualTo(SignupState.Authenticated)
+    }
+
+    @Test
+    fun `a password sign-up - refused, the password stays, and leaving drops it`() = runTest {
+        coEvery { repository.verify(CODE) } returns
+            Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate(password = passwordPolicy())))
+        coEvery { repository.createAccount(PASSWORD) } returns failure(SignupError.InvalidPassword)
+        startAtCode()
+        viewModel.send(SignupIntent.SubmitCode(CODE))
+        advanceUntilIdle()
+
+        viewModel.onPasswordTyped(PASSWORD)
+        viewModel.send(SignupIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+        assertThat((viewModel.state.value as SignupState.Password).error).isEqualTo(SignupError.InvalidPassword)
+        assertThat(viewModel.typedPassword).isEqualTo(PASSWORD)
+
+        viewModel.send(SignupIntent.Leave)
+
+        assertThat(viewModel.typedPassword).isEmpty()
+    }
+
+    @Test
+    fun `a password sign-up - a lost connection, then Try again sends the same password again`() = runTest {
+        coEvery { repository.verify(CODE) } returns
+            Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate(password = passwordPolicy())))
+        coEvery { repository.createAccount(PASSWORD) } returnsMany
+            listOf(failure(SignupError.Network), Result.Success(credentials))
+        startAtCode()
+        viewModel.send(SignupIntent.SubmitCode(CODE))
+        advanceUntilIdle()
+        viewModel.onPasswordTyped(PASSWORD)
+        viewModel.send(SignupIntent.SubmitPassword(PASSWORD))
+        advanceUntilIdle()
+        assertThat(viewModel.state.value).isInstanceOf(SignupState.Failed::class.java)
+        assertThat(viewModel.typedPassword).isEqualTo(PASSWORD)
+
+        viewModel.send(SignupIntent.Retry)
+        advanceUntilIdle()
+
+        assertThat(viewModel.state.value).isEqualTo(SignupState.Authenticated)
+        coVerify(exactly = 2) { repository.createAccount(PASSWORD) }
+        assertThat(viewModel.typedPassword).isEmpty()
+    }
+
     private fun twoRequired() {
         val roles = SignupRoles(listOf(SignupKind.Email, SignupKind.Phone))
         coEvery { repository.open() } returns Result.Success(SignupOpened(roles, SignupNext.AskFor(roles.all)))
@@ -436,6 +520,7 @@ class SignupViewModelTest {
     private companion object {
         const val ADDRESS = "jane@example.com"
         const val CODE = "123456"
+        const val PASSWORD = "sunrise42"
         val IDENTIFIER = SignupIdentifier(SignupKind.Email, ADDRESS)
         val CHALLENGE = SignupChallenge(index = 1)
         val PHONE = SignupIdentifier(SignupKind.Phone, "+15551234567")
