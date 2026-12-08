@@ -439,8 +439,9 @@ fun CreateAccountScreen(
 - The server decides what it asks for. A connection that requires something this screen can't ask for, such as a username, shows "Sign-up isn't available".
 - If the email already has an account, the server signs that user in, and `onAuthenticated` is called the same way.
 - A wrong code stays on the code screen. Too many wrong codes, or too many codes requested, end the sign-up with **Start over**.
+- A lost connection shows **Try again**, which sends the same step again. A server error (5xx) ends the sign-up with **Start over**, at any step: the server drops the sign-up when it fails, so the same step would find none.
 - Back calls `onExit` from the first screen, and from the loading, error and success screens.
-- When your app takes the sign-up screen away while the account is being created after a verified code, the sign-up comes back on "Something went wrong. Please try again." and **Try again** goes on from there, without asking for the code again.
+- When your app takes the sign-up screen away while the account is being created after a verified code, the sign-up starts over the next time it opens: the request may still have created the account, and signing up again with the same email or phone number signs that user in.
 
 ### Sign up with a Phone Number
 
@@ -476,7 +477,6 @@ When the connection collects a password at sign-up, the same `EmbeddedSignupScre
 - A connection that takes no password after all gets the account request once more without it.
 - A password found in a data breach ([Breached Password Detection](https://auth0.com/docs/secure/attack-protection/breached-password-detection)) ends the sign-up with "This password appeared in a data breach and can't be used. Start again and choose a different one."
 - What is typed is kept through a rotation, in memory only: it is never saved, and it is dropped once the account is created, or the sign-up ends or is left. Only the lost-connection error screen keeps it, so its **Try again** can send the same request.
-- A sign-up left while the account is being created starts over the next time it opens: the request may still have created the account, and signing up again with the same email or phone number signs that user in.
 
 **Upgrading from an earlier version.** A connection that requires a password used to fail at the end of the sign-up with "We couldn't finish creating your account", and now asks for the password.
 
