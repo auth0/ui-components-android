@@ -36,17 +36,23 @@ internal sealed interface EmbeddedLoginError {
     /** A password was asked for, but the server no longer offers one: only a code is left. */
     data object PasswordNotAvailable : EmbeddedLoginError
 
+    /** What went wrong with the passkey button; each says so in words of its own. */
+    sealed interface Passkey : EmbeddedLoginError
+
     /** The device has no passkey for this sign-in. */
-    data object NoPasskey : EmbeddedLoginError
+    data object NoPasskey : Passkey
 
     /** Nothing on this device can show the passkey sheet (no credential provider, say), so trying again can't help. */
-    data object PasskeyUnavailable : EmbeddedLoginError
+    data object PasskeyUnavailable : Passkey
 
     /** The server's new sign-in no longer offers a passkey, so the button has nothing to open. */
-    data object PasskeyNotOffered : EmbeddedLoginError
+    data object PasskeyNotOffered : Passkey
+
+    /** The connection dropped while the passkey sign-in was on its way. The next try gets a new challenge. */
+    data object PasskeyConnectionLost : Passkey
 
     /** The passkey didn't work: the system sheet failed, or the server rejected it or its answer couldn't be sent. */
-    data object PasskeyFailed : EmbeddedLoginError
+    data object PasskeyFailed : Passkey
 
     /** The server has nothing left to ask for, yet the sign-in isn't done. */
     data object NoNextSteps : EmbeddedLoginError

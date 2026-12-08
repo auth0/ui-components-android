@@ -385,7 +385,7 @@ class EmbeddedSignupRepositoryImplTest {
     @Test
     fun `sendCode - too many codes requested - fails with it`() = runTest {
         every { client.challengeEmail(any()) } returns
-            failingWith(EmbeddedAuthError.AccessDenied, description = "too_many_resend_attempts")
+            failingWith(EmbeddedAuthError.TooManyResendAttempts)
 
         assertThat(repository.sendCode(SignupChallenge(index = 0), delivery = null).failure().error)
             .isEqualTo(SignupError.TooManyCodesRequested)
@@ -556,7 +556,7 @@ class EmbeddedSignupRepositoryImplTest {
     fun `replaceExpiredCode - the new code can't be sent - fails with the reason`() = runTest {
         phoneSignup()
         every { client.challengePhone(any(), any()) } returns
-            failingWith(EmbeddedAuthError.AccessDenied, description = "too_many_resend_attempts")
+            failingWith(EmbeddedAuthError.TooManyResendAttempts)
 
         assertThat(repository.replaceExpiredCode(PHONE_NUMBER, PhoneDeliveryMethod.TEXT).failure().error)
             .isEqualTo(SignupError.TooManyCodesRequested)

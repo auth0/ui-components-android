@@ -161,6 +161,20 @@ class SignupPasswordTest {
         }
     }
 
+    @Test
+    fun `a password refused though none was sent, after the code or after try again - ends the sign-up`() {
+        val afterCode = Journey().open(EMAIL_ONLY).submit(EMAIL).emailCodeSent().verify(SignupNext.ReadyToCreate())
+        val afterTryAgain = Journey().open(EMAIL_ONLY).submit(EMAIL).emailCodeSent().verify(SignupNext.ReadyToCreate())
+        afterTryAgain.outcome(SignupOutcome.CreateFailed(SignupError.Network))
+        afterTryAgain.intent(SignupIntent.Retry)
+
+        listOf(afterCode, afterTryAgain).forEach { journey ->
+            journey.outcome(SignupOutcome.CreateFailed(SignupError.PasswordNotAccepted))
+
+            assertThat(journey.state).isEqualTo(SignupState.Failed(SignupError.Ended))
+        }
+    }
+
     // endregion
 
     // region on the screen

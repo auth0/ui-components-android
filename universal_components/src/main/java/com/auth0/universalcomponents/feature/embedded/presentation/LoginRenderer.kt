@@ -384,11 +384,7 @@ internal fun EmbeddedLoginError.text(method: LoginOption = LoginOption.EmailOtp)
     EmbeddedLoginError.PasswordLeaked -> stringResource(R.string.embedded_login_error_password_leaked)
     EmbeddedLoginError.PasswordNotAvailable -> stringResource(R.string.embedded_login_error_password_not_available)
     EmbeddedLoginError.NoNextSteps -> stringResource(R.string.embedded_login_error_no_next_steps)
-    EmbeddedLoginError.NoPasskey -> stringResource(R.string.embedded_login_error_no_passkey)
-    EmbeddedLoginError.PasskeyUnavailable -> stringResource(R.string.embedded_login_error_passkey_unavailable)
-    // The button is hidden when this happens; the words are only a safe fallback.
-    EmbeddedLoginError.PasskeyFailed, EmbeddedLoginError.PasskeyNotOffered ->
-        stringResource(R.string.embedded_login_error_passkey_failed)
+    is EmbeddedLoginError.Passkey -> stringResource(message)
     is EmbeddedLoginError.InvalidIdentifier -> stringResource(
         if (this.method == LoginOption.PhoneOtp) {
             R.string.embedded_login_error_invalid_phone_format
@@ -401,6 +397,16 @@ internal fun EmbeddedLoginError.text(method: LoginOption = LoginOption.EmailOtp)
     is EmbeddedLoginError.MfaRequired,
     is EmbeddedLoginError.Unknown -> stringResource(R.string.embedded_login_error_generic)
 }
+
+/** The words for a passkey problem. */
+private val EmbeddedLoginError.Passkey.message: Int
+    get() = when (this) {
+        EmbeddedLoginError.NoPasskey -> R.string.embedded_login_error_no_passkey
+        EmbeddedLoginError.PasskeyUnavailable -> R.string.embedded_login_error_passkey_unavailable
+        EmbeddedLoginError.PasskeyNotOffered -> R.string.embedded_login_error_passkey_not_offered
+        EmbeddedLoginError.PasskeyConnectionLost -> R.string.embedded_login_error_passkey_connection_lost
+        EmbeddedLoginError.PasskeyFailed -> R.string.embedded_login_error_passkey_failed
+    }
 
 /** Only a new code helps: the one on the screen can't be checked any more, however much the user retypes it. */
 internal val EmbeddedLoginError.needsNewCode: Boolean

@@ -90,7 +90,14 @@ internal fun LoginRenderingHost(
             back = onBack,
             mfa = mfa,
             typedPassword = viewModel.typedPassword,
-            onSignUp = if (offersSignUp) ({ currentOnSignUp?.invoke() }) else null,
+            onSignUp = if (offersSignUp) {
+                {
+                    viewModel.send(LoginIntent.OpenSignUp)
+                    currentOnSignUp?.invoke()
+                }
+            } else {
+                null
+            },
         )
     }
     // The typed password goes with its screen. A rotation draws the same screen again, so it keeps it.

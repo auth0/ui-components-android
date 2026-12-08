@@ -390,10 +390,11 @@ internal class SignupReducer {
             val screen = SignupState.Password(draft.copy(needsPassword = true), emptyList(), isRequired = true)
             return SignupUpdate(screen, effect = state.notice())
         }
-        val failed = if (error is SignupError.Transient) {
-            SignupState.Failed(error, SignupRetry.CreateAccount(draft))
-        } else {
-            SignupState.Failed(error)
+        val failed = when (error) {
+            is SignupError.Transient -> SignupState.Failed(error, SignupRetry.CreateAccount(draft))
+            // No password was sent, so there is nothing to leave out: the sign-up can't be finished.
+            SignupError.PasswordNotAccepted -> SignupState.Failed(SignupError.Ended)
+            else -> SignupState.Failed(error)
         }
         return SignupUpdate(failed)
     }

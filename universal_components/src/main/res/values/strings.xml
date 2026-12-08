@@ -108,7 +108,7 @@
     <string name="embedded_login_continue_with_phone">Continue with Phone</string>
     <string name="embedded_login_continue_with_email">Continue with Email</string>
     <string name="embedded_login_continue_with_username">Continue with Username</string>
-    <string name="embedded_login_continue_with_passkey">Continue with Passkey</string>
+    <string name="embedded_login_continue_with_passkey">Continue with passkey</string>
     <string name="embedded_login_or">OR</string>
     <string name="embedded_login_phone_title">Enter your phone number to get started</string>
     <string name="embedded_login_username_title">Enter your username to get started</string>
@@ -169,6 +169,8 @@
     <string name="embedded_login_error_no_passkey">We couldn\'t find a passkey on this device. Log in another way.</string>
     <string name="embedded_login_error_passkey_unavailable">Passkeys aren\'t available on this device. Log in another way.</string>
     <string name="embedded_login_error_passkey_failed">We couldn\'t log you in with your passkey. Try again or log in another way.</string>
+    <string name="embedded_login_error_passkey_not_offered">Passkey sign-in isn\'t available right now. Please log in another way.</string>
+    <string name="embedded_login_error_passkey_connection_lost">Check your connection and try again.</string>
     <string name="embedded_entry_login_or_sign_up_title">Log in or sign up</string>
     <string name="embedded_entry_sign_up_title">Create your account</string>
     <string name="embedded_entry_sign_up_prompt">Don’t have an account?</string>

@@ -588,18 +588,20 @@ Not included: **Forgot password**, and password-manager autofill.
 
 ### Sign in with a Passkey
 
-When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with Passkey** as the first button under **OR** on the first screen, above the other ways in. Nothing changes in your code: the screens follow what the tenant offers.
+When the connection offers passkeys, `EmbeddedLoginScreen` adds **Continue with passkey** as the first button under **OR** on the first screen, above the other ways in. Nothing changes in your code: the screens follow what the tenant offers.
 
 Passkey sign-in needs **Auth0.Android `5.0.0-beta.5` or later**, which also adds PKCE.
 
-- **The passkey says who the user is,** so nothing is typed first. A tap asks the server for a new challenge and opens the system passkey sheet. The passkey the user picks signs them in, or moves into MFA when the tenant asks for a second factor.
-- **Closing the sheet** returns to the first screen as it was, with no error. So does a dismissed fingerprint or face prompt that the device reports as "not allowed".
+- **The passkey says who the user is,** so nothing is typed first. A tap opens the system passkey sheet with the challenge the server offered. The passkey the user picks signs them in, or moves into MFA when the tenant asks for a second factor. Back from MFA shows the first screen again, with the email, phone number or username typed before, if any.
+- **Closing the sheet** changes nothing: the first screen is as it was, an error already on it included. So does a dismissed fingerprint or face prompt that the device reports as "not allowed". The next tap uses the same challenge.
 - **Turning the phone** while the challenge is on its way changes nothing: the sheet opens afterwards, with the screen the user is on. Turning it while the sheet is open cancels that sign-in, and the first screen comes back as it was.
 - **No passkey on the device** shows "We couldn't find a passkey on this device. Log in another way." under the button.
-- **A device that can't do passkeys** (no credential provider, or passkeys not supported) loses the passkey button, and "Passkeys aren't available on this device. Log in another way." shows in its place. Trying again can't help there, so the button stays away for as long as this sign-in lasts, rotations included. It comes back only with a new sign-in: when the Activity or navigation destination that holds `EmbeddedLoginScreen` is finished and opened again, or when its connection, preference or sign-up setting changes.
-- **A passkey that fails,** on the device or on the server, shows "We couldn't log you in with your passkey. Try again or log in another way." under the button. The next tap starts again with a new challenge. An email, phone number or username typed instead opens a new sign-in.
-- **A tenant that stops offering passkeys** between the first screen and a tap removes the button.
-- **Other failures** (no network, for example) go full screen, and **Try again** returns to the first screen.
+- **A device that can't do passkeys** (no credential provider, or passkeys not supported) loses the passkey button, and "Passkeys aren't available on this device. Log in another way." shows under the field. Trying again can't help there, so the button stays away for as long as this sign-in lasts, rotations included. It comes back only with a new sign-in: when the Activity or navigation destination that holds `EmbeddedLoginScreen` is finished and opened again, or when its connection, preference or sign-up setting changes.
+- **A passkey that fails,** on the device or on the server, shows "We couldn't log you in with your passkey. Try again or log in another way." under the button. The next tap uses the server's new challenge, or opens a new sign-in when there is none. An email, phone number or username typed instead opens a new sign-in.
+- **A lost connection** shows "Check your connection and try again." under the button. The next tap gets a new challenge.
+- **Too many attempts** shows under the field, and goes once the user types.
+- **A tenant that stops offering passkeys** between the first screen and a tap removes the button, and "Passkey sign-in isn't available right now. Please log in another way." shows under the field.
+- **Other failures** (the server refused or ended the sign-in) go full screen, and **Try again** starts over: it loads what the tenant offers again.
 
 **Setup**
 

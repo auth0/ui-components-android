@@ -101,6 +101,12 @@ internal class LoginFlowViewModel(
     /** The country the phone number was last submitted with, so every way back to its screen shows it again. */
     private var typedCountry: Country? = null
 
+    /** The last email, phone number or username submitted, with its method: a way back after a passkey shows it again. */
+    private var typedIdentifier: Pair<LoginOption, String>? = null
+
+    /** The first screen as it was when the passkey was tapped: closing the sheet brings it back, errors included. */
+    private var beforePasskey: LoginState.CollectOtpIdentifier? = null
+
     /** It keeps counting while the user is elsewhere, so the password screen shows the wait of the code screen. */
     private val cooldown = CodeCooldown(timeSource)
 
@@ -116,6 +122,7 @@ internal class LoginFlowViewModel(
             is LoginIntent.SubmitIdentifier ->
                 if (current is LoginState.CollectOtpIdentifier && current.method == event.method) {
                     typedCountry = event.country
+                    typedIdentifier = event.method to event.value
                     launchStep { submitIdentifier(event.method, event.value) }
                 }
 
@@ -141,7 +148,7 @@ internal class LoginFlowViewModel(
             LoginIntent.UsePassword -> if (current.canOpenPassword) launchStep { usePassword(current) }
 
             // The passkey: tapped, then answered by the sheet.
-            LoginIntent.UsePasskey, is LoginIntent.PasskeyAnswered -> passkey(current, event)
+            LoginIntent.UsePasskey, is LoginIntent.PasskeyAnswered, LoginIntent.OpenSignUp -> passkey(current, event)
 
             // No wait to count down first: nothing was sent since the number was entered, or Back came here from its
             // code, and the server's own limit ends a user who keeps asking.
@@ -406,16 +413,17 @@ internal class LoginFlowViewModel(
     }
 
     /**
-     * The passkey on the first screen. [LoginIntent.UsePasskey] counts only there, and not while busy: a new challenge
-     * is fetched, and the screen is asked to show the system sheet ([LoginEvent.ShowPasskeySheet]) with the Activity it
+     * The passkey on the first screen. [LoginIntent.UsePasskey] counts only there, and not while busy: the challenge is
+     * fetched, and the screen is asked to show the system sheet ([LoginEvent.ShowPasskeySheet]) with the Activity it
      * has by then, because the sheet needs one and a rotation replaces it. The sheet's end comes back as
-     * [LoginIntent.PasskeyAnswered]: closing it changes nothing, and a passkey is checked by the server with the spinner
-     * kept on its button. An answer no passkey sign-in is waiting for is dropped.
+     * [LoginIntent.PasskeyAnswered]: closing it changes nothing, not even an error that was on screen, and a passkey is
+     * checked by the server with the spinner kept on its button. An answer no passkey sign-in is waiting for is dropped.
      */
     private fun passkey(current: LoginState, event: LoginIntent) {
         if (current !is LoginState.CollectOtpIdentifier) return
         when (event) {
             LoginIntent.UsePasskey -> if (current.canUsePasskey) {
+                beforePasskey = current
                 val entry = current.copy(error = null, passkeyError = null)
                 launchStep {
                     _loginState.value = entry.copy(isUsingPasskey = true)
@@ -429,7 +437,7 @@ internal class LoginFlowViewModel(
             is LoginIntent.PasskeyAnswered -> if (current.isUsingPasskey) {
                 val entry = current.copy(isUsingPasskey = false)
                 when (val answer = event.answer) {
-                    PasskeySignIn.Cancelled -> _loginState.value = entry
+                    PasskeySignIn.Cancelled -> _loginState.value = beforePasskey ?: entry
                     PasskeySignIn.NoPasskey -> passkeyFailed(entry, LoginFailure(EmbeddedLoginError.NoPasskey))
                     is PasskeySignIn.Unavailable ->
                         passkeyFailed(entry, LoginFailure(EmbeddedLoginError.PasskeyUnavailable, cause = answer.cause))
@@ -444,38 +452,40 @@ internal class LoginFlowViewModel(
                 }
             }
 
+            // Sign-up opens over the login, which comes back as it was: without the passkey's message.
+            LoginIntent.OpenSignUp -> _loginState.value = current.copy(passkeyError = null)
+
             else -> Unit
         }
     }
 
     /**
-     * A passkey sign-in failed. No passkey, a failed one or a rate limit shows under its button; other errors go full
-     * screen. A second factor hands over to MFA. A passkey the server stopped offering, or a device that can't show the
-     * sheet, loses its button: the user is told only in the second case, since they tapped it.
+     * A passkey sign-in failed. No passkey, a failed one or a lost connection shows under its button, and a rate limit
+     * under the field, which the user's typing hides. A second factor hands over to MFA. A passkey the server stopped
+     * offering, or a device that can't show the sheet, loses its button, and says so under the field. Anything else
+     * (the server refused or ended the sign-in) goes full screen, where Try again starts over.
      */
     private fun passkeyFailed(entry: LoginState.CollectOtpIdentifier, failure: LoginFailure) {
         val error = failure.error
+        if (error !is EmbeddedLoginError.MfaRequired) Logger.w(TAG, "Passkey sign-in failed: $error", failure.cause)
         when {
             error is EmbeddedLoginError.MfaRequired -> startMfa(LoginOption.Passkey, identifier = "", error.factors)
 
             error == EmbeddedLoginError.PasskeyNotOffered || error == EmbeddedLoginError.PasskeyUnavailable -> {
-                Logger.w(TAG, "No passkey button any more: $error", failure.cause)
                 offersPasskey = false
                 passkeyUnavailable = passkeyUnavailable || error == EmbeddedLoginError.PasskeyUnavailable
-                val gone = entry.copy(otherMethods = entry.otherMethods - LoginOption.Passkey)
-                _loginState.value = if (error == EmbeddedLoginError.PasskeyUnavailable) {
-                    gone.copy(passkeyError = error)
-                } else {
-                    gone
-                }
+                _loginState.value = entry.copy(otherMethods = entry.otherMethods - LoginOption.Passkey, error = error)
             }
 
-            error.isShownUnderPasskey -> {
-                Logger.w(TAG, "Passkey sign-in failed: $error", failure.cause)
-                _loginState.value = entry.copy(passkeyError = error)
-            }
+            error.isShownUnderPasskey -> _loginState.value = entry.copy(passkeyError = error)
 
-            else -> _loginState.value = failed(failure, retryTo = entry)
+            // Whether the server got the passkey is unknown, so it isn't sent again: the next tap gets a new challenge.
+            error == EmbeddedLoginError.Network ->
+                _loginState.value = entry.copy(passkeyError = EmbeddedLoginError.PasskeyConnectionLost)
+
+            error.isRateLimit -> _loginState.value = entry.copy(error = error)
+
+            else -> _loginState.value = failed(failure, retryTo = null)
         }
     }
 
@@ -622,9 +632,15 @@ internal class LoginFlowViewModel(
     private val passkeyButton: List<LoginOption>
         get() = if (offersPasskey) listOf(LoginOption.Passkey) else emptyList()
 
-    /** The first screen, pre-filled with what was typed when it asks for the same [method]. */
-    private fun firstScreen(method: LoginOption, identifier: String) =
-        identifierStep(primaryMethod, value = if (method == primaryMethod) identifier else "")
+    /**
+     * The first screen, pre-filled with what was typed when it asks for the same [method]. A passkey has nothing typed,
+     * so the identifier last submitted is shown again.
+     */
+    private fun firstScreen(method: LoginOption, identifier: String): LoginState.CollectOtpIdentifier {
+        val (typedFor, typed) =
+            if (method == LoginOption.Passkey) typedIdentifier ?: (method to "") else method to identifier
+        return identifierStep(primaryMethod, value = if (typedFor == primaryMethod) typed else "")
+    }
 
     /** The full-screen error. Logged once here, with its cause, so a failure in a live app can be traced. */
     private fun failed(failure: LoginFailure, retryTo: LoginState?): LoginState {
@@ -660,7 +676,7 @@ internal class LoginFlowViewModel(
 
         /** Passkey errors shown under its button instead of full screen. */
         val EmbeddedLoginError.isShownUnderPasskey: Boolean
-            get() = this == EmbeddedLoginError.NoPasskey || this == EmbeddedLoginError.PasskeyFailed || isRateLimit
+            get() = this == EmbeddedLoginError.NoPasskey || this == EmbeddedLoginError.PasskeyFailed
 
         /** What the user can fix on the identifier screen, so it shows there rather than on the error screen. */
         val EmbeddedLoginError.isFixedOnIdentifier: Boolean

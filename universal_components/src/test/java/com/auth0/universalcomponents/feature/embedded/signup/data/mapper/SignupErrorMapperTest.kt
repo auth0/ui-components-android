@@ -114,8 +114,8 @@ class SignupErrorMapperTest {
     }
 
     @Test
-    fun `access denied with too_many_resend_attempts - is too many codes requested`() {
-        val failure = failed(EmbeddedAuthError.AccessDenied, description = "too_many_resend_attempts")
+    fun `too many codes requested - is too many codes requested`() {
+        val failure = failed(EmbeddedAuthError.TooManyResendAttempts)
 
         assertThat(failure.error).isEqualTo(SignupError.TooManyCodesRequested)
     }
