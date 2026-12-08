@@ -115,7 +115,11 @@ internal class EmbeddedSignupRepositoryImpl(
             is Result.Success -> authorized.data.toSignupOffer()
         }
         if (offered?.isSupported != true) {
-            Logger.w(TAG, "No sign-up this flow can finish is offered; required: ${offered?.roles?.required}")
+            Logger.w(
+                TAG,
+                "No sign-up this flow can finish is offered; required: ${offered?.roles?.required}, " +
+                    "passkey required: ${offered?.requiresPasskey}",
+            )
             return Result.Error(SignupFailure(SignupError.Unavailable))
         }
         roles = offered.roles

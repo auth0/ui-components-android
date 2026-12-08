@@ -1,5 +1,6 @@
 package com.auth0.universalcomponents.feature.embedded.signup.data.mapper
 
+import com.auth0.android.embedded.authorize.CredentialRequirement
 import com.auth0.android.embedded.authorize.EmbeddedCapability
 import com.auth0.android.embedded.authorize.IdentifierType
 import com.auth0.android.embedded.authorize.NextAction
@@ -67,9 +68,11 @@ internal data class SignupOffer(
     val roles: SignupRoles,
     /** The server requires a kind this flow has no screens for, so the sign-up can't be finished here. */
     val requiresUnsupportedKind: Boolean,
+    /** The server requires a passkey, which this flow can't create. An optional one is left out. */
+    val requiresPasskey: Boolean = false,
 ) {
-    /** Whether this flow can take the user to a created account: a kind is required, and each has screens here. */
-    val isSupported: Boolean get() = !requiresUnsupportedKind && roles.required.isNotEmpty()
+    /** Whether this flow can create the account: a kind is required, each has screens, and no passkey is needed. */
+    val isSupported: Boolean get() = !requiresUnsupportedKind && !requiresPasskey && roles.required.isNotEmpty()
 }
 
 /** The sign-up the server's menu offers, or null when it offers none. A kind with no screens here is left out. */
@@ -81,6 +84,7 @@ internal fun List<NextAction>.toSignupOffer(): SignupOffer? {
     return SignupOffer(
         SignupRoles(required = required.filterNotNull(), optional = optional),
         requiresUnsupportedKind = null in required,
+        requiresPasskey = signup.passkeyRequirement == CredentialRequirement.REQUIRED,
     )
 }
 

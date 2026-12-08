@@ -1,5 +1,6 @@
 package com.auth0.universalcomponents.feature.embedded.signup.data.mapper
 
+import com.auth0.android.embedded.authorize.CredentialRequirement
 import com.auth0.android.embedded.authorize.EmbeddedCapability
 import com.auth0.android.embedded.authorize.IdentifierType
 import com.auth0.android.embedded.authorize.NextAction
@@ -73,6 +74,22 @@ class SignupMenuTest {
 
         assertThat(offer?.requiresUnsupportedKind).isTrue()
         assertThat(offer?.isSupported).isFalse()
+    }
+
+    @Test
+    fun `offer - a passkey required - it can't be finished here, since this flow can't create one`() {
+        val offer = listOf(signup(EMAIL to true, passkey = CredentialRequirement.REQUIRED)).toSignupOffer()
+
+        assertThat(offer?.requiresPasskey).isTrue()
+        assertThat(offer?.isSupported).isFalse()
+    }
+
+    @Test
+    fun `offer - an optional passkey - is left out, and the account is created without one`() {
+        val offer = listOf(signup(EMAIL to true, passkey = CredentialRequirement.OPTIONAL)).toSignupOffer()
+
+        assertThat(offer?.requiresPasskey).isFalse()
+        assertThat(offer?.isSupported).isTrue()
     }
 
     @Test
@@ -258,11 +275,15 @@ class SignupMenuTest {
         assertThat(SignupKind.Email.recoversExpiredCode).isFalse()
     }
 
-    private fun signup(vararg identifiers: Pair<IdentifierType, Boolean>): NextAction.Signup =
+    private fun signup(
+        vararg identifiers: Pair<IdentifierType, Boolean>,
+        passkey: CredentialRequirement = CredentialRequirement.NONE,
+    ): NextAction.Signup =
         signupOffer(
             identifiers.map { (type, required) ->
                 sdkInstance<SignupIdentifier>(IdentifierType::class.java to type, Boolean::class.java to required)
             },
+            passkey,
         )
 
     private fun challengeEmail(at: Int): NextAction.ChallengeEmail =

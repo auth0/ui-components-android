@@ -436,7 +436,7 @@ fun CreateAccountScreen(
 ```
 
 - `EmbeddedLoginScreen` already links to this flow when the tenant offers sign-up, so a button of your own is only needed to start sign-up from somewhere else.
-- The server decides what it asks for. A connection that requires something this screen can't ask for, such as a username, shows "Sign-up isn't available".
+- The server decides what it asks for. A connection that requires something this screen can't ask for, such as a username or a passkey, shows "Sign-up isn't available". An optional passkey is left out: the account is created without one.
 - If the email already has an account, the server signs that user in, and `onAuthenticated` is called the same way.
 - A wrong code stays on the code screen. Too many wrong codes, or too many codes requested, end the sign-up with **Start over**.
 - Back calls `onExit` from the first screen, and from the loading, error and success screens.
