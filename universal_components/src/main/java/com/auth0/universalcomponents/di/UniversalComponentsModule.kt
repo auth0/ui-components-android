@@ -72,11 +72,15 @@ object UniversalComponentsModule {
      * two steps unless it is set, so the server lists no sign-up (and the login shows no link) when the app chose
      * `Hidden`. It defaults to off here because the screen always passes it; a sign-up screen on its own needs no flag,
      * as signing up is all it does.
+     *
+     * [offersPasskey] is the app's `passkey = EmbeddedLoginPasskey.Offered`: without it the server isn't told the login
+     * can use a passkey, and the first screen shows no passkey button.
      */
     internal fun provideLoginFlowViewModelFactory(
         connection: String,
         preference: EmbeddedLoginPreference = EmbeddedLoginPreference.Server,
         offersSignup: Boolean = false,
+        offersPasskey: Boolean = false,
     ): LoginFlowViewModelFactory {
         val steps = EmbeddedAuthSteps(EmbeddedAuthClient(Auth0UniversalComponents.account))
         return LoginFlowViewModelFactory(
@@ -85,6 +89,7 @@ object UniversalComponentsModule {
                 connection = connection,
                 preference = preference,
                 offersSignup = offersSignup,
+                offersPasskey = offersPasskey,
             ),
             mfaRepository = MfaRepositoryImpl(steps),
         )

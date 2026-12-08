@@ -39,16 +39,23 @@ import kotlinx.coroutines.sync.withLock
  * [steps] holds the client and its session, so MFA continues on the same instance. [preference] decides which of a code
  * and a password leads when the server offers both. With [offersSignup] the server is also told it may offer to create
  * an account, which then comes back as [LoginOption.Signup]; without it, sign-up is never mentioned.
+ * With [offersPasskey] the server is told the login can sign in with a passkey, which then comes back as
+ * [LoginOption.Passkey]; without it, a passkey is never offered.
  */
 internal class EmbeddedLoginRepositoryImpl(
     private val steps: EmbeddedAuthSteps,
     private val connection: String,
     private val preference: EmbeddedLoginPreference = EmbeddedLoginPreference.Server,
     offersSignup: Boolean = false,
+    private val offersPasskey: Boolean = false,
 ) : EmbeddedLoginRepository {
 
-    /** What the server is told this sign-in can drive; [CAPABILITIES], and sign-up's own two steps when it is offered. */
-    private val capabilities = if (offersSignup) CAPABILITIES + SIGNUP_CAPABILITIES else CAPABILITIES
+    /** What the server is told this sign-in can drive: [CAPABILITIES], with sign-up and the passkey when offered. */
+    private val capabilities = buildSet {
+        addAll(CAPABILITIES)
+        if (offersSignup) addAll(SIGNUP_CAPABILITIES)
+        if (offersPasskey) add(EmbeddedCapability.VERIFY_PASSKEY)
+    }
 
     /** Who a sign-in is for: what it takes to open it again. */
     private data class Identity(val method: LoginOption, val identifier: String)
@@ -89,6 +96,12 @@ internal class EmbeddedLoginRepositoryImpl(
     private var lastNextActions: List<NextAction> = emptyList()
 
     /**
+     * The passkey challenge the server's latest menu offers while nobody is identified: discovery's, or the one after a
+     * passkey it couldn't verify. It goes with the next step submitted, and once answered: each is good for one answer.
+     */
+    private var passkeyOffer: String? = null
+
+    /**
      * One call from the screens at a time, from its first SDK step to its last: a sign-in is authorize → identify →
      * challenge, and [loop] and [lastNextActions] are read and written all along it. The lock in [steps] only keeps
      * two SDK calls apart, so a second caller could still slip in between the steps of the first. A public function
@@ -98,14 +111,17 @@ internal class EmbeddedLoginRepositoryImpl(
 
     override suspend fun discover(): Result<List<LoginOption>, LoginFailure> = oneAtATime.withLock {
         if (connection.isBlank()) return@withLock Result.Error(LoginFailure(EmbeddedLoginError.ConnectionMissing))
-        val opened = steps.run { authorize(connection, capabilities = capabilities) }
+        val opened = openSignIn()
         if (opened is StepAnswer.Failed) {
             loop = Loop.Closed
             return@withLock Result.Error(opened.failure)
         }
         loop = Loop.Opened(null)
         lastNextActions = opened.nextActions
-        Result.Success(opened.nextActions.map { it.toLoginOption() })
+        passkeyOffer = opened.nextActions.passkeyChallenge()
+        // A passkey the app didn't turn on is never shown, even if the server lists one.
+        val options = opened.nextActions.map { it.toLoginOption() }
+        Result.Success(options.filter { offersPasskey || it != LoginOption.Passkey })
     }
 
     override suspend fun identify(
@@ -164,6 +180,15 @@ internal class EmbeddedLoginRepositoryImpl(
     }
 
     /**
+     * Opens a new sign-in. The SDK drops the old session as soon as this starts, so its passkey challenge goes first:
+     * if opening fails, none is left that can't be answered.
+     */
+    private suspend fun openSignIn(): StepAnswer<*> {
+        passkeyOffer = null
+        return steps.run { authorize(connection, capabilities = capabilities) }
+    }
+
+    /**
      * Opens the sign-in (the one [discover] opened, the first time) and tells the server who it is for, keeping what
      * it offers next. Null when that worked, else why not. A method nobody signs in as (the password, one these screens
      * can't drive) fails before anything is opened.
@@ -175,12 +200,13 @@ internal class EmbeddedLoginRepositoryImpl(
         // then refuse a second one on the same session as a bad request, and blame the identifier. So only the session
         // discovery opened is reused; any other starts over.
         if (loop != Loop.Opened(null)) {
-            val opened = steps.run { authorize(connection, capabilities = capabilities) }
+            val opened = openSignIn()
             if (opened is StepAnswer.Failed) return opened.recorded()
         }
         // From here a failure still knows who this is for, so the next try can open it again.
         loop = Loop.Opened(identity)
         lastNextActions = emptyList()
+        passkeyOffer = null
         val identified = steps.run { identify(identity.identifier, identifierType) }
         if (identified is StepAnswer.Failed) {
             val failure = identified.recorded()
@@ -294,6 +320,10 @@ internal class EmbeddedLoginRepositoryImpl(
 
     private fun String.showsDigit(): Boolean = any(Char::isAsciiDigit)
 
+    /** The passkey challenge this menu offers, as the system sheet takes it; null when it offers none. */
+    private fun List<NextAction>.passkeyChallenge(): String? =
+        firstNotNullOfOrNull { it as? NextAction.VerifyPasskey }?.requestJson
+
     override suspend fun verifyOtp(code: String): Result<Credentials, LoginFailure> = oneAtATime.withLock {
         // The code belongs to a sign-in the server ended (too many wrong codes, a timeout): only a new code helps.
         if (loop is Loop.Ended) return@withLock Result.Error(LoginFailure(EmbeddedLoginError.CodeNoLongerValid))
@@ -331,24 +361,27 @@ internal class EmbeddedLoginRepositoryImpl(
     }
 
     /**
-     * A challenge works once and expires, so every passkey tap opens a new sign-in. One left open when the sheet is
-     * closed is not wasted: the next email, phone number or username reuses it, as it does the one discovery opened.
+     * The challenge on offer is answered first: discovery's, kept when the sheet is closed, or the server's new one
+     * after a passkey it couldn't verify. Once it is spent or gone, a new sign-in brings a fresh one. A sign-in left
+     * open when the sheet is closed is not wasted: the next email, phone number or username reuses it.
      */
     override suspend fun passkeyRequest(): Result<String, LoginFailure> = oneAtATime.withLock {
-        val opened = steps.run { authorize(connection, capabilities = capabilities) }
+        passkeyOffer?.let { return@withLock Result.Success(it) }
+        val opened = openSignIn()
         if (opened is StepAnswer.Failed) {
             loop = Loop.Closed
             return@withLock Result.Error(opened.failure)
         }
         loop = Loop.Opened(null)
         lastNextActions = opened.nextActions
-        val passkey = opened.nextActions.firstNotNullOfOrNull { it as? NextAction.VerifyPasskey }
-            ?: return@withLock Result.Error(LoginFailure(EmbeddedLoginError.PasskeyNotOffered))
-        Result.Success(passkey.requestJson)
+        passkeyOffer = opened.nextActions.passkeyChallenge()
+        passkeyOffer?.let { Result.Success(it) } ?: Result.Error(LoginFailure(EmbeddedLoginError.PasskeyNotOffered))
     }
 
     override suspend fun verifyPasskey(responseJson: String): Result<Credentials, LoginFailure> =
         oneAtATime.withLock {
+            // One answer per challenge, whatever comes back: a rejection carries the next offer, if any.
+            passkeyOffer = null
             val result = settle(PASSKEY_REJECTED_REASONS, EmbeddedLoginError.PasskeyFailed) {
                 steps.run { verifyPasskey(PasskeyAssertion(responseJson)) }
             }
@@ -393,6 +426,7 @@ internal class EmbeddedLoginRepositoryImpl(
 
         is StepAnswer.Next -> {
             lastNextActions = answer.actions
+            passkeyOffer = answer.actions.passkeyChallenge()
             when (answer.reason) {
                 in rejectedReasons -> Result.Error(LoginFailure(rejection))
                 // As in the SDK, a second factor comes back as an error, carrying the factors on offer. MFA decides
@@ -480,7 +514,7 @@ internal class EmbeddedLoginRepositoryImpl(
 
         /**
          * What these screens can drive, told to the server so it only offers those: a code sent to an email or a phone,
-         * a username with its password, or a passkey, then a push, a code sent to a phone or an email, the code of an
+         * a username with its password, then a push, a code sent to a phone or an email, the code of an
          * authenticator app, or a recovery code (typed, then confirmed once its replacement is saved). One fixed set, sent
          * once when the sign-in opens, for the whole sign-in.
          */
@@ -491,7 +525,6 @@ internal class EmbeddedLoginRepositoryImpl(
             EmbeddedCapability.IDENTIFY_USERNAME,
             EmbeddedCapability.VERIFY_OTP,
             EmbeddedCapability.VERIFY_PASSWORD,
-            EmbeddedCapability.VERIFY_PASSKEY,
             EmbeddedCapability.CHALLENGE_PUSH,
             EmbeddedCapability.CHALLENGE_PHONE,
             EmbeddedCapability.VERIFY_OOB,

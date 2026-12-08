@@ -98,6 +98,22 @@ class SignupMenuTest {
     }
 
     @Test
+    fun `offer - a passkey required - it can't be finished here, since this flow can't create one`() {
+        val offer = listOf(signup(EMAIL to true, passkey = CredentialRequirement.REQUIRED)).toSignupOffer()
+
+        assertThat(offer?.requiresPasskey).isTrue()
+        assertThat(offer?.isSupported).isFalse()
+    }
+
+    @Test
+    fun `offer - an optional passkey - is left out, and the account is created without one`() {
+        val offer = listOf(signup(EMAIL to true, passkey = CredentialRequirement.OPTIONAL)).toSignupOffer()
+
+        assertThat(offer?.requiresPasskey).isFalse()
+        assertThat(offer?.isSupported).isTrue()
+    }
+
+    @Test
     fun `offer - an email and a phone both required - it can be finished here`() {
         val offer = listOf(signup(EMAIL to true, PHONE to true)).toSignupOffer()
 
@@ -312,11 +328,13 @@ class SignupMenuTest {
     private fun signup(
         vararg identifiers: Pair<IdentifierType, Boolean>,
         password: CredentialRequirement = CredentialRequirement.NONE,
+        passkey: CredentialRequirement = CredentialRequirement.NONE,
     ): NextAction.Signup = signupOffer(
         identifiers.map { (type, required) ->
             sdkInstance<SignupIdentifier>(IdentifierType::class.java to type, Boolean::class.java to required)
         },
         password,
+        passkey,
     )
 
     private fun challengeEmail(at: Int): NextAction.ChallengeEmail =

@@ -87,14 +87,15 @@ internal inline fun <reified T> sdkInstance(vararg args: Pair<Class<*>, Any?>): 
     T::class.java.getConstructor(*args.map { it.first }.toTypedArray())
         .newInstance(*args.map { it.second }.toTypedArray())
 
-/** The server's sign-up offer for [identifiers], with [password] as it collects one, and no passkey to set up. */
+/** The server's sign-up offer for [identifiers], with [password] as it collects one, and the [passkey] it asks for. */
 internal fun signupOffer(
     identifiers: List<SignupIdentifier> = emptyList(),
     password: CredentialRequirement = CredentialRequirement.NONE,
+    passkey: CredentialRequirement = CredentialRequirement.NONE,
 ): NextAction.Signup = sdkInstance(
     List::class.java to identifiers,
     CredentialRequirement::class.java to password,
-    CredentialRequirement::class.java to CredentialRequirement.NONE,
+    CredentialRequirement::class.java to passkey,
 )
 
 /** The step that creates the account, taking [password] when given, and no passkey to choose. */

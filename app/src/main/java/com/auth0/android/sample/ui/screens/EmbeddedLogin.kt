@@ -2,6 +2,7 @@ package com.auth0.android.sample.ui.screens
 
 import androidx.compose.runtime.Composable
 import com.auth0.android.result.Credentials
+import com.auth0.universalcomponents.feature.embedded.EmbeddedLoginPasskey
 import com.auth0.universalcomponents.feature.embedded.EmbeddedLoginScreen
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.MfaErrorHandling
@@ -21,6 +22,7 @@ fun EmbeddedLogin(
         onExit = onBack,
         themeConfiguration = themeConfiguration,
         onMfaError = onMfaError,
+        passkey = EmbeddedLoginPasskey.Offered,
         onAccountCreated = onAccountCreated,
     )
 }

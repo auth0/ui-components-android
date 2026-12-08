@@ -227,6 +227,9 @@ internal sealed interface LoginIntent {
     /** "Continue with passkey" on the first screen. Counts only there, and not while a request is on its way. */
     data object UsePasskey : LoginIntent
 
+    /** "Sign up" on the first screen: the passkey's message is dropped, so it isn't there when the login comes back. */
+    data object OpenSignUp : LoginIntent
+
     /**
      * How the system passkey sheet ended, after [LoginEvent.ShowPasskeySheet]. Counts only while the sign-in waits for it.
      */

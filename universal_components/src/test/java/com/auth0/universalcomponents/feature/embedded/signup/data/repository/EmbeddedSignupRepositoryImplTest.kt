@@ -3,6 +3,7 @@ package com.auth0.universalcomponents.feature.embedded.signup.data.repository
 import com.auth0.android.embedded.EmbeddedAuthClient
 import com.auth0.android.embedded.EmbeddedAuthError
 import com.auth0.android.embedded.EmbeddedAuthError.InsufficientAuthorization.Reason
+import com.auth0.android.embedded.authorize.CredentialRequirement
 import com.auth0.android.embedded.authorize.EmbeddedCapability
 import com.auth0.android.embedded.authorize.IdentifierType
 import com.auth0.android.embedded.authorize.NextAction
@@ -159,6 +160,15 @@ class EmbeddedSignupRepositoryImplTest {
     fun `open - a username required - is unavailable, since there is no screen for it`() = runTest {
         every { client.authorize(CONNECTION, any(), any(), any()) } returns
             step(signup(IdentifierType.USERNAME to true))
+
+        assertThat(repository.open().failure().error).isEqualTo(SignupError.Unavailable)
+        verify(exactly = 0) { client.signup() }
+    }
+
+    @Test
+    fun `open - a passkey required - is unavailable and starts nothing, since this flow can't create one`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns
+            step(signup(EMAIL to true, passkey = CredentialRequirement.REQUIRED))
 
         assertThat(repository.open().failure().error).isEqualTo(SignupError.Unavailable)
         verify(exactly = 0) { client.signup() }
@@ -375,7 +385,7 @@ class EmbeddedSignupRepositoryImplTest {
     @Test
     fun `sendCode - too many codes requested - fails with it`() = runTest {
         every { client.challengeEmail(any()) } returns
-            failingWith(EmbeddedAuthError.AccessDenied, description = "too_many_resend_attempts")
+            failingWith(EmbeddedAuthError.TooManyResendAttempts)
 
         assertThat(repository.sendCode(SignupChallenge(index = 0), delivery = null).failure().error)
             .isEqualTo(SignupError.TooManyCodesRequested)
@@ -546,7 +556,7 @@ class EmbeddedSignupRepositoryImplTest {
     fun `replaceExpiredCode - the new code can't be sent - fails with the reason`() = runTest {
         phoneSignup()
         every { client.challengePhone(any(), any()) } returns
-            failingWith(EmbeddedAuthError.AccessDenied, description = "too_many_resend_attempts")
+            failingWith(EmbeddedAuthError.TooManyResendAttempts)
 
         assertThat(repository.replaceExpiredCode(PHONE_NUMBER, PhoneDeliveryMethod.TEXT).failure().error)
             .isEqualTo(SignupError.TooManyCodesRequested)
@@ -766,11 +776,15 @@ class EmbeddedSignupRepositoryImplTest {
 
     // endregion
 
-    private fun signup(vararg identifiers: Pair<IdentifierType, Boolean>): NextAction.Signup =
+    private fun signup(
+        vararg identifiers: Pair<IdentifierType, Boolean>,
+        passkey: CredentialRequirement = CredentialRequirement.NONE,
+    ): NextAction.Signup =
         signupOffer(
             identifiers.map { (type, required) ->
                 sdkInstance<SignupIdentifier>(IdentifierType::class.java to type, Boolean::class.java to required)
             },
+            passkey = passkey,
         )
 
     private fun challengeEmail(at: Int): NextAction.ChallengeEmail =

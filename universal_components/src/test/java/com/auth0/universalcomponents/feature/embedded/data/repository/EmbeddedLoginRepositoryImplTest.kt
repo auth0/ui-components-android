@@ -57,7 +57,7 @@ class EmbeddedLoginRepositoryImplTest {
     @Before
     fun setup() {
         client = mockk()
-        repository = EmbeddedLoginRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION)
+        repository = EmbeddedLoginRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION, offersPasskey = true)
         every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail)
         every { client.identify(EMAIL, IdentifierType.EMAIL) } returns step(challengeEmail(at = 0))
         every { client.challengeEmail(any()) } returns step(verifyOtp(OtpChannel.EMAIL, EMAIL))
@@ -134,6 +134,17 @@ class EmbeddedLoginRepositoryImplTest {
                 match { SIGNUP in it && CONFIRM_SIGNUP in it && EmbeddedCapability.IDENTIFY_EMAIL in it },
             )
         }
+    }
+
+    @Test
+    fun `discover - passkey hidden by the app - tells the server nothing about it, and drops one it lists`() = runTest {
+        val hidden = EmbeddedLoginRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION)
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+
+        val options = hidden.discover()
+
+        assertThat(options).isEqualTo(Result.Success(listOf(LoginOption.EmailOtp)))
+        verify { client.authorize(CONNECTION, any(), any(), match { EmbeddedCapability.VERIFY_PASSKEY !in it }) }
     }
 
     @Test
@@ -1189,7 +1200,7 @@ class EmbeddedLoginRepositoryImplTest {
     }
 
     @Test
-    fun `passkeyRequest - opens a new sign-in each time and returns the server's request`() = runTest {
+    fun `passkeyRequest - after discovery - answers with its challenge, and again after a closed sheet`() = runTest {
         every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
         repository.discover()
 
@@ -1198,7 +1209,63 @@ class EmbeddedLoginRepositoryImplTest {
 
         assertThat(first).isEqualTo(Result.Success(PASSKEY_REQUEST))
         assertThat(second).isEqualTo(Result.Success(PASSKEY_REQUEST))
-        verify(exactly = 3) { client.authorize(CONNECTION, any(), any(), any()) }
+        verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
+    }
+
+    @Test
+    fun `passkeyRequest - after an answer - opens a new sign-in for a fresh challenge`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        every { client.verifyPasskey(any()) } returns failingWith(EmbeddedAuthError.Network)
+        repository.discover()
+        repository.passkeyRequest()
+        repository.verifyPasskey(PASSKEY_RESPONSE)
+
+        val next = repository.passkeyRequest()
+
+        assertThat(next).isEqualTo(Result.Success(PASSKEY_REQUEST))
+        verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
+    }
+
+    @Test
+    fun `passkeyRequest - after a rejected passkey - answers with the server's new challenge`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        every { client.verifyPasskey(any()) } returns
+            step(passkeyOffer(NEXT_PASSKEY_REQUEST), reason = Reason.INVALID_PASSKEY)
+        repository.discover()
+        repository.passkeyRequest()
+        repository.verifyPasskey(PASSKEY_RESPONSE)
+
+        val next = repository.passkeyRequest()
+
+        assertThat(next).isEqualTo(Result.Success(NEXT_PASSKEY_REQUEST))
+        verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
+    }
+
+    @Test
+    fun `passkeyRequest - a new sign-in that failed to open - leaves no old challenge to answer`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        every { client.verifyPasskey(any()) } returns
+            step(passkeyOffer(NEXT_PASSKEY_REQUEST), reason = Reason.INVALID_PASSKEY)
+        repository.discover()
+        repository.passkeyRequest()
+        repository.verifyPasskey(PASSKEY_RESPONSE)
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns failingWith(EmbeddedAuthError.Network)
+        repository.identify(LoginOption.EmailOtp, EMAIL)
+
+        val next = repository.passkeyRequest()
+
+        assertThat(next.failure().error).isEqualTo(EmbeddedLoginError.Network)
+    }
+
+    @Test
+    fun `passkeyRequest - after an email was submitted - opens a new sign-in, as the offer went with it`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns step(NextAction.IdentifyEmail, PASSKEY_OFFER)
+        repository.discover()
+        repository.identify(LoginOption.EmailOtp, EMAIL)
+
+        repository.passkeyRequest()
+
+        verify(exactly = 2) { client.authorize(CONNECTION, any(), any(), any()) }
     }
 
     @Test
@@ -1677,6 +1744,7 @@ class EmbeddedLoginRepositoryImplTest {
         const val OTHER_DEVICE = "Jane's tablet"
         const val CODE = "123456"
         const val PASSKEY_REQUEST = """{"challenge":"challenge","rpId":"example.com"}"""
+        const val NEXT_PASSKEY_REQUEST = """{"challenge":"next","rpId":"example.com"}"""
         const val PASSKEY_RESPONSE = """{"id":"credential"}"""
         val PASSKEY_OFFER = passkeyOffer(PASSKEY_REQUEST)
     }

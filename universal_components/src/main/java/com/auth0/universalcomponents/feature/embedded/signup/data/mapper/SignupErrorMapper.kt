@@ -14,7 +14,6 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 // them apart, and it is read here and nowhere else. The server's text is never shown in sign-up.
 private const val INVALID_EMAIL = "invalid_email"
 private const val INVALID_PHONE = "invalid_phone"
-private const val TOO_MANY_RESEND_ATTEMPTS = "too_many_resend_attempts"
 
 /**
  * The kind the server calls wrong in a sentence of its own ("Invalid phone format."), or null. Only these phrases count:
@@ -68,8 +67,8 @@ internal fun StepAnswer.Failed.toSignupFailure(): SignupFailure {
         EmbeddedAuthError.TooManyWrongOtpAttempts -> SignupError.TooManyWrongCodes
         EmbeddedAuthError.ChallengeExpired -> SignupError.CodeExpired
         EmbeddedAuthError.PasswordLeaked -> SignupError.PasswordLeaked
-        EmbeddedAuthError.AccessDenied ->
-            if (exception.description == TOO_MANY_RESEND_ATTEMPTS) SignupError.TooManyCodesRequested else SignupError.Denied
+        EmbeddedAuthError.TooManyResendAttempts -> SignupError.TooManyCodesRequested
+        EmbeddedAuthError.AccessDenied -> SignupError.Denied
         EmbeddedAuthError.Network -> SignupError.Network
         else -> SignupError.Ended
     }
