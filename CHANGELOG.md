@@ -1,5 +1,13 @@
 # Change Log
 
+## [1.0.0-beta.6](https://github.com/auth0/ui-components-android/tree/1.0.0-beta.6) (2026-12-08)
+[Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.5...1.0.0-beta.6)
+
+**Added**
+- Ask for a password before creating the account [\#85](https://github.com/auth0/ui-components-android/pull/85) ([pacific-ring](https://github.com/pacific-ring))
+- Add the Create a password screen and its rules [\#84](https://github.com/auth0/ui-components-android/pull/84) ([pacific-ring](https://github.com/pacific-ring))
+- Added support for Passkey Sign-in [\#83](https://github.com/auth0/ui-components-android/pull/83) ([pacific-ring](https://github.com/pacific-ring))
+
 ## [1.0.0-beta.5](https://github.com/auth0/ui-components-android/tree/1.0.0-beta.5) (2026-12-01)
 [Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.4...1.0.0-beta.5)
 
