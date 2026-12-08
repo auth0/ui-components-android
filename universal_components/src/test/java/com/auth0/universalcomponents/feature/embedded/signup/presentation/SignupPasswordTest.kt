@@ -466,6 +466,23 @@ class SignupPasswordTest {
         assertThat(SignupState.Idle.keepsPassword).isFalse()
     }
 
+    @Test
+    fun `the password - is never written out, nor anything that holds it`() {
+        val request = PasswordRequest(PasswordSending.CreateAccount, GOOD)
+        val screen = (journeyAtPassword().state as SignupState.Password).copy(request = request)
+        val failed = SignupState.Failed(SignupError.Network, SignupRetry.ResendPassword(screen, request))
+
+        listOf(
+            request,
+            SignupIntent.SubmitPassword(GOOD),
+            SignupCommand.CreateAccount(GOOD),
+            screen,
+            failed.retry,
+            failed,
+            SignupUpdate(screen, listOf(SignupCommand.CreateAccount(GOOD))),
+        ).forEach { assertThat(it.toString()).doesNotContain(GOOD) }
+    }
+
     private fun journeyAtPasswordAfterEmail(phone: SignupIdentifier) =
         Journey().open(EMAIL_REQUIRED_PHONE_OPTIONAL).submit(EMAIL, phone).emailCodeSent()
             .verify(SignupNext.ReadyToCreate(stillAskedFor = listOf(SignupKind.Phone), password = REQUIRED_PASSWORD))

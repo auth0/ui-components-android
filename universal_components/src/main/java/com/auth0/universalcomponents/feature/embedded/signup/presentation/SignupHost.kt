@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -281,8 +280,8 @@ private fun SignupScreen(
                 onPasswordChange = onPasswordChange,
                 onCreateAccount = { send(SignupIntent.SubmitPassword(it)) },
                 onContinueWithout = { send(SignupIntent.ContinueWithoutPassword) },
-                isCreating = state.sending != null && state.sending != PasswordSending.ContinueWithout,
-                isContinuingWithout = state.sending == PasswordSending.ContinueWithout,
+                isCreating = state.isCreating,
+                isContinuingWithout = state.isContinuingWithout,
                 errorMessage = state.error?.text(account?.kind ?: SignupKind.Email),
             )
         }
@@ -308,18 +307,21 @@ private fun SignupScreen(
     }
 }
 
-/** What the code screen is titled and its field labelled, by what is being verified. */
 /**
  * [password] while the screen [isCurrent]; once it is leaving, what it last showed. The ViewModel empties the password
  * as soon as the password screen is left, and the screen fading out mustn't empty its field and untick its rules.
+ * A plain holder, not snapshot state: nothing redraws when it changes.
  */
 @Composable
 private fun rememberShownPassword(password: String, isCurrent: Boolean): String {
-    val shown = remember { mutableStateOf(password) }
-    SideEffect { if (isCurrent) shown.value = password }
-    return if (isCurrent) password else shown.value
+    val shown = remember { ShownPassword(password) }
+    if (isCurrent) shown.value = password
+    return shown.value
 }
 
+private class ShownPassword(var value: String)
+
+/** What the code screen is titled and its field labelled, by what is being verified. */
 private val SignupKind.codeTitle: Int
     get() = when (this) {
         SignupKind.Email -> R.string.embedded_signup_code_title_email

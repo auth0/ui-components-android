@@ -156,6 +156,12 @@ internal sealed interface SignupState {
         val isSubmitting: Boolean get() = request != null
         val sending: PasswordSending? get() = request?.sending
 
+        /** Create account spins, also while the account is sent again without the password. */
+        val isCreating: Boolean get() = sending != null && sending != PasswordSending.ContinueWithout
+
+        /** "Continue without password" spins. */
+        val isContinuingWithout: Boolean get() = sending == PasswordSending.ContinueWithout
+
         /** Sent again by "Try again", so drawn full screen, as "Try again" does for an account. */
         val isRetrying: Boolean get() = request?.isRetry == true
     }

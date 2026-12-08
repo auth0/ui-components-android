@@ -465,17 +465,17 @@ When the connection asks for an email and a phone number, the same `EmbeddedSign
 
 ### Sign up with a Password
 
-When the connection collects a password at sign-up, the same `EmbeddedSignupScreen` asks for one after the email or phone number is verified, on a "Create a password" screen for that email or number. Nothing changes in your code. The password is set on the connection: in the Auth0 Dashboard, **Authentication** → **Database** → your connection → **Authentication Methods**. It is required by default, and optional when **support users without a password** is on.
+When the connection collects a password at sign-up, the same `EmbeddedSignupScreen` asks for one after the email or phone number is verified, on a "Create a password" screen for that email or number. Nothing changes in your code. Whether the password is required or optional is set on the connection.
 
 - The screen lists the rules the server sends ("At least 8 characters", "A lowercase letter", "A number" …), each ticked as the user types; a screen reader says "All requirements met" once the last one is. **Create account** is on once every rule is met. The server checks its whole password policy, so a password that meets these rules can still be refused: it then stays in the field with "This password isn't allowed. Choose a different one.", and the user can change it and try again.
 - When the password is optional, the field reads "Password (Optional)" and **Continue without password** creates the account without one. When the server then says the account needs one, the password becomes required, with "A password is required to create your account."
-- With an email and a phone number, the password comes once both are verified.
+- The password comes once every email or phone number the user entered is verified: with an optional phone number left empty, right after the email.
 - The password screen opens with a toast that says "Email verified" (or "Phone number verified") for the code just verified.
 - Back returns to the entry screen (or to the form, with two identifiers) with what was typed; the password is dropped. **Continue** with nothing changed returns to the password screen without sending anything. Another email or phone number starts a new sign-up for it, since the code of the verified one is used up.
 - A lost connection while the account is created shows **Try again**, which sends the same request again, with the same password.
 - A connection that takes no password after all gets the account request once more without it.
 - A password found in a data breach ([Breached Password Detection](https://auth0.com/docs/secure/attack-protection/breached-password-detection)) ends the sign-up with "This password appeared in a data breach and can't be used. Start again and choose a different one."
-- What is typed is kept through a rotation, in memory only: it is never saved, and it is dropped once the account is created, or the sign-up ends or is left. The one exception: a sign-up left while the account is being created keeps it, so **Try again** can send the same request.
+- What is typed is kept through a rotation, in memory only: it is never saved, and it is dropped once the account is created, or the sign-up ends or is left. A sign-up left while the account is being created drops it too: **Try again** then shows the password screen, to type it again. Only the lost-connection error screen keeps it, so its **Try again** can send the same request.
 
 **Upgrading from an earlier version.** A connection that requires a password used to fail at the end of the sign-up with "We couldn't finish creating your account", and now asks for the password.
 
