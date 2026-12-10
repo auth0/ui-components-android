@@ -26,6 +26,9 @@ internal class SignupReducer {
         SignupIntent.Resend -> resend(state)
         is SignupIntent.SubmitPassword -> submitPassword(state, intent.password)
         SignupIntent.ContinueWithoutPassword -> continueWithoutPassword(state)
+        SignupIntent.CreatePasskey -> startPasskey(state)
+        SignupIntent.ContinueWithoutPasskey -> continueWithoutPasskey(state)
+        is SignupIntent.PasskeyAnswered -> passkeyAnswered(state, intent.creation)
         SignupIntent.Retry -> retry(state)
         SignupIntent.Back -> goBack(state)
         SignupIntent.Leave -> SignupUpdate(
@@ -79,13 +82,11 @@ internal class SignupReducer {
         val submitted = draft.copy(typed = typed, verified = draft.verified - setOfNotNull(state.entryKind))
         val left = state.leftScreen
         val first = submitted.pending.firstOrNull()
-        if (left is SignupLeftScreen.Password && (first == null || left.identifier.isSameAs(first))) {
-            return returnTo(left, draft)
-        }
+        if (left != null && left.followsEveryCode && left.isUnchangedBy(first)) return returnTo(left, draft)
         first ?: return if (submitted.next is SignupNext.ReadyToCreate) proceed(submitted) else SignupUpdate(state)
         if (left != null && left.identifier.isSameAs(first)) return returnTo(left, submitted)
         // Another value for an identifier already verified: its code is spent, so the value goes to a new sign-up.
-        val startsOver = left is SignupLeftScreen.Password && first.kind in draft.verified
+        val startsOver = left?.followsEveryCode == true && first.kind in draft.verified
         val sending = if (startsOver) {
             state.copy(draft = submitted.copy(needsPassword = false), leftScreen = null)
         } else {
@@ -145,9 +146,10 @@ internal class SignupReducer {
     }
 
     /**
-     * Ignored while something is on its way. The code screen, the one that asks how to get the code and the password
-     * screen go back with what was typed and nothing sent: to the form with several identifiers, else to that
-     * identifier's own entry. Anywhere else leaves, because there is nothing to go back to.
+     * Ignored while something is on its way. The code screen, the one that asks how to get the code, the password
+     * screen and the passkey screen go back with what was typed and nothing sent: to the form with several identifiers,
+     * else to that identifier's own entry (the passkey screen to the password screen it came from, if any). Anywhere
+     * else leaves, because there is nothing to go back to.
      */
     private fun goBack(state: SignupState): SignupUpdate = when {
         state.isBusy -> SignupUpdate(state)
@@ -158,6 +160,7 @@ internal class SignupReducer {
         state is SignupState.Delivery ->
             backToForm(state.draft, SignupLeftScreen.Delivery(state.identifier, state.challenge))
         state is SignupState.Password -> backFromPassword(state)
+        state is SignupState.Passkey -> backFromPasskey(state)
         else -> SignupUpdate(state, effect = SignupEffect.Exit)
     }
 
@@ -175,7 +178,7 @@ internal class SignupReducer {
 
     /**
      * One rule for every menu: once every required identifier is verified, create the account, after asking for a
-     * password when the server takes one; else ask for the next identifier.
+     * password when the server takes one, else for a passkey when it offers one; else ask for the next identifier.
      */
     private fun proceed(
         draft: SignupDraft,
@@ -184,7 +187,7 @@ internal class SignupReducer {
         // With several identifiers the form asks for all of them; else the entry of the one the server asks for.
         is SignupNext.AskFor ->
             SignupUpdate(SignupState.Form(draft, entryKind = next.kinds.firstOrNull().takeUnless { draft.isSeveral }))
-        is SignupNext.ReadyToCreate -> passwordScreen(draft, next.password)?.let { SignupUpdate(it) }
+        is SignupNext.ReadyToCreate -> (passwordScreen(draft, next.password) ?: passkeyScreen(draft))?.let { SignupUpdate(it) }
             ?: SignupUpdate(from, listOf(SignupCommand.CreateAccount()))
         // The server asks for nothing this flow can give, and there is nothing to try again.
         SignupNext.NothingToDo -> SignupUpdate(SignupState.Failed(SignupError.Unknown(NOTHING_TO_DO)))
@@ -284,8 +287,12 @@ internal class SignupReducer {
         }
         if (held == null) {
             val update = proceed(code.draft, from = code.copy(phase = CodePhase.Verifying, error = null))
-            // The password screen follows a verified code, as the next identifier's screen does.
-            return if (update.state is SignupState.Password) update.copy(effect = code.notice()) else update
+            // The password or passkey screen follows a verified code, as the next identifier's screen does.
+            return if (update.state is SignupState.Password || update.state is SignupState.Passkey) {
+                update.copy(effect = code.notice())
+            } else {
+                update
+            }
         }
         return SignupUpdate(
             code.copy(phase = CodePhase.SendingNext, error = null),
@@ -294,7 +301,7 @@ internal class SignupReducer {
     }
 
     private fun accountCreated(state: SignupState, outcome: SignupOutcome.AccountCreated): SignupUpdate {
-        return if (state.isCreating) {
+        return if (state.isAccountOnItsWay) {
             SignupUpdate(SignupState.Authenticated, effect = SignupEffect.AccountCreated(outcome.credentials))
         } else {
             SignupUpdate(state)
@@ -378,8 +385,9 @@ internal class SignupReducer {
      * same email signs the user in.
      */
     private fun createFailed(state: SignupState, error: SignupError): SignupUpdate {
-        if (!state.isCreating) return SignupUpdate(state)
+        if (!state.isAccountOnItsWay) return SignupUpdate(state)
         if (state is SignupState.Password) return passwordRefused(state, error)
+        if (state is SignupState.Passkey) return passkeyRefused(state, error)
         val draft = when (state) {
             is SignupState.Creating -> state.draft
             is SignupState.Code -> state.draft
@@ -422,11 +430,15 @@ internal class SignupReducer {
 private fun createAccount(draft: SignupDraft) =
     SignupUpdate(SignupState.Creating(draft), listOf(SignupCommand.CreateAccount()))
 
-/** The account is on its way: full screen, on the code screen whose code was the last one needed, or with a password. */
-private val SignupState.isCreating: Boolean
+/**
+ * The account is on its way: full screen, on the code screen whose code was the last one needed, or with a password or
+ * a passkey. The passkey screen's sheet being up is not yet the account.
+ */
+private val SignupState.isAccountOnItsWay: Boolean
     get() = this is SignupState.Creating ||
         (this is SignupState.Code && phase == CodePhase.Verifying) ||
-        (this is SignupState.Password && isSubmitting)
+        (this is SignupState.Password && isSubmitting) ||
+        (this is SignupState.Passkey && isSendingAccount)
 
 /** A returned code screen goes on counting its wait down. */
 private fun countdownIfWaiting(state: SignupState): List<SignupCommand> =
@@ -451,7 +463,12 @@ private fun returnTo(left: SignupLeftScreen, draft: SignupDraft): SignupUpdate =
         SignupUpdate(code, countdownIfWaiting(code))
     }
     is SignupLeftScreen.Password -> SignupUpdate(SignupState.Password(draft, left.rules, left.isRequired))
+    is SignupLeftScreen.Passkey -> SignupUpdate(SignupState.Passkey(draft))
 }
+
+/** Nothing is left to verify, or what is [first] is the value this screen was left for. */
+private fun SignupLeftScreen.isUnchangedBy(first: SignupIdentifier?): Boolean =
+    first == null || identifier.isSameAs(first)
 
 /** Continue sent [identifier], the first value still to verify. */
 private fun SignupState.Form.sends(identifier: SignupIdentifier): Boolean =

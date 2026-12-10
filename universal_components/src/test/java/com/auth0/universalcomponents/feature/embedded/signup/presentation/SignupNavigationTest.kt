@@ -109,6 +109,41 @@ class SignupNavigationTest {
         assertThat(spinning(PasswordSending.ContinueWithout)).isEqualTo(false to true)
     }
 
+    @Test
+    fun `the passkey - comes after the password, which it slides forward from, and the end after it`() {
+        val draft = draft(SignupRoles(listOf(SignupKind.Email, SignupKind.Phone)))
+
+        val passkey = SignupState.Passkey(draft)
+
+        assertThat(passkey.navigationDepth).isGreaterThan(password(draft).navigationDepth)
+        assertThat(passkey.navigationDepth).isLessThan(SignupState.Failed(SignupError.Network).navigationDepth)
+    }
+
+    @Test
+    fun `the passkey screen keeps one name while it sends, and is not the password screen`() {
+        val passkey = SignupState.Passkey(draft(SignupRoles(listOf(SignupKind.Email))))
+
+        val sending = passkey.copy(sending = PasskeySending.Sheet)
+        val failed = passkey.copy(error = SignupError.PasskeyNotCreated)
+
+        assertThat(sending.transitionIdentity).isEqualTo(passkey.transitionIdentity)
+        assertThat(failed.transitionIdentity).isEqualTo(passkey.transitionIdentity)
+        assertThat(passkey.transitionIdentity).isNotEqualTo(password(passkey.draft).transitionIdentity)
+    }
+
+    @Test
+    fun `the passkey screen - spins the button that was tapped`() {
+        val passkey = SignupState.Passkey(draft(SignupRoles(listOf(SignupKind.Email))))
+
+        fun spinning(sending: PasskeySending?) = passkey.copy(sending = sending)
+            .let { it.isCreating to it.isContinuingWithout }
+
+        assertThat(spinning(null)).isEqualTo(false to false)
+        assertThat(spinning(PasskeySending.Sheet)).isEqualTo(true to false)
+        assertThat(spinning(PasskeySending.Account)).isEqualTo(true to false)
+        assertThat(spinning(PasskeySending.ContinueWithout)).isEqualTo(false to true)
+    }
+
     private fun password(draft: SignupDraft) = SignupState.Password(draft, rules = emptyList(), isRequired = true)
 
     private fun draft(roles: SignupRoles) = SignupDraft(roles, SignupNext.AskFor(roles.all))

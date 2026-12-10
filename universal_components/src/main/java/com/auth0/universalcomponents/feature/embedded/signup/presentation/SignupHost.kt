@@ -1,5 +1,6 @@
 package com.auth0.universalcomponents.feature.embedded.signup.presentation
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,7 +43,13 @@ import com.auth0.universalcomponents.presentation.ui.flow.FlowLoadingScreen
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
 import com.auth0.universalcomponents.presentation.ui.utils.ObserveAsEvents
 import com.auth0.universalcomponents.presentation.ui.utils.stepTransition
+import com.auth0.universalcomponents.utils.PasskeyCreation
+import com.auth0.universalcomponents.utils.answerSheet
+import com.auth0.universalcomponents.utils.createPasskey
 import com.auth0.universalcomponents.utils.findActivity
+import com.auth0.universalcomponents.utils.logging.Logger
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 
 /**
  * Draws the sign-up's state with the login's own screens and sign-up's words, animates screen changes, and owns the
@@ -49,13 +57,13 @@ import com.auth0.universalcomponents.utils.findActivity
  *
  * [onAuthenticated] gets the credentials, once. [onAccountCreated] follows it, once, only for an account the user just
  * created (not when the server signed an existing user in) and only when [onAuthenticated] returned. "Email verified"
- * and the like show as a toast over the screen that follows the code (the next identifier's, or the password's), which
- * the toast outlasts.
+ * and the like show as a toast over the screen that follows the code (the next identifier's, the password's or the
+ * passkey's), which the toast outlasts.
  *
- * [onExit] is the user leaving sign-up: Back from any screen but the code screen, the choice of how to get it and the
- * password screen (which return to the entry, or to the form when it asks for several identifiers), or "Go back"; Back
- * waits while a request
- * is running. [onLogIn], when sign-up was opened from the login, adds "Already have an account? Log in" to the entry of
+ * [onExit] is the user leaving sign-up: Back from any screen but the code screen, the choice of how to get it, the
+ * password screen and the passkey screen (which return to the entry, or to the form when it asks for several
+ * identifiers; the passkey screen to the password screen it came from), or "Go back"; Back waits while a request is
+ * running. [onLogIn], when sign-up was opened from the login, adds "Already have an account? Log in" to the entry of
  * a single identifier; the form of several has no link, and the link is what returns there. The sign-up is left, so the
  * next visit opens a new one, when this leaves the composition, unless it only leaves to be drawn again (a rotation).
  */
@@ -72,6 +80,9 @@ internal fun SignupHost(
     val currentOnAuthenticated by rememberUpdatedState(onAuthenticated)
     val currentOnAccountCreated by rememberUpdatedState(onAccountCreated)
     val currentOnExit by rememberUpdatedState(onExit)
+    // The passkey sheet needs the Activity itself, as it is when the sheet is asked for: a rotation replaces it.
+    val currentActivity by rememberUpdatedState(LocalContext.current.findActivity())
+    val sheetScope = rememberCoroutineScope()
     // The host's, not the screen's: it stays through the change of screen it was asked for on. Only the kind is kept, so
     // a rotation while the toast shows brings it back, from the start. Each notice is a new toast, even for the same kind.
     var verifiedKind by rememberSaveable { mutableStateOf<SignupKind?>(null) }
@@ -90,6 +101,13 @@ internal fun SignupHost(
             onVerified = { kind ->
                 verifiedKind = kind
                 verifiedCount++
+            },
+            // Not awaited: the sheet must not hold the collector, which stops while the screen is stopped. Started at
+            // once, so a screen that goes away before the coroutine would have run still answers that the sheet closed.
+            onShowPasskeySheet = { requestJson ->
+                sheetScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    viewModel.showPasskeySheet(currentActivity, requestJson)
+                }
             },
             onExit = currentOnExit,
         )
@@ -145,6 +163,7 @@ internal fun SignupEffect.handle(
     onAuthenticated: (Credentials) -> Unit,
     onAccountCreated: () -> Unit,
     onVerified: (SignupKind) -> Unit,
+    onShowPasskeySheet: (String) -> Unit,
     onExit: () -> Unit,
 ) {
     when (this) {
@@ -154,9 +173,33 @@ internal fun SignupEffect.handle(
             onAccountCreated()
         }
         is SignupEffect.Verified -> onVerified(kind)
+        is SignupEffect.ShowPasskeySheet -> onShowPasskeySheet(requestJson)
         SignupEffect.Exit -> onExit()
     }
 }
+
+/**
+ * Shows the passkey sheet for [requestJson] with [activity], and tells the sign-up how it ended. It runs in the screen's
+ * own scope, so when the screen goes away with the sheet open (a rotation, say) the request is cancelled with it, and the
+ * sign-up is told the sheet closed rather than left waiting for an answer that can't come. A sign-up that was left by
+ * then ignores the answer.
+ */
+internal suspend fun SignupViewModel.showPasskeySheet(activity: Activity?, requestJson: String) = answerSheet(
+    activity = activity,
+    withoutActivity = PasskeyCreation.NotCreated(IllegalStateException("The passkey sheet needs an Activity")),
+    whenCancelled = { PasskeyCreation.NotCreated(it) },
+    answer = { send(SignupIntent.PasskeyAnswered(it)) },
+) { createPasskey(it, requestJson).also(::logEnding) }
+
+private fun logEnding(creation: PasskeyCreation) {
+    when (creation) {
+        is PasskeyCreation.Created -> Unit
+        is PasskeyCreation.NotCreated -> Logger.d(SHEET_TAG, "The passkey sheet closed or failed: ${creation.cause}")
+        is PasskeyCreation.Unavailable -> Logger.w(SHEET_TAG, "No passkey can be created here", creation.cause)
+    }
+}
+
+private const val SHEET_TAG = "EmbeddedSignup"
 
 /**
  * The sign-up is left when this leaves the composition, so the next visit starts a new one. A rotation also leaves it,
@@ -286,6 +329,27 @@ private fun SignupScreen(
             )
         }
 
+        is SignupState.Passkey -> {
+            val account = state.draft.account
+            SignupPasskeyScreen(
+                account = account?.value.orEmpty(),
+                onCreatePasskey = { send(SignupIntent.CreatePasskey) },
+                // A required passkey has no way around.
+                onContinueWithout = if (state.draft.roles.requiresPasskey) {
+                    null
+                } else {
+                    { send(SignupIntent.ContinueWithoutPasskey) }
+                },
+                canCreate = state.offer != null,
+                isCreating = state.isCreating,
+                isContinuingWithout = state.isContinuingWithout,
+                errorMessage = state.error?.text(
+                    account?.kind ?: SignupKind.Email,
+                    isPasskeyRequired = state.draft.roles.requiresPasskey,
+                ),
+            )
+        }
+
         SignupState.Authenticated -> LoginSuccessScreen()
 
         SignupState.Unavailable -> FlowErrorScreen(
@@ -376,6 +440,7 @@ internal val SignupState.transitionIdentity: String
     get() = when (this) {
         SignupState.Idle, SignupState.Loading, is SignupState.Creating -> "loading"
         is SignupState.Password -> if (isRetrying) "loading" else "password"
+        is SignupState.Passkey -> "passkey"
         is SignupState.Form -> entryKind?.let { "entry:${it.name}" } ?: "form"
         is SignupState.Delivery -> "delivery"
         is SignupState.Code -> "code:${identifier.kind.name}"
@@ -387,7 +452,7 @@ internal val SignupState.transitionIdentity: String
 /**
  * Compared across a change: deeper pushes, shallower pops. Each identifier owns two steps, its choice of how to get the
  * code and its code screen, in the order the identifiers are sent, so going on to the next identifier slides forward.
- * The password comes after them all.
+ * The password comes after them all, and the passkey after the password.
  */
 internal val SignupState.navigationDepth: Int
     get() = when (this) {
@@ -397,6 +462,7 @@ internal val SignupState.navigationDepth: Int
         is SignupState.Code -> 2 * (draft.position(identifier.kind) + 1) + 1
         // After every identifier's two steps; drawn as the spinner while "Try again" sends it again.
         is SignupState.Password -> if (isRetrying) 0 else 2 * (draft.roles.all.size + 1)
+        is SignupState.Passkey -> 2 * (draft.roles.all.size + 1) + 1
         SignupState.Authenticated, SignupState.Unavailable, is SignupState.Failed -> Int.MAX_VALUE
     }
 
