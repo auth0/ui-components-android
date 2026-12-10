@@ -6,10 +6,12 @@ import com.auth0.android.embedded.authorize.IdentifierType
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupPassword
+import com.auth0.android.embedded.passkey.SignupPasskey
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.PasswordPolicy
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupPasskeyOffer
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 
 // How the server's menu (`nextActions`) is read for sign-up. This is the only file that looks inside a `NextAction`
@@ -67,14 +69,17 @@ private fun NextAction.toSignupChallenge(): Pair<SignupKind, SignupChallenge>? =
 
 /** What one sign-up asks for, from `NextAction.Signup`. */
 internal data class SignupOffer(
+    /** Includes whether the server requires a passkey. */
     val roles: SignupRoles,
     /** The server requires a kind this flow has no screens for, so the sign-up can't be finished here. */
     val requiresUnsupportedKind: Boolean,
-    /** The server requires a passkey, which this flow can't create. An optional one is left out. */
-    val requiresPasskey: Boolean = false,
 ) {
-    /** Whether this flow can create the account: a kind is required, each has screens, and no passkey is needed. */
-    val isSupported: Boolean get() = !requiresUnsupportedKind && !requiresPasskey && roles.required.isNotEmpty()
+    /**
+     * Whether this flow can create the account: a kind is required, each has screens, and a required passkey is only
+     * accepted when the app [offersPasskey], since otherwise nothing here can create one.
+     */
+    fun isSupported(offersPasskey: Boolean): Boolean =
+        !requiresUnsupportedKind && (offersPasskey || !roles.requiresPasskey) && roles.required.isNotEmpty()
 }
 
 /** The sign-up the server's menu offers, or null when it offers none. A kind with no screens here is left out. */
@@ -84,9 +89,12 @@ internal fun List<NextAction>.toSignupOffer(): SignupOffer? {
     // A kind listed twice counts once: SignupRoles keeps each kind once, in order.
     val optional = signup.identifiers.filterNot { it.required }.mapNotNull { it.type.toSignupKind() }
     return SignupOffer(
-        SignupRoles(required = required.filterNotNull(), optional = optional),
+        SignupRoles(
+            required = required.filterNotNull(),
+            optional = optional,
+            requiresPasskey = signup.passkeyRequirement == CredentialRequirement.REQUIRED,
+        ),
         requiresUnsupportedKind = null in required,
-        requiresPasskey = signup.passkeyRequirement == CredentialRequirement.REQUIRED,
     )
 }
 
@@ -100,12 +108,14 @@ internal data class SignupMenu(
     val canConfirm: Boolean,
     /** The password the server takes with the account; null when it takes none. */
     val password: PasswordPolicy? = null,
+    /** The passkey the server offers to create with the account; null when it offers none, or the app didn't ask. */
+    val passkey: SignupPasskeyOffer? = null,
 ) {
     fun challengeFor(kind: SignupKind): SignupChallenge? = challenges[kind]
 
     val next: SignupNext
         get() = when {
-            canConfirm -> SignupNext.ReadyToCreate(stillAskedFor = askedFor, password = password)
+            canConfirm -> SignupNext.ReadyToCreate(stillAskedFor = askedFor, password = password, passkey = passkey)
             askedFor.isNotEmpty() -> SignupNext.AskFor(askedFor)
             else -> SignupNext.NothingToDo
         }
@@ -113,9 +123,12 @@ internal data class SignupMenu(
 
 /**
  * [required] are the kinds this sign-up requires: the ones asked for first, since a connection that requires a phone and
- * allows an email must not start on the email.
+ * allows an email must not start on the email. The server's passkey offer is read only when the app [offersPasskey].
  */
-internal fun List<NextAction>.toSignupMenu(required: List<SignupKind> = emptyList()): SignupMenu {
+internal fun List<NextAction>.toSignupMenu(
+    required: List<SignupKind> = emptyList(),
+    offersPasskey: Boolean = false,
+): SignupMenu {
     val actions = this
     val confirm = actions.filterIsInstance<NextAction.ConfirmSignup>().firstOrNull()
     return SignupMenu(
@@ -128,8 +141,20 @@ internal fun List<NextAction>.toSignupMenu(required: List<SignupKind> = emptyLis
         },
         canConfirm = confirm != null,
         password = confirm?.password?.toPasswordPolicy(),
+        passkey = actions.toSignupPasskeyOffer(offersPasskey),
     )
 }
+
+/** ES256 in COSE numbering. An offer with no key of this kind is left out, as if the server made none. */
+private const val ES256 = -7
+
+/** The passkey the account step offers, read only when the app [offersPasskey]; null when none, or none lists ES256. */
+internal fun List<NextAction>.toSignupPasskeyOffer(offersPasskey: Boolean): SignupPasskeyOffer? =
+    filterIsInstance<NextAction.ConfirmSignup>().firstOrNull()?.passkey
+        ?.takeIf { offersPasskey && it.canBeCreated() }
+        ?.let { SignupPasskeyOffer(it.requestJson) }
+
+private fun SignupPasskey.canBeCreated(): Boolean = options.pubKeyCredParams.any { it.alg == ES256 }
 
 private fun SignupPassword.toPasswordPolicy() = PasswordPolicy(
     isRequired = required,

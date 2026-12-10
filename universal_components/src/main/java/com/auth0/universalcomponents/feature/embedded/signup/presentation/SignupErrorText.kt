@@ -32,6 +32,15 @@ internal fun SignupError.Fixable.text(kind: SignupKind): String = stringResource
         SignupError.PasswordRequired -> R.string.embedded_signup_error_password_required
         // Sent again at once without the password; only a second refusal, which ends the sign-up, is ever shown.
         SignupError.PasswordNotAccepted -> R.string.embedded_signup_error_ended
+        SignupError.PasskeyNotCreated -> R.string.embedded_signup_error_passkey_not_created
+        SignupError.PasskeyUnavailable -> R.string.embedded_signup_error_passkey_unavailable
+        // Trying again answers the server's new offer; with none, only going on without a passkey is left.
+        is SignupError.PasskeyRejected ->
+            if (next != null) {
+                R.string.embedded_signup_error_passkey_not_created
+            } else {
+                R.string.embedded_signup_error_passkey_unavailable
+            }
     },
 )
 

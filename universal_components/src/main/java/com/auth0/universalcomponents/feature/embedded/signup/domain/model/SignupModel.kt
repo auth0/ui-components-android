@@ -29,22 +29,28 @@ internal data class SignupIdentifier(val kind: SignupKind, val value: String) {
 }
 
 /**
- * Which kinds a sign-up asks for, read once when it opens. However it is built, each kind appears once, in kind order
- * (email before phone), and a required kind is never also optional.
+ * Which kinds a sign-up asks for, and whether it requires a passkey, read once when it opens. However it is built, each
+ * kind appears once, in kind order (email before phone), and a required kind is never also optional.
  */
 @ConsistentCopyVisibility
 internal data class SignupRoles private constructor(
     val required: List<SignupKind>,
     val optional: List<SignupKind>,
+    val requiresPasskey: Boolean,
 ) {
     /** Every kind the sign-up asks for, in the order they are sent: required first. */
     val all: List<SignupKind> get() = required + optional
 
     companion object {
-        operator fun invoke(required: List<SignupKind>, optional: List<SignupKind> = emptyList()): SignupRoles =
+        operator fun invoke(
+            required: List<SignupKind>,
+            optional: List<SignupKind> = emptyList(),
+            requiresPasskey: Boolean = false,
+        ): SignupRoles =
             SignupRoles(
                 required = SignupKind.entries.filter { it in required },
                 optional = SignupKind.entries.filter { it in optional && it !in required },
+                requiresPasskey = requiresPasskey,
             )
     }
 }
@@ -70,6 +76,14 @@ internal data class SignupChallenge(
         get() = if (PhoneDeliveryMethod.TEXT in deliveries) PhoneDeliveryMethod.TEXT else deliveries.firstOrNull()
 }
 
+/**
+ * The passkey the server offers to create with the account. [requestJson] is its challenge and options as the server
+ * sent them, ready for the system sheet. It holds the challenge, so [toString] leaves it out.
+ */
+internal data class SignupPasskeyOffer(val requestJson: String) {
+    override fun toString(): String = "SignupPasskeyOffer(requestJson=***)"
+}
+
 /** What the server asks for next in a sign-up. It is read the same way after opening one and after a code. */
 internal sealed interface SignupNext {
 
@@ -82,11 +96,13 @@ internal sealed interface SignupNext {
     /**
      * Every required identifier is verified: the account can be created. [stillAskedFor] are the kinds the server would
      * still take an entry for, so an optional one the user already typed is sent before the account is created.
-     * [password] is the password the server takes with the account; null when it takes none.
+     * [password] is the password the server takes with the account; null when it takes none. [passkey] is the passkey it
+     * offers to create instead; null when it offers none, or the app didn't turn passkeys on.
      */
     data class ReadyToCreate(
         val stillAskedFor: List<SignupKind> = emptyList(),
         val password: PasswordPolicy? = null,
+        val passkey: SignupPasskeyOffer? = null,
     ) : SignupNext
 
     /** The server asks for nothing this flow can give. */
