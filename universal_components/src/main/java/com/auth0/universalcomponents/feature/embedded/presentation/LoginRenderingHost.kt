@@ -34,10 +34,10 @@ import com.auth0.universalcomponents.presentation.ui.utils.ObserveAsEvents
 import com.auth0.universalcomponents.presentation.ui.utils.SecureWindow
 import com.auth0.universalcomponents.presentation.ui.utils.stepTransition
 import com.auth0.universalcomponents.utils.PasskeySignIn
+import com.auth0.universalcomponents.utils.answerSheet
 import com.auth0.universalcomponents.utils.findActivity
 import com.auth0.universalcomponents.utils.getPasskey
 import kotlinx.coroutines.launch
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Draws the ViewModel's step, animates screen changes and owns the navigation bar and the one Back handler. During MFA
@@ -155,13 +155,9 @@ private fun PublishToStream(stream: MfaStepStream, viewModel: LoginFlowViewModel
  * scope, so when the screen goes away with the sheet open (a rotation, say) the request is cancelled with it, and the
  * sign-in is told the sheet closed rather than left waiting for an answer that can't come.
  */
-internal suspend fun LoginFlowViewModel.showPasskeySheet(activity: Activity?, requestJson: String) {
-    val answer = try {
-        activity?.let { getPasskey(it, requestJson) }
-            ?: PasskeySignIn.Failed(IllegalStateException("The passkey sheet needs an Activity"))
-    } catch (cancelled: CancellationException) {
-        send(LoginIntent.PasskeyAnswered(PasskeySignIn.Cancelled))
-        throw cancelled
-    }
-    send(LoginIntent.PasskeyAnswered(answer))
-}
+internal suspend fun LoginFlowViewModel.showPasskeySheet(activity: Activity?, requestJson: String) = answerSheet(
+    activity = activity,
+    withoutActivity = PasskeySignIn.Failed(IllegalStateException("The passkey sheet needs an Activity")),
+    whenCancelled = { PasskeySignIn.Cancelled },
+    answer = { send(LoginIntent.PasskeyAnswered(it)) },
+) { getPasskey(it, requestJson) }

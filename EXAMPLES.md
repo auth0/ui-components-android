@@ -436,7 +436,7 @@ fun CreateAccountScreen(
 ```
 
 - `EmbeddedLoginScreen` already links to this flow when the tenant offers sign-up, so a button of your own is only needed to start sign-up from somewhere else.
-- The server decides what it asks for. A connection that requires something this screen can't ask for, such as a username or a passkey, shows "Sign-up isn't available". An optional passkey is left out: the account is created without one.
+- The server decides what it asks for. A connection that requires something this screen can't ask for, such as a username, shows "Sign-up isn't available". A passkey is left out unless you turn it on (see [Sign up with a Passkey](#sign-up-with-a-passkey)): until then an optional one isn't offered and the account is created without it, and a connection that requires one shows "Sign-up isn't available".
 - If the email already has an account, the server signs that user in, and `onAuthenticated` is called the same way.
 - A wrong code stays on the code screen. Too many wrong codes, or too many codes requested, end the sign-up with **Start over**.
 - A lost connection shows **Try again**, which sends the same step again. A server error (5xx) ends the sign-up with **Start over**, at any step: the server drops the sign-up when it fails, so the same step would find none.
@@ -479,6 +479,40 @@ When the connection collects a password at sign-up, the same `EmbeddedSignupScre
 - What is typed is kept through a rotation, in memory only: it is never saved, and it is dropped once the account is created, or the sign-up ends or is left. Only the lost-connection error screen keeps it, so its **Try again** can send the same request.
 
 **Upgrading from an earlier version.** A connection that requires a password used to fail at the end of the sign-up with "We couldn't finish creating your account", and now asks for the password.
+
+### Sign up with a Passkey
+
+A sign-up can end with a passkey. It is off by default, for the reason passkey sign-in is: a passkey only works once your app is set up for it. The setup is the one under **Setup** in [Sign in with a Passkey](#sign-in-with-a-passkey). Once it is, turn it on in `EmbeddedSignupScreen`, or in `EmbeddedLoginScreen` for the sign-up its link opens:
+
+```kotlin
+EmbeddedSignupScreen(
+    connection = "Username-Password-Authentication",
+    onAuthenticated = { credentials -> /* store them */ },
+    onExit = { /* close the screen */ },
+    passkey = EmbeddedLoginPasskey.Offered,
+)
+```
+
+When the connection offers a passkey, a **Create a passkey** screen follows the last code, for the email or phone number just verified. With `EmbeddedLoginPasskey.Hidden`, the default, nothing about passkeys is shown or told to the server, and the account is created with a password or none, as before. Changing it starts the sign-up again. It needs **Auth0.Android `5.0.0-beta.5` or later**.
+
+- **Create a passkey** opens the system sheet (Google Password Manager, or another provider the user has). The passkey the user creates creates the account, and the credentials go to `onAuthenticated`, once, as for a password. The button spins from the tap until the account exists, and the other action is off meanwhile.
+- **Continue without a passkey** creates the account with no credential.
+- **A connection that collects a password** asks for it first. **Create account** there creates the account with the password only, and **Continue without password** leads to the passkey screen. A required password has no passkey after it: the passkey doesn't replace it.
+- Back returns to the password screen when the user came from it, as it was left. Otherwise it returns to the entry (or to the form, with two identifiers) with what was typed. **Continue** with nothing changed returns to the passkey screen without sending anything. Another email or phone number starts a new sign-up for it, since the code of the verified one is used up. Back waits while the sheet is open or a request is on its way.
+- The "Email verified" (or "Phone number verified") toast shows over the passkey screen, as over the password screen.
+- **A passkey that is required.** With `Offered`, a connection that requires a passkey has no **Continue without a passkey**, so a closed sheet shows "We couldn't create your passkey. Please try again." A passkey the server refuses and doesn't offer again, a lost connection, or a device that can't create one then end the sign-up with "We couldn't finish creating your account" and **Start over**. With `Hidden` it shows "Sign-up isn't available".
+
+**When something goes wrong**
+
+- **Closing the sheet,** or a sheet that couldn't open, shows "We couldn't create your passkey. Try again or continue without one." above the button, which then reads **Try again** and opens the sheet again with the same offer.
+- **A device that can't create a passkey** (no credential provider on it) shows "We couldn't create your passkey. Please continue without one." and leaves only **Continue without a passkey**: trying again can't help.
+- **A passkey the server refuses** shows the first words when the server made a new offer, which **Try again** answers, and the second when it made none.
+- **A lost connection** while the passkey is sent shows the second words too. That offer is spent, so it is never offered again, not even after Back, and **Continue without a passkey** creates the account.
+- **A server that wants a password after all,** after the passkey or after **Continue without a passkey**, shows the password screen, required, with "A password is required to create your account."
+- **A tenant that wants more** after the account (a second factor, say) ends the sign-up with "We couldn't finish creating your account", as it does after a password. Any other answer that ends it (denied, expired) goes full screen with **Start over**.
+- **A lost connection on Continue without a passkey** goes full screen, and **Try again** creates the account.
+- **Turning the phone while the sheet is open** closes it, and the screen shows the closed-sheet words. Leaving the screen while the sheet is open sends nothing. Leaving it while the passkey is sent drops the answer: the request may still have created the account, and signing up again with the same email or phone number signs that user in. Either way the next visit starts a new sign-up.
+- **A passkey the server refused** stays with the user's credential provider, since this library can't remove it yet.
 
 ### Say "Account created" on Your Next Screen
 
@@ -599,7 +633,7 @@ EmbeddedLoginScreen(
 )
 ```
 
-When the connection offers passkeys, `EmbeddedLoginScreen` then adds **Continue with passkey** as the first button under **OR** on the first screen, above the other ways in. With `EmbeddedLoginPasskey.Hidden`, the default, there is no button and the login tells the server nothing about passkeys. Changing it starts the sign-in again.
+When the connection offers passkeys, `EmbeddedLoginScreen` then adds **Continue with passkey** as the first button under **OR** on the first screen, above the other ways in. With `EmbeddedLoginPasskey.Hidden`, the default, there is no button and the login tells the server nothing about passkeys. Changing it starts the sign-in again. The same setting also lets a sign-up end with a passkey: see [Sign up with a Passkey](#sign-up-with-a-passkey).
 
 
 Passkey sign-in needs **Auth0.Android `5.0.0-beta.5` or later**, which also adds PKCE.
