@@ -235,6 +235,17 @@
     <string name="embedded_signup_error_invalid_password">This password isn\'t allowed. Choose a different one.</string>
     <string name="embedded_signup_error_password_required">A password is required to create your account.</string>
     <string name="embedded_signup_error_password_leaked">This password appeared in a data breach and can\'t be used. Start again and choose a different one.</string>
+    <string name="embedded_signup_passkey_title">Create a passkey</string>
+    <string name="embedded_signup_passkey_subtitle">For %1$s</string>
+    <string name="embedded_signup_passkey_benefit_password_title">No password to remember</string>
+    <string name="embedded_signup_passkey_benefit_password_detail">Use your fingerprint, face or screen lock to log in.</string>
+    <string name="embedded_signup_passkey_benefit_devices_title">Works on your devices</string>
+    <string name="embedded_signup_passkey_benefit_devices_detail">Your passkey syncs across devices that use the same account.</string>
+    <string name="embedded_signup_passkey_benefit_phishing_title">Resistant to phishing</string>
+    <string name="embedded_signup_passkey_benefit_phishing_detail">Passkeys protect you from fake sites.</string>
+    <string name="embedded_signup_passkey_continue_without">Continue without a passkey</string>
+    <!-- Read by the screen reader after "Double tap to"; starts lowercase. -->
+    <string name="embedded_signup_passkey_continue_without_action">create your account without a passkey</string>
 
     <!-- MFA strings -->
     <string name="auth0_mfa_authenticator_list_headers_challenge_title">Verify it\'s you</string>
