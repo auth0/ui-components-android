@@ -1,0 +1,19 @@
+<!-- A single-colour icon: always draw it with a tint (the benefit rows use the bold text colour). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="28"
+    android:viewportHeight="28">
+  <path
+      android:pathData="M8.16667,2.33333H19.8333C21.122,2.33333 22.1667,3.378 22.1667,4.66667V23.3333C22.1667,24.622 21.122,25.6667 19.8333,25.6667H8.16667C6.878,25.6667 5.83333,24.622 5.83333,23.3333V4.66667C5.83333,3.378 6.878,2.33333 8.16667,2.33333Z"
+      android:strokeWidth="2.04167"
+      android:strokeColor="#0A0A0B"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"/>
+  <path
+      android:pathData="M14,21H14.0117"
+      android:strokeWidth="2.04167"
+      android:strokeColor="#0A0A0B"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"/>
+</vector>
