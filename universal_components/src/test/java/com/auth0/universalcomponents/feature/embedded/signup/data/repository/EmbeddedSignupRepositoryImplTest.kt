@@ -16,6 +16,7 @@ import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.data.FakeRequestImpl
 import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
 import com.auth0.universalcomponents.data.embeddedauth.InFlightRequest
+import com.auth0.universalcomponents.data.embeddedauth.RS256
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignupOfferingPasskey
 import com.auth0.universalcomponents.data.embeddedauth.failingWith
@@ -32,6 +33,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupOpened
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupPasskeyOffer
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.google.common.truth.Truth.assertThat
@@ -748,6 +750,153 @@ class EmbeddedSignupRepositoryImplTest {
 
     // endregion
 
+    // region a passkey
+
+    @Test
+    fun `open - a passkey required, the app offering passkeys - opens, and says the passkey is required`() = runTest {
+        every { client.authorize(CONNECTION, any(), any(), any()) } returns
+            step(signup(EMAIL to true, passkey = CredentialRequirement.REQUIRED))
+
+        val opened = offeringPasskeys().open()
+
+        assertThat((opened as Result.Success).data.roles)
+            .isEqualTo(SignupRoles(required = listOf(SignupKind.Email), requiresPasskey = true))
+    }
+
+    @Test
+    fun `verify - the app offering passkeys, the account step offers one - the offer comes with it`() = runTest {
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(confirmSignupOfferingPasskey(requestJson = OFFER))
+
+        assertThat(offeringPasskeys().verify(CODE)).isEqualTo(
+            Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate(passkey = SignupPasskeyOffer(OFFER)))),
+        )
+    }
+
+    @Test
+    fun `verify - a malformed passkey offer, which the SDK drops - the account is created without one`() = runTest {
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(confirmSignup(signupPassword()))
+
+        assertThat(offeringPasskeys().verify(CODE)).isEqualTo(
+            Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate(password = passwordPolicy()))),
+        )
+    }
+
+    @Test
+    fun `createAccountWithPasskey - the server accepts it - returns the credentials`() = runTest {
+        val credentials = mockk<Credentials>()
+        every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
+            FakeRequestImpl(response = credentials)
+
+        assertThat(offeringPasskeys().createAccountWithPasskey(REGISTRATION)).isEqualTo(Result.Success(credentials))
+    }
+
+    @Test
+    fun `createAccountWithPasskey - the server refuses it with a new offer - fails with it, and keeps the session`() =
+        runTest {
+            val passkeys = offeringPasskeys()
+            every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns step(
+                confirmSignupOfferingPasskey(requestJson = NEW_OFFER),
+                reason = Reason.PASSKEY_REGISTRATION_FAILED,
+            )
+
+            val failure = passkeys.createAccountWithPasskey(REGISTRATION).failure()
+            passkeys.identify(EMAIL_ADDRESS)
+
+            assertThat(failure.error).isEqualTo(SignupError.PasskeyRejected(SignupPasskeyOffer(NEW_OFFER)))
+            verify(exactly = 0) { client.authorize(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `createAccountWithPasskey - the server refuses it and offers none - fails with no new offer`() = runTest {
+        every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
+            step(confirmSignup(), reason = Reason.PASSKEY_REGISTRATION_FAILED)
+
+        assertThat(offeringPasskeys().createAccountWithPasskey(REGISTRATION).failure().error)
+            .isEqualTo(SignupError.PasskeyRejected(next = null))
+    }
+
+    @Test
+    fun `createAccountWithPasskey - the new offer has no ES256 key - it is left out`() = runTest {
+        every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns step(
+            confirmSignupOfferingPasskey(requestJson = NEW_OFFER, algorithms = listOf(RS256)),
+            reason = Reason.PASSKEY_REGISTRATION_FAILED,
+        )
+
+        assertThat(offeringPasskeys().createAccountWithPasskey(REGISTRATION).failure().error)
+            .isEqualTo(SignupError.PasskeyRejected(next = null))
+    }
+
+    @Test
+    fun `createAccountWithPasskey - the SDK refuses the registration unsent - fails, and keeps the session`() =
+        runTest {
+            val passkeys = offeringPasskeys()
+            every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
+                failingWith(EmbeddedAuthError.InvalidInput)
+
+            val failure = passkeys.createAccountWithPasskey(REGISTRATION).failure()
+            passkeys.identify(EMAIL_ADDRESS)
+
+            assertThat(failure.error).isEqualTo(SignupError.PasskeyNotCreated)
+            assertThat(failure.cause).isNotNull()
+            verify(exactly = 0) { client.authorize(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `createAccountWithPasskey - the server wants a password after all - fails with password required`() = runTest {
+        every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
+            step(confirmSignup(signupPassword()), reason = Reason.PASSWORD_REQUIRED)
+
+        assertThat(offeringPasskeys().createAccountWithPasskey(REGISTRATION).failure().error)
+            .isEqualTo(SignupError.PasswordRequired)
+    }
+
+    @Test
+    fun `createAccountWithPasskey - the tenant wants more, a second factor say - ends the sign-up`() = runTest {
+        every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns step(verifyOtp())
+
+        assertThat(offeringPasskeys().createAccountWithPasskey(REGISTRATION).failure().error)
+            .isEqualTo(SignupError.MoreStepsRequired)
+    }
+
+    @Test
+    fun `createAccountWithPasskey - the connection drops - fails with network, and keeps the session`() = runTest {
+        val passkeys = offeringPasskeys()
+        every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
+            failingWith(EmbeddedAuthError.Network)
+
+        val failure = passkeys.createAccountWithPasskey(REGISTRATION).failure()
+        passkeys.identify(EMAIL_ADDRESS)
+
+        assertThat(failure.error).isEqualTo(SignupError.Network)
+        verify(exactly = 0) { client.authorize(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `createAccountWithPasskey - refused before the account existed - fails with denied`() = runTest {
+        every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
+            failingWith(EmbeddedAuthError.AccessDenied)
+
+        assertThat(offeringPasskeys().createAccountWithPasskey(REGISTRATION).failure().error)
+            .isEqualTo(SignupError.Denied)
+    }
+
+    @Test
+    fun `createAccountWithPasskey - the server fails - ends the sign-up`() = runTest {
+        every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
+            failingWith(EmbeddedAuthError.InvalidRequest, statusCode = 503)
+
+        assertThat(offeringPasskeys().createAccountWithPasskey(REGISTRATION).failure().error)
+            .isEqualTo(SignupError.Ended)
+    }
+
+    @Test
+    fun `a refused passkey - never prints the offer`() {
+        assertThat(SignupFailure(SignupError.PasskeyRejected(SignupPasskeyOffer(NEW_OFFER))).toString())
+            .doesNotContain(NEW_OFFER)
+    }
+
+    // endregion
+
     // region one call at a time
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -787,6 +936,9 @@ class EmbeddedSignupRepositoryImplTest {
             passkey = passkey,
         )
 
+    private fun offeringPasskeys() =
+        EmbeddedSignupRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION, offersPasskey = true)
+
     private fun challengeEmail(at: Int): NextAction.ChallengeEmail =
         sdkInstance(Int::class.java to at, String::class.java to MASKED_ADDRESS)
 
@@ -814,6 +966,9 @@ class EmbeddedSignupRepositoryImplTest {
         const val CODE = "123456"
         const val PASSWORD = "correct horse 7"
         const val OTHER_PASSWORD = "battery staple 8"
+        const val REGISTRATION = """{"id":"credential"}"""
+        const val OFFER = """{"challenge":"first"}"""
+        const val NEW_OFFER = """{"challenge":"second"}"""
         val EMAIL_ADDRESS = KindIdentifier(SignupKind.Email, ADDRESS)
         val PHONE_NUMBER = KindIdentifier(SignupKind.Phone, NUMBER)
     }

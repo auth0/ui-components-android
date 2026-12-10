@@ -98,10 +98,16 @@ object UniversalComponentsModule {
     /**
      * A sign-up has its own SDK client and session, not the login's, so it is built apart and a login that is left or
      * started again never touches it.
+     *
+     * [offersPasskey] is the app's `passkey = EmbeddedLoginPasskey.Offered`: without it the server's offer to create a
+     * passkey with the account is never read, so the sign-up only ever creates the account with a password or none.
      */
-    internal fun provideSignupViewModelFactory(connection: String): SignupViewModelFactory = SignupViewModelFactory {
+    internal fun provideSignupViewModelFactory(
+        connection: String,
+        offersPasskey: Boolean = false,
+    ): SignupViewModelFactory = SignupViewModelFactory {
         val steps = EmbeddedAuthSteps(EmbeddedAuthClient(Auth0UniversalComponents.account))
-        EmbeddedSignupRepositoryImpl(steps = steps, connection = connection)
+        EmbeddedSignupRepositoryImpl(steps = steps, connection = connection, offersPasskey = offersPasskey)
     }
 
     // Use cases

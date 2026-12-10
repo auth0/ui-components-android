@@ -38,6 +38,15 @@ internal sealed interface SignupError {
     /** The connection takes no password after all: the account is asked for again without it. Never shown. */
     data object PasswordNotAccepted : Fixable
 
+    /** No passkey came out of the system sheet, or the SDK couldn't send it: the offer is kept, so it can be tried again. */
+    data object PasskeyNotCreated : Fixable
+
+    /** Nothing on the device can create a passkey, or none is on offer any more: only going on without one is left. */
+    data object PasskeyUnavailable : Fixable
+
+    /** The server refused the passkey. [next] is the new offer it made, which a retry answers; null when it made none. */
+    data class PasskeyRejected(val next: SignupPasskeyOffer?) : Fixable
+
     data object TooManyAttempts : Fatal
 
     data object TooManyWrongCodes : Fatal

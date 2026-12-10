@@ -27,6 +27,12 @@ class SignupRolesTest {
     }
 
     @Test
+    fun `a passkey is not required unless the roles say so`() {
+        assertThat(SignupRoles(required = listOf(SignupKind.Email)).requiresPasskey).isFalse()
+        assertThat(SignupRoles(required = listOf(SignupKind.Email), requiresPasskey = true).requiresPasskey).isTrue()
+    }
+
+    @Test
     fun `all - required first, then optional`() {
         val roles = SignupRoles(required = listOf(SignupKind.Phone), optional = listOf(SignupKind.Email))
 

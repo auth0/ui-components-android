@@ -235,6 +235,8 @@
     <string name="embedded_signup_error_invalid_password">This password isn\'t allowed. Choose a different one.</string>
     <string name="embedded_signup_error_password_required">A password is required to create your account.</string>
     <string name="embedded_signup_error_password_leaked">This password appeared in a data breach and can\'t be used. Start again and choose a different one.</string>
+    <string name="embedded_signup_error_passkey_not_created">We couldn\'t create your passkey. Try again or continue without one.</string>
+    <string name="embedded_signup_error_passkey_unavailable">We couldn\'t create your passkey. Please continue without one.</string>
     <string name="embedded_signup_passkey_title">Create a passkey</string>
     <string name="embedded_signup_passkey_subtitle">For %1$s</string>
     <string name="embedded_signup_passkey_benefit_password_title">No password to remember</string>
