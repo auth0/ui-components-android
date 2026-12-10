@@ -8,8 +8,10 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupPasskeyOffer
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
+import com.auth0.universalcomponents.utils.PasskeyCreation
 
 /*
  * A sign-up is a loop, as MFA is: an input goes into [SignupReducer], which returns a [SignupUpdate]; [SignupViewModel]
@@ -50,6 +52,9 @@ internal data class SignupDraft(
     /** What was typed and isn't verified yet, in sending order. */
     val pending: List<SignupIdentifier> get() = typed.filter { it.kind !in verified }
 
+    /** The passkey the server offers to create the account with; null when it offers none, or the last one was refused. */
+    val passkeyOffer: SignupPasskeyOffer? get() = (next as? SignupNext.ReadyToCreate)?.passkey
+
     /** Who the account is for: the first identifier verified (required ones come first), else the first typed. */
     val account: SignupIdentifier? get() = typed.firstOrNull { it.kind in verified } ?: typed.firstOrNull()
 
@@ -78,7 +83,17 @@ internal sealed interface SignupLeftScreen {
         val rules: List<PasswordRule>,
         val isRequired: Boolean,
     ) : SignupLeftScreen
+
+    /** The passkey screen for the account of [identifier]. */
+    data class Passkey(override val identifier: SignupIdentifier) : SignupLeftScreen
 }
+
+/**
+ * The screens that follow every verified code, the password and the passkey. Back from one returns to the form, and
+ * Continue returns to it when nothing changed; another value for an identifier already verified starts a new sign-up.
+ */
+internal val SignupLeftScreen.followsEveryCode: Boolean
+    get() = this is SignupLeftScreen.Password || this is SignupLeftScreen.Passkey
 
 /** The sign-up screen on show, with everything it draws; the states are mutually exclusive, one per screen. */
 internal sealed interface SignupState {
@@ -166,6 +181,32 @@ internal sealed interface SignupState {
         val isRetrying: Boolean get() = request?.isRetry == true
     }
 
+    /**
+     * Every identifier is verified and the account can be created with a passkey: the one on offer in [draft]
+     * ([SignupDraft.passkeyOffer]), or none left, when only going on without one is. [afterPassword] is the password
+     * screen "Continue without password" came from, which Back returns to; null when no password was asked for.
+     * [sending] says what is on its way. [error] is why the last try failed; it stays until the account exists or the
+     * screen is left, and the screen hides it while something is on its way.
+     */
+    data class Passkey(
+        val draft: SignupDraft,
+        val afterPassword: SignupLeftScreen.Password? = null,
+        val sending: PasskeySending? = null,
+        val error: SignupError.Fixable? = null,
+    ) : SignupState {
+        val offer: SignupPasskeyOffer? get() = draft.passkeyOffer
+        val isSubmitting: Boolean get() = sending != null
+
+        /** Create a passkey spins, from the tap until the account exists. */
+        val isCreating: Boolean get() = sending == PasskeySending.Sheet || sending == PasskeySending.Account
+
+        /** "Continue without a passkey" spins. */
+        val isContinuingWithout: Boolean get() = sending == PasskeySending.ContinueWithout
+
+        /** The account request is on its way, with a passkey or without one. */
+        val isSendingAccount: Boolean get() = sending == PasskeySending.Account || isContinuingWithout
+    }
+
     /** The account exists and the credentials went to the host. */
     data object Authenticated : SignupState
 
@@ -224,6 +265,19 @@ internal enum class PasswordSending {
     CreateAccountWithout,
 }
 
+/** The action on the passkey screen that is on its way, so it is the one that spins. */
+internal enum class PasskeySending {
+
+    /** Create a passkey: the system sheet is up. */
+    Sheet,
+
+    /** Create a passkey: the sheet returned one, and the account is being created with it. */
+    Account,
+
+    /** "Continue without a passkey": the account is being created with neither password nor passkey. */
+    ContinueWithout,
+}
+
 /** Where "Try again" leads from [SignupState.Failed]. */
 internal sealed interface SignupRetry {
 
@@ -273,6 +327,15 @@ internal sealed interface SignupIntent {
 
     /** "Continue without password": the account is created without one. Counts only while a password is optional. */
     data object ContinueWithoutPassword : SignupIntent
+
+    /** "Create a passkey": the system sheet opens for the server's offer. Counts only while one is on offer. */
+    data object CreatePasskey : SignupIntent
+
+    /** "Continue without a passkey": the account is created without one. Counts only while a passkey is optional. */
+    data object ContinueWithoutPasskey : SignupIntent
+
+    /** How the system sheet ended. Counts only while the passkey screen waits for it; the passkey is a live credential. */
+    data class PasskeyAnswered(val creation: PasskeyCreation) : SignupIntent
 
     /** The button on the error screen, "Try again" or "Start over". */
     data object Retry : SignupIntent
@@ -355,6 +418,11 @@ internal sealed interface SignupCommand {
         override fun toString(): String = "CreateAccount(withPassword=${password != null})"
     }
 
+    /** Creates the account with the passkey the sheet returned. A live credential, so [toString] leaves it out. */
+    data class CreateAccountWithPasskey(val registrationJson: String) : SignupCommand {
+        override fun toString(): String = "CreateAccountWithPasskey"
+    }
+
     /** Waits one second, then counts the resend wait on show down by that many; the reducer decides whether to go on. */
     data object CountDownResend : SignupCommand
 
@@ -378,6 +446,11 @@ internal sealed interface SignupEffect {
     /** A code was accepted and the sign-up went on to another identifier: the screen that follows says so. */
     data class Verified(val kind: SignupKind) : SignupEffect
 
+    /** Shows the system sheet that creates a passkey for [requestJson], and answers with [SignupIntent.PasskeyAnswered]. */
+    data class ShowPasskeySheet(val requestJson: String) : SignupEffect {
+        override fun toString(): String = "ShowPasskeySheet"
+    }
+
     /** The user leaves sign-up: back to the login when it was opened from there, else out of the flow. */
     data object Exit : SignupEffect
 }
@@ -396,6 +469,7 @@ internal val SignupState.isBusy: Boolean
         is SignupState.Delivery -> isSubmitting
         is SignupState.Code -> phase != CodePhase.Ready
         is SignupState.Password -> isSubmitting
+        is SignupState.Passkey -> isSubmitting
         is SignupState.Creating -> true
         else -> false
     }
