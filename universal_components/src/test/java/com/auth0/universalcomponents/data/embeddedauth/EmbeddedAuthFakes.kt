@@ -20,6 +20,12 @@ import com.auth0.universalcomponents.data.FakeRequestImpl
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.PasswordPolicy
 import kotlinx.coroutines.CompletableDeferred
 
+/** ES256 in COSE numbering, the key every passkey offer is expected to list. */
+internal const val ES256 = -7
+
+/** RS256 in COSE numbering: a key the server may list, though the sign-up only creates ES256 ones. */
+internal const val RS256 = -257
+
 /** A step that answers "not finished yet, do one of [next]", the way every step before the last does. */
 internal fun <T> step(vararg next: NextAction, reason: Reason = Reason.NONE): Request<T, EmbeddedAuthException> =
     failingWith(
@@ -115,9 +121,17 @@ internal fun signupPassword(
     ),
 )
 
-/** The step that creates the account, when the connection also offers to create a passkey, as SDK beta.5 can read. */
-internal fun confirmSignupOfferingPasskey(): NextAction.ConfirmSignup = sdkInstance(
-    SignupPassword::class.java to null,
+/**
+ * The step that creates the account, when the connection also offers to create a passkey, as SDK beta.5 can read:
+ * [requestJson] is what the server sends for the system sheet, signed with any of the COSE [algorithms]. [password]
+ * is the password it takes instead, if any.
+ */
+internal fun confirmSignupOfferingPasskey(
+    requestJson: String = "{}",
+    algorithms: List<Int> = listOf(ES256),
+    password: SignupPassword? = null,
+): NextAction.ConfirmSignup = sdkInstance(
+    SignupPassword::class.java to password,
     SignupPasskey::class.java to sdkInstance<SignupPasskey>(
         PasskeyCreationOptions::class.java to sdkInstance<PasskeyCreationOptions>(
             String::class.java to "challenge",
@@ -133,14 +147,19 @@ internal fun confirmSignupOfferingPasskey(): NextAction.ConfirmSignup = sdkInsta
                     String::class.java to "jane@example.com",
                     String::class.java to "Jane",
                 ),
-            List::class.java to emptyList<PasskeyCreationOptions.PublicKeyCredentialParameter>(),
+            List::class.java to algorithms.map {
+                sdkInstance<PasskeyCreationOptions.PublicKeyCredentialParameter>(
+                    String::class.java to "public-key",
+                    Int::class.java to it,
+                )
+            },
             PasskeyCreationOptions.AuthenticatorSelection::class.java to
                 sdkInstance<PasskeyCreationOptions.AuthenticatorSelection>(
                     ResidentKey::class.java to null,
                     UserVerification::class.java to null,
                 ),
         ),
-        String::class.java to "{}",
+        String::class.java to requestJson,
     ),
 )
 

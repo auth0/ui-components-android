@@ -1,11 +1,14 @@
 package com.auth0.universalcomponents.feature.embedded.signup.data.repository
 
 import com.auth0.android.embedded.EmbeddedAuthClient
+import com.auth0.android.embedded.EmbeddedAuthError
+import com.auth0.android.embedded.EmbeddedAuthError.InsufficientAuthorization.Reason
 import com.auth0.android.embedded.EmbeddedAuthException
 import com.auth0.android.embedded.authorize.EmbeddedCapability
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.OtpType
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
+import com.auth0.android.embedded.passkey.PasskeyRegistration
 import com.auth0.android.request.Request
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
@@ -17,6 +20,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.data.mapper.identif
 import com.auth0.universalcomponents.feature.embedded.signup.data.mapper.toSignupFailure
 import com.auth0.universalcomponents.feature.embedded.signup.data.mapper.toSignupMenu
 import com.auth0.universalcomponents.feature.embedded.signup.data.mapper.toSignupOffer
+import com.auth0.universalcomponents.feature.embedded.signup.data.mapper.toSignupPasskeyOffer
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
@@ -35,11 +39,13 @@ import kotlinx.coroutines.sync.withLock
  * confirmSignup. Every step before the last answers with `insufficient_authorization` and the next actions to take,
  * which is read as the menu.
  * [steps] holds a client of its own, because a sign-up is a session of its own and must not touch the login's.
- * [connection] is fixed for the whole flow; opening again starts a new session with it.
+ * [connection] is fixed for the whole flow; opening again starts a new session with it. [offersPasskey] is whether the
+ * app lets the account be created with a passkey; without it the server's offer is never read.
  */
 internal class EmbeddedSignupRepositoryImpl(
     private val steps: EmbeddedAuthSteps,
     private val connection: String,
+    private val offersPasskey: Boolean = false,
 ) : EmbeddedSignupRepository {
 
     /** One call from the screens at a time, from its first SDK step to its last. A public function never calls another. */
@@ -93,7 +99,9 @@ internal class EmbeddedSignupRepositoryImpl(
             // Credentials here mean the identifier already had an account: the server signed that user in.
             is StepAnswer.Done -> Result.Success(SignupProgress.SignedIn(answer.value))
             is StepAnswer.Next -> answer.toSignupFailure()?.let(::failed)
-                ?: Result.Success(SignupProgress.Continue(answer.actions.toSignupMenu(roles.required).next))
+                ?: Result.Success(
+                    SignupProgress.Continue(answer.actions.toSignupMenu(roles.required, offersPasskey).next),
+                )
 
             is StepAnswer.Failed -> failed(answer.toSignupFailure())
         }
@@ -109,7 +117,40 @@ internal class EmbeddedSignupRepositoryImpl(
         }
     }
 
+    override suspend fun createAccountWithPasskey(registrationJson: String): Result<Credentials, SignupFailure> =
+        oneAtATime.withLock {
+            when (val answer = steps.run { confirmSignup(PasskeyRegistration(registrationJson)) }) {
+                is StepAnswer.Done -> Result.Success(answer.value)
+                is StepAnswer.Next -> {
+                    val failure = answer.toPasskeyFailure()
+                    val hint = PASSKEY_REJECTED_HINT.takeIf { failure.error is SignupError.PasskeyRejected }
+                    failed(failure, hint)
+                }
+
+                is StepAnswer.Failed -> failed(answer.toPasskeyFailure())
+            }
+        }
+
     // The steps below run under [oneAtATime], held by the public function that called them.
+
+    /**
+     * What the server's "not finished yet" says about a passkey. A refusal comes with the new offer, if it made one;
+     * anything else is read as for a password, and an answer with no failure of its own wants more than a sign-up gives.
+     */
+    private fun StepAnswer.Next.toPasskeyFailure(): SignupFailure {
+        if (reason != Reason.PASSKEY_REGISTRATION_FAILED) {
+            return toSignupFailure() ?: SignupFailure(SignupError.MoreStepsRequired)
+        }
+        return SignupFailure(SignupError.PasskeyRejected(actions.toSignupPasskeyOffer(offersPasskey)))
+    }
+
+    /** The SDK turns a registration it can't read away before sending anything, so the session is as it was. */
+    private fun StepAnswer.Failed.toPasskeyFailure(): SignupFailure =
+        if ((error as? EmbeddedAuthException)?.error == EmbeddedAuthError.InvalidInput) {
+            SignupFailure(SignupError.PasskeyNotCreated, cause = error)
+        } else {
+            toSignupFailure()
+        }
 
     private suspend fun openSignup(): Result<SignupOpened, SignupFailure> {
         // Authorizing replaces the SDK's session, so until the new one is open there is none to rely on.
@@ -119,11 +160,11 @@ internal class EmbeddedSignupRepositoryImpl(
             is Result.Error -> return authorized
             is Result.Success -> authorized.data.toSignupOffer()
         }
-        if (offered?.isSupported != true) {
+        if (offered?.isSupported(offersPasskey) != true) {
             Logger.w(
                 TAG,
                 "No sign-up this flow can finish is offered; required: ${offered?.roles?.required}, " +
-                    "passkey required: ${offered?.requiresPasskey}",
+                    "passkey required: ${offered?.roles?.requiresPasskey}",
             )
             return Result.Error(SignupFailure(SignupError.Unavailable))
         }
@@ -132,7 +173,7 @@ internal class EmbeddedSignupRepositoryImpl(
             is Result.Error -> menu
             is Result.Success -> {
                 sessionEnded = false
-                Result.Success(SignupOpened(roles, menu.data.toSignupMenu(roles.required).next))
+                Result.Success(SignupOpened(roles, menu.data.toSignupMenu(roles.required, offersPasskey).next))
             }
         }
     }
@@ -173,9 +214,9 @@ internal class EmbeddedSignupRepositoryImpl(
         is StepAnswer.Done -> failed(SignupFailure(SignupError.Unknown("A sign-up step ended without a next step")))
     }
 
-    /** Every failure is logged with its cause, then handed on. */
-    private fun failed(failure: SignupFailure): Result.Error<SignupFailure> {
-        Logger.w(TAG, "Sign-up step failed: ${failure.error}", failure.cause)
+    /** Every failure is logged with its cause, and with a [hint] on what to check when there is one, then handed on. */
+    private fun failed(failure: SignupFailure, hint: String? = null): Result.Error<SignupFailure> {
+        Logger.w(TAG, listOfNotNull("Sign-up step failed: ${failure.error}", hint).joinToString(" "), failure.cause)
         // A failure that ends the sign-up took the SDK's session with it; one the user can fix, or retry, did not.
         if (failure.error is SignupError.Fatal) sessionEnded = true
         return Result.Error(failure)
@@ -183,6 +224,10 @@ internal class EmbeddedSignupRepositoryImpl(
 
     private companion object {
         const val TAG = "EmbeddedSignup"
+
+        const val PASSKEY_REJECTED_HINT = "The server refused the passkey. Besides a wrong one, this can mean the app " +
+            "isn't set up for passkeys: check the tenant's custom domain, and the package name and SHA-256 " +
+            "certificate fingerprint registered on the Auth0 application."
 
         /**
          * What these screens can drive, told to the server so it only offers those: sign-up's own steps, then each
