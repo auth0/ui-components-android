@@ -1,5 +1,12 @@
 # Change Log
 
+## [1.0.0-beta.7](https://github.com/auth0/ui-components-android/tree/1.0.0-beta.7) (2026-12-14)
+[Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.6...1.0.0-beta.7)
+
+**Added**
+- Create a passkey at the end of sign-up [\#92](https://github.com/auth0/ui-components-android/pull/92) ([pacific-ring](https://github.com/pacific-ring))
+- Add the Create a passkey screen + Initial Setup [\#89](https://github.com/auth0/ui-components-android/pull/89) ([pacific-ring](https://github.com/pacific-ring))
+
 ## [1.0.0-beta.6](https://github.com/auth0/ui-components-android/tree/1.0.0-beta.6) (2026-12-08)
 [Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.5...1.0.0-beta.6)
 
