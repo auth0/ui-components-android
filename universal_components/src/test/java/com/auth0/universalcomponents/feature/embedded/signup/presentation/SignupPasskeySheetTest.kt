@@ -1,10 +1,12 @@
 package com.auth0.universalcomponents.feature.embedded.signup.presentation
 
 import android.app.Activity
+import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.exceptions.CreateCredentialProviderConfigurationException
 import androidx.credentials.exceptions.CreateCredentialUnknownException
 import com.auth0.universalcomponents.utils.PasskeyCreation
 import com.auth0.universalcomponents.utils.createCredential
+import com.auth0.universalcomponents.utils.passkeyCreationRequest
 import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -32,12 +34,14 @@ class SignupPasskeySheetTest {
 
     private val viewModel = mockk<SignupViewModel>(relaxed = true)
     private val activity = mockk<Activity>()
+    private val request = mockk<CreatePublicKeyCredentialRequest>()
 
     // The library builds its request from the offer with Android's JSON classes, which a unit test doesn't have, so
-    // `createCredential`, which shows the sheet, is stood in for.
+    // building the request and `createCredential`, which shows the sheet, are stood in for.
     @Before
     fun setup() {
         mockkStatic(CREDENTIAL_UTIL)
+        every { passkeyCreationRequest(any()) } returns request
     }
 
     @After
@@ -47,7 +51,7 @@ class SignupPasskeySheetTest {
 
     @Test
     fun `the sheet returns a passkey - the sign-up is told, with the answer for the server`() = runTest {
-        coEvery { createCredential(any(), any()) } returns ANSWER
+        coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } returns ANSWER
 
         viewModel.showPasskeySheet(activity, OFFER)
 
@@ -56,17 +60,18 @@ class SignupPasskeySheetTest {
 
     @Test
     fun `the sheet is shown for the server's offer`() = runTest {
-        coEvery { createCredential(any(), any()) } returns ANSWER
+        coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } returns ANSWER
 
         viewModel.showPasskeySheet(activity, OFFER)
 
-        coVerify(exactly = 1) { createCredential(activity, OFFER) }
+        verify(exactly = 1) { passkeyCreationRequest(OFFER) }
+        coVerify(exactly = 1) { createCredential(activity, request) }
     }
 
     @Test
     fun `the sheet fails - the sign-up is told it was not created, so Try again can show it again`() = runTest {
         val thrown = CreateCredentialUnknownException("interrupted")
-        coEvery { createCredential(any(), any()) } throws thrown
+        coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } throws thrown
 
         viewModel.showPasskeySheet(activity, OFFER)
 
@@ -76,7 +81,7 @@ class SignupPasskeySheetTest {
     @Test
     fun `no credential provider on the device - the sign-up is told nothing can be created`() = runTest {
         val thrown = CreateCredentialProviderConfigurationException("no provider")
-        coEvery { createCredential(any(), any()) } throws thrown
+        coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } throws thrown
 
         viewModel.showPasskeySheet(activity, OFFER)
 
@@ -86,7 +91,7 @@ class SignupPasskeySheetTest {
     @Test
     fun `the screen goes away with the sheet open - the request is cancelled and the sign-up is told it closed`() =
         runTest {
-            coEvery { createCredential(any(), any()) } coAnswers { awaitCancellation() }
+            coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } coAnswers { awaitCancellation() }
             val sheet = launch { viewModel.showPasskeySheet(activity, OFFER) }
             advanceUntilIdle()
 
@@ -108,7 +113,7 @@ class SignupPasskeySheetTest {
 
         val answer = (sent.captured as SignupIntent.PasskeyAnswered).creation
         assertThat(answer).isInstanceOf(PasskeyCreation.NotCreated::class.java)
-        coVerify(exactly = 0) { createCredential(any(), any()) }
+        coVerify(exactly = 0) { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) }
     }
 
     private companion object {
