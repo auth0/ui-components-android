@@ -135,7 +135,8 @@ internal fun SignupFormScreen(
         modifier = modifier,
         pageDescription = { FlowScreenHeader(title = LocalEmbeddedEntry.current.messages.resolved().signUpTitle) },
         content = {
-            Column(verticalArrangement = Arrangement.spacedBy(Auth0Theme.dimensions.spacingLg)) {
+            // Wider than the label-to-field gap, so each label reads with its own field.
+            Column(verticalArrangement = Arrangement.spacedBy(Auth0Theme.dimensions.spacingXl)) {
                 rows.forEach { row ->
                     val next = rows.nextEditableAfter(row.kind)
                     val keys = FieldKeys(

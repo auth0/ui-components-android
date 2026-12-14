@@ -11,9 +11,11 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupOpened
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupPasskeyOffer
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.auth0.universalcomponents.feature.embedded.signup.domain.repository.EmbeddedSignupRepository
+import com.auth0.universalcomponents.utils.PasskeyCreation
 import com.google.common.truth.Truth.assertThat
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
@@ -458,6 +460,94 @@ class SignupViewModelTest {
         assertThat(viewModel.typedPassword).isEmpty()
     }
 
+    // region a passkey
+
+    @Test
+    fun `a passkey sign-up - the sheet is asked for with the offer, and the passkey it returns creates the account`() =
+        runTest {
+            coEvery { repository.verify(CODE) } returns offered()
+            coEvery { repository.createAccountWithPasskey(REGISTRATION) } returns Result.Success(credentials)
+            val effects = collectEffects()
+            startAtPasskey()
+
+            viewModel.send(SignupIntent.CreatePasskey)
+            assertThat(effects.last()).isEqualTo(SignupEffect.ShowPasskeySheet(OFFER.requestJson))
+            coVerify(exactly = 0) { repository.createAccountWithPasskey(any()) }
+            viewModel.send(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+            advanceUntilIdle()
+
+            assertThat(viewModel.state.value).isEqualTo(SignupState.Authenticated)
+            assertThat(effects.last()).isEqualTo(SignupEffect.AccountCreated(credentials))
+            coVerify(exactly = 1) { repository.createAccountWithPasskey(REGISTRATION) }
+            coVerify(exactly = 0) { repository.createAccount(any()) }
+        }
+
+    @Test
+    fun `a passkey sign-up - a refused passkey comes back with the server's new offer, to answer again`() = runTest {
+        coEvery { repository.verify(CODE) } returns offered()
+        coEvery { repository.createAccountWithPasskey(REGISTRATION) } returns
+            failure(SignupError.PasskeyRejected(NEW_OFFER))
+        val effects = collectEffects()
+        startAtPasskey()
+
+        viewModel.send(SignupIntent.CreatePasskey)
+        viewModel.send(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+        advanceUntilIdle()
+
+        val screen = viewModel.state.value as SignupState.Passkey
+        assertThat(screen.error).isEqualTo(SignupError.PasskeyNotCreated)
+        assertThat(screen.offer).isEqualTo(NEW_OFFER)
+        viewModel.send(SignupIntent.CreatePasskey)
+        assertThat(effects.last()).isEqualTo(SignupEffect.ShowPasskeySheet(NEW_OFFER.requestJson))
+    }
+
+    @Test
+    fun `a passkey sign-up - Continue without a passkey creates the account with no password`() = runTest {
+        coEvery { repository.verify(CODE) } returns offered()
+        val effects = collectEffects()
+        startAtPasskey()
+
+        viewModel.send(SignupIntent.ContinueWithoutPasskey)
+        advanceUntilIdle()
+
+        assertThat(effects.last()).isEqualTo(SignupEffect.AccountCreated(credentials))
+        coVerify(exactly = 1) { repository.createAccount(null) }
+        coVerify(exactly = 0) { repository.createAccountWithPasskey(any()) }
+    }
+
+    @Test
+    fun `a passkey sign-up - left while the passkey is on its way, the answer is not heard`() = runTest {
+        coEvery { repository.verify(CODE) } returns offered()
+        coEvery { repository.createAccountWithPasskey(REGISTRATION) } coAnswers {
+            CompletableDeferred<Unit>().await()
+            Result.Success(credentials)
+        }
+        val effects = collectEffects()
+        startAtPasskey()
+        viewModel.send(SignupIntent.CreatePasskey)
+        viewModel.send(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+        runCurrent()
+
+        viewModel.send(SignupIntent.Leave)
+        advanceUntilIdle()
+
+        assertThat(viewModel.state.value).isEqualTo(SignupState.Idle)
+        assertThat(effects.filterIsInstance<SignupEffect.AccountCreated>()).isEmpty()
+    }
+
+    private fun offered(offer: SignupPasskeyOffer = OFFER) =
+        Result.Success(SignupProgress.Continue(SignupNext.ReadyToCreate(passkey = offer)))
+
+    /** The email's code verified, and the server offers a passkey for the account. */
+    private suspend fun kotlinx.coroutines.test.TestScope.startAtPasskey() {
+        startAtCode()
+        viewModel.send(SignupIntent.SubmitCode(CODE))
+        advanceUntilIdle()
+        assertThat(viewModel.state.value).isInstanceOf(SignupState.Passkey::class.java)
+    }
+
+    // endregion
+
     private fun twoRequired() {
         val roles = SignupRoles(listOf(SignupKind.Email, SignupKind.Phone))
         coEvery { repository.open() } returns Result.Success(SignupOpened(roles, SignupNext.AskFor(roles.all)))
@@ -521,6 +611,9 @@ class SignupViewModelTest {
         const val ADDRESS = "jane@example.com"
         const val CODE = "123456"
         const val PASSWORD = "sunrise42"
+        const val REGISTRATION = """{"id":"credential"}"""
+        val OFFER = SignupPasskeyOffer("""{"challenge":"first"}""")
+        val NEW_OFFER = SignupPasskeyOffer("""{"challenge":"second"}""")
         val IDENTIFIER = SignupIdentifier(SignupKind.Email, ADDRESS)
         val CHALLENGE = SignupChallenge(index = 1)
         val PHONE = SignupIdentifier(SignupKind.Phone, "+15551234567")

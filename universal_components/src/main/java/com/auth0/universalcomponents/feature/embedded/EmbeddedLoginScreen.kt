@@ -49,9 +49,9 @@ import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
  * [entry] and theme, and [onAuthenticated] is called when the account is created, as it is after a sign-in. Changing it
  * starts the sign-in again. Use [EmbeddedSignupScreen] to open sign-up on its own.
  *
- * [passkey] chooses whether the first screen offers "Continue with passkey" when the tenant does:
- * [EmbeddedLoginPasskey.Hidden] by default. Turn it on once the app is set up for passkeys. Changing it starts the
- * sign-in again.
+ * [passkey] chooses whether the first screen offers "Continue with passkey" when the tenant does, and whether the
+ * sign-up its link opens ends with "Create a passkey" when the tenant offers one: [EmbeddedLoginPasskey.Hidden] by
+ * default. Turn it on once the app is set up for passkeys. Changing it starts the sign-in again.
  *
  * [onAccountCreated] lets the app say an account was created on its next screen, for example with an
  * "Account created" toast (`Auth0ToastHost`). It is called on the main thread, once, right after [onAuthenticated]
@@ -99,6 +99,7 @@ fun EmbeddedLoginScreen(
                     modifier = modifier,
                     onMfaError = onMfaError,
                     mfa = mfa,
+                    passkey = passkey,
                     onAccountCreated = onAccountCreated,
                 )
             } else {
@@ -134,6 +135,7 @@ private fun LoginWithSignup(
     modifier: Modifier,
     onMfaError: (MfaError) -> MfaErrorHandling,
     mfa: MfaConfiguration,
+    passkey: EmbeddedLoginPasskey,
     onAccountCreated: () -> Unit,
 ) {
     // A change of connection, preference or sign-up setting starts a new login (see the ViewModel's key), and a new
@@ -160,9 +162,12 @@ private fun LoginWithSignup(
                 Route.Signup -> {
                     // Built the first time sign-up opens, so a login that never needs it never builds its client.
                     val signupViewModel: SignupViewModel = viewModel(
-                        key = "embedded-login-signup:$connection",
-                        factory = remember(connection) {
-                            UniversalComponentsModule.provideSignupViewModelFactory(connection)
+                        key = "embedded-login-signup:$connection:$passkey",
+                        factory = remember(connection, passkey) {
+                            UniversalComponentsModule.provideSignupViewModelFactory(
+                                connection,
+                                offersPasskey = passkey == EmbeddedLoginPasskey.Offered,
+                            )
                         },
                     )
                     // What was typed goes with the sign-up, so the next one opens blank, as its ViewModel does.

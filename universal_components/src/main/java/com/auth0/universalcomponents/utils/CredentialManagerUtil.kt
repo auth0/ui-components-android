@@ -111,6 +111,9 @@ internal sealed interface PasskeyCreation {
      * [cause] is for the log: by its class only, as its words come from the system.
      */
     data class Unavailable(val cause: Exception) : PasskeyCreation
+
+    /** The screen went away with the sheet open, so it was closed with it: nothing failed, and nobody is waiting. */
+    data object Cancelled : PasskeyCreation
 }
 
 /**

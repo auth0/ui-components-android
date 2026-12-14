@@ -11,10 +11,11 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 
 /**
  * What the user can fix where they are, drawn under the field or the choices. A few name what is being verified, so
- * they follow [kind]: the one the user is on.
+ * they follow [kind]: the one the user is on. A passkey that [isPasskeyRequired] has no way around, so its words don't
+ * offer to continue without one.
  */
 @Composable
-internal fun SignupError.Fixable.text(kind: SignupKind): String = stringResource(
+internal fun SignupError.Fixable.text(kind: SignupKind, isPasskeyRequired: Boolean = false): String = stringResource(
     when (this) {
         SignupError.InvalidEmail -> R.string.embedded_login_error_invalid_email
         SignupError.InvalidPhone -> R.string.embedded_login_error_invalid_phone
@@ -32,7 +33,12 @@ internal fun SignupError.Fixable.text(kind: SignupKind): String = stringResource
         SignupError.PasswordRequired -> R.string.embedded_signup_error_password_required
         // Sent again at once without the password; only a second refusal, which ends the sign-up, is ever shown.
         SignupError.PasswordNotAccepted -> R.string.embedded_signup_error_ended
-        SignupError.PasskeyNotCreated -> R.string.embedded_signup_error_passkey_not_created
+        SignupError.PasskeyNotCreated ->
+            if (isPasskeyRequired) {
+                R.string.embedded_signup_error_passkey_not_created_required
+            } else {
+                R.string.embedded_signup_error_passkey_not_created
+            }
         SignupError.PasskeyUnavailable -> R.string.embedded_signup_error_passkey_unavailable
         // Trying again answers the server's new offer; with none, only going on without a passkey is left.
         is SignupError.PasskeyRejected ->

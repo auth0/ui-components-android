@@ -14,12 +14,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import com.auth0.universalcomponents.theme.Auth0Theme
 
 /**
  * Places the Figma step slots: description, content, helper text, then the actions at the bottom or right below.
  * Everything scrolls when it doesn't fit between the navigation bar and the keyboard, as in landscape;
- * when it fits, pinned actions still sit at the bottom.
+ * when it fits, pinned actions still sit at the bottom. [secondaryActionSpacing] is the gap between the two actions.
  */
 @Composable
 internal fun FlowStepLayout(
@@ -30,6 +31,7 @@ internal fun FlowStepLayout(
     helperText: (@Composable () -> Unit)? = null,
     secondaryAction: (@Composable () -> Unit)? = null,
     pinActionsToBottom: Boolean = true,
+    secondaryActionSpacing: Dp = Auth0Theme.dimensions.spacingLg,
 ) {
     val dimensions = Auth0Theme.dimensions
     BoxWithConstraints(
@@ -57,7 +59,7 @@ internal fun FlowStepLayout(
                 Spacer(Modifier.height(dimensions.spacingLg))
                 primaryAction()
                 if (secondaryAction != null) {
-                    Spacer(Modifier.height(dimensions.spacingLg))
+                    Spacer(Modifier.height(secondaryActionSpacing))
                     secondaryAction()
                 }
             }

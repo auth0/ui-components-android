@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
@@ -112,7 +113,13 @@ internal class SignupViewModel(
                 onOutcome(verified.asOutcome(SignupOutcome::RequestFailed) { SignupOutcome.Verified(it) })
             }
 
-            is SignupCommand.CreateAccount -> launchWork { createAccount(command.password) }
+            is SignupCommand.CreateAccount -> launchWork {
+                onAccountOutcome(repository.createAccount(command.password))
+            }
+
+            is SignupCommand.CreateAccountWithPasskey -> launchWork {
+                onAccountOutcome(repository.createAccountWithPasskey(command.registrationJson))
+            }
 
             SignupCommand.CountDownResend -> countDownResend()
 
@@ -123,10 +130,8 @@ internal class SignupViewModel(
         }
     }
 
-    private suspend fun createAccount(password: String?) {
-        val created = repository.createAccount(password)
+    private fun onAccountOutcome(created: Result<Credentials, SignupFailure>) =
         onOutcome(created.asOutcome(SignupOutcome::CreateFailed) { SignupOutcome.AccountCreated(it) })
-    }
 
     /** A call already on its way is the SDK's to finish; cancelling only stops its answer from being heard. */
     private fun launchWork(call: suspend () -> Unit) {

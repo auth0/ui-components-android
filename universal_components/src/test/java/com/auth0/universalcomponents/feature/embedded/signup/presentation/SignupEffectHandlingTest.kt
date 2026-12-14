@@ -19,6 +19,7 @@ class SignupEffectHandlingTest {
         onAuthenticated = onAuthenticated,
         onAccountCreated = { told += "created" },
         onVerified = { kind -> told += "verified ${kind.name}" },
+        onShowPasskeySheet = { requestJson -> told += "sheet $requestJson" },
         onExit = { told += "exit" },
     )
 
@@ -55,10 +56,21 @@ class SignupEffectHandlingTest {
     }
 
     @Test
+    fun `the passkey sheet - is shown for the offer, and no one is told about credentials or accounts`() {
+        SignupEffect.ShowPasskeySheet(OFFER).handled()
+
+        assertThat(told).containsExactly("sheet $OFFER")
+    }
+
+    @Test
     fun `a verified identifier or leaving - tells no one about credentials or accounts`() {
         SignupEffect.Verified(SignupKind.Email).handled()
         SignupEffect.Exit.handled()
 
         assertThat(told).containsExactly("verified Email", "exit").inOrder()
+    }
+
+    private companion object {
+        const val OFFER = """{"challenge":"c"}"""
     }
 }

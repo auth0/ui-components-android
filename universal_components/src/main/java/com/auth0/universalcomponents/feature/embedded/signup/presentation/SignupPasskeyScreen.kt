@@ -85,6 +85,8 @@ internal fun SignupPasskeyScreen(
         },
         // Right under the benefits, as on the password screen.
         pinActionsToBottom = false,
+        // The skip button is as tall as the main one, so its words already sit well below it.
+        secondaryActionSpacing = Auth0Theme.dimensions.spacingXs,
     )
 }
 

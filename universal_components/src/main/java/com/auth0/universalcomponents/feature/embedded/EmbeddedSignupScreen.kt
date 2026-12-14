@@ -17,7 +17,8 @@ import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
  * Embedded sign-up on its own: the user enters their email, their phone number, or both on one form, confirms each with a
  * one-time code, and creates the account. The server decides what it asks for, which of them are required, and in what
  * order; a connection that needs something this screen can't ask for yet, such as a username, shows "Sign-up isn't
- * available". To offer sign-up from the login instead, leave `signup` at its default in [EmbeddedLoginScreen].
+ * available". The same goes for a connection that requires a passkey, unless [passkey] is turned on. To offer sign-up
+ * from the login instead, leave `signup` at its default in [EmbeddedLoginScreen].
  *
  * The library stores nothing. When the account is created, the credentials go to [onAuthenticated], once, and keeping
  * them is the app's job. If the server signs the user in instead, because the account already exists,
@@ -28,6 +29,13 @@ import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
  * identifiers included: the next one starts again.
  *
  * It looks as the login does, for the same [themeConfiguration] and [entry].
+ *
+ * [passkey] chooses whether the account can be created with a passkey when the tenant offers one:
+ * [EmbeddedLoginPasskey.Hidden] by default, which creates it with a password or none. With
+ * [EmbeddedLoginPasskey.Offered], a "Create a passkey" screen follows the last code (or the password screen, when the
+ * user skips the password), and "Continue without a passkey" creates the account with neither. A connection that
+ * requires a passkey shows "Sign-up isn't available" unless it is turned on. Turn it on once the app is set up for
+ * passkeys. Changing it starts the sign-up again.
  *
  * [onAccountCreated] lets the app say an account was created on its next screen, for example with an
  * "Account created" toast (`Auth0ToastHost`). It is called on the main thread, once, right after [onAuthenticated]
@@ -43,12 +51,18 @@ fun EmbeddedSignupScreen(
     modifier: Modifier = Modifier,
     themeConfiguration: Auth0ThemeConfiguration = Auth0ThemeConfiguration.Default,
     entry: EmbeddedEntryConfiguration = EmbeddedEntryConfiguration.Default,
+    passkey: EmbeddedLoginPasskey = EmbeddedLoginPasskey.Hidden,
     onAccountCreated: () -> Unit = {},
 ) {
     Auth0Theme(configuration = themeConfiguration) {
         val viewModel: SignupViewModel = viewModel(
-            key = "embedded-signup:$connection",
-            factory = remember(connection) { UniversalComponentsModule.provideSignupViewModelFactory(connection) },
+            key = "embedded-signup:$connection:$passkey",
+            factory = remember(connection, passkey) {
+                UniversalComponentsModule.provideSignupViewModelFactory(
+                    connection,
+                    offersPasskey = passkey == EmbeddedLoginPasskey.Offered,
+                )
+            },
         )
         CompositionLocalProvider(LocalEmbeddedEntry provides entry) {
             SignupHost(

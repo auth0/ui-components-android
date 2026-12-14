@@ -2,6 +2,7 @@ package com.auth0.universalcomponents.feature.embedded.signup.presentation
 
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.PasswordPolicy
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
 
 // The password screen's rules, for SignupReducer: when it comes, what Create account and "Continue without password"
 // do, Back from it, and what a refused account does to it. Pure, as the reducer is.
@@ -25,10 +26,15 @@ internal fun submitPassword(state: SignupState, password: String): SignupUpdate 
     return askForAccount(state, PasswordRequest(PasswordSending.CreateAccount, password))
 }
 
-/** The account without a password: only while one is optional, and not while the account is on its way. */
+/**
+ * "Continue without password": only while one is optional, and not while the account is on its way. When the server
+ * offers a passkey the user is asked for it next, else the account is created without a credential.
+ */
 internal fun continueWithoutPassword(state: SignupState): SignupUpdate {
     if (state !is SignupState.Password || state.isSubmitting || state.isRequired) return SignupUpdate(state)
-    return askForAccount(state, PasswordRequest(PasswordSending.ContinueWithout))
+    val account = state.draft.account
+    val passkey = passkeyScreen(state.draft, afterPassword = account?.let { leftScreen(state, it) })
+    return passkey?.let { SignupUpdate(it) } ?: askForAccount(state, PasswordRequest(PasswordSending.ContinueWithout))
 }
 
 /** "Try again" after a lost connection: the same request again, with the same password or none. */
@@ -41,11 +47,19 @@ internal fun resendPassword(retry: SignupRetry.ResendPassword): SignupUpdate =
  */
 internal fun backFromPassword(state: SignupState.Password): SignupUpdate {
     val account = state.draft.account ?: return SignupUpdate(state, effect = SignupEffect.Exit)
-    val left = SignupLeftScreen.Password(account, state.rules, state.isRequired)
-    return SignupUpdate(
-        SignupState.Form(state.draft, entryKind = account.kind.takeUnless { state.draft.isSeveral }, leftScreen = left),
-    )
+    return backToFormKeeping(state.draft, leftScreen(state, account))
 }
+
+/**
+ * The form, or with one identifier that identifier's entry, with the screen [left] kept for Continue to return to when
+ * nothing changed.
+ */
+internal fun backToFormKeeping(draft: SignupDraft, left: SignupLeftScreen) = SignupUpdate(
+    SignupState.Form(draft, entryKind = left.identifier.kind.takeUnless { draft.isSeveral }, leftScreen = left),
+)
+
+private fun leftScreen(state: SignupState.Password, account: SignupIdentifier) =
+    SignupLeftScreen.Password(account, state.rules, state.isRequired)
 
 /**
  * Creating the account from the password screen failed. A password the server refused stays on the screen with the
