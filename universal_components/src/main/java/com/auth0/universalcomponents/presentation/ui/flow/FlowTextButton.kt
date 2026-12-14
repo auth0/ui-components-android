@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -25,7 +26,8 @@ import com.auth0.universalcomponents.theme.Auth0Theme
  * A centred text action under the main button, like "Choose another device" or Resend; the full width is the tap
  * target. Its colour fades between enabled and disabled. While [isLoading] a spinner takes the place of the words, which
  * a screen reader still says, and the action is off. [onClickLabel] is what a screen reader says the action does.
- * [color] is the colour while it can be tapped; unspecified, the bold text colour.
+ * [color] is the colour while it can be tapped; unspecified, the bold text colour. [loaderColor] is the spinner's colour;
+ * unspecified, the same as the words.
  */
 @Composable
 internal fun FlowTextButton(
@@ -37,6 +39,7 @@ internal fun FlowTextButton(
     isLoading: Boolean = false,
     onClickLabel: String? = null,
     color: Color = Color.Unspecified,
+    loaderColor: Color = Color.Unspecified,
 ) {
     val colors = Auth0Theme.colors
     val tint by animateColorAsState(
@@ -63,7 +66,7 @@ internal fun FlowTextButton(
         if (isLoading) {
             CircularLoader(
                 modifier = Modifier.size(Auth0Theme.sizes.iconSmall).semantics { contentDescription = title },
-                color = tint,
+                color = loaderColor.takeOrElse { tint },
             )
         } else {
             Text(text = title, style = style, color = tint)

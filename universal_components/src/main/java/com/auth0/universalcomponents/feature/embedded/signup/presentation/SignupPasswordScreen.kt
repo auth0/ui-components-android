@@ -31,10 +31,10 @@ import com.auth0.universalcomponents.feature.embedded.presentation.components.Lo
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginInlineError
 import com.auth0.universalcomponents.feature.embedded.presentation.components.PasswordField
 import com.auth0.universalcomponents.feature.embedded.presentation.components.rememberDismissibleError
+import com.auth0.universalcomponents.presentation.ui.flow.FlowLinkButton
 import com.auth0.universalcomponents.presentation.ui.flow.FlowPrimaryButton
 import com.auth0.universalcomponents.presentation.ui.flow.FlowScreenHeader
 import com.auth0.universalcomponents.presentation.ui.flow.FlowStepLayout
-import com.auth0.universalcomponents.presentation.ui.flow.FlowTextButton
 import com.auth0.universalcomponents.theme.Auth0Theme
 
 /**
@@ -128,14 +128,13 @@ internal fun SignupPasswordScreen(
         },
         secondaryAction = if (!isRequired) {
             {
-                FlowTextButton(
+                FlowLinkButton(
                     title = stringResource(R.string.embedded_signup_continue_without_password),
                     onClick = onContinueWithout,
                     enabled = !isBusy,
                     style = Auth0Theme.typography.label.copy(textDecoration = TextDecoration.Underline),
                     isLoading = isContinuingWithout,
                     onClickLabel = stringResource(R.string.embedded_signup_continue_without_password_action),
-                    color = Auth0Theme.colors.foregroundLinkPrimary,
                 )
             }
         } else {
