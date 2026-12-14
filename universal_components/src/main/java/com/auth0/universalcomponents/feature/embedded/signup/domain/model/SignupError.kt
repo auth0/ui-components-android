@@ -41,10 +41,16 @@ internal sealed interface SignupError {
     /** No passkey came out of the system sheet, or the SDK couldn't send it: the offer is kept, so it can be tried again. */
     data object PasskeyNotCreated : Fixable
 
-    /** Nothing on the device can create a passkey, or none is on offer any more: only going on without one is left. */
+    /**
+     * Nothing on the device can create a passkey, or none is on offer any more: only going on without one is left,
+     * unless the passkey is required, which ends the sign-up.
+     */
     data object PasskeyUnavailable : Fixable
 
-    /** The server refused the passkey. [next] is the new offer it made, which a retry answers; null when it made none. */
+    /**
+     * The server refused the passkey. [next] is the new offer it made, which a retry answers; null when it made none,
+     * which leaves only going on without a passkey, or ends the sign-up when the passkey is required.
+     */
     data class PasskeyRejected(val next: SignupPasskeyOffer?) : Fixable
 
     data object TooManyAttempts : Fatal

@@ -144,10 +144,13 @@ internal class EmbeddedSignupRepositoryImpl(
         return SignupFailure(SignupError.PasskeyRejected(actions.toSignupPasskeyOffer(offersPasskey)))
     }
 
-    /** The SDK turns a registration it can't read away before sending anything, so the session is as it was. */
+    /**
+     * The SDK turns a registration it can't read away before sending anything, so the session is as it was. Its words
+     * aren't kept: they may repeat the registration.
+     */
     private fun StepAnswer.Failed.toPasskeyFailure(): SignupFailure =
         if ((error as? EmbeddedAuthException)?.error == EmbeddedAuthError.InvalidInput) {
-            SignupFailure(SignupError.PasskeyNotCreated, cause = error)
+            SignupFailure(SignupError.PasskeyNotCreated, cause = IllegalArgumentException(REGISTRATION_REFUSED))
         } else {
             toSignupFailure()
         }
@@ -228,6 +231,8 @@ internal class EmbeddedSignupRepositoryImpl(
         const val PASSKEY_REJECTED_HINT = "The server refused the passkey. Besides a wrong one, this can mean the app " +
             "isn't set up for passkeys: check the tenant's custom domain, and the package name and SHA-256 " +
             "certificate fingerprint registered on the Auth0 application."
+
+        const val REGISTRATION_REFUSED = "The SDK refused the passkey registration before sending it (InvalidInput)"
 
         /**
          * What these screens can drive, told to the server so it only offers those: sign-up's own steps, then each

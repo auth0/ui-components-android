@@ -831,13 +831,15 @@ class EmbeddedSignupRepositoryImplTest {
         runTest {
             val passkeys = offeringPasskeys()
             every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
-                failingWith(EmbeddedAuthError.InvalidInput)
+                failingWith(EmbeddedAuthError.InvalidInput, description = "Unreadable: $REGISTRATION")
 
             val failure = passkeys.createAccountWithPasskey(REGISTRATION).failure()
             passkeys.identify(EMAIL_ADDRESS)
 
             assertThat(failure.error).isEqualTo(SignupError.PasskeyNotCreated)
+            // The SDK's own words may repeat the registration, so they are not the cause that gets logged.
             assertThat(failure.cause).isNotNull()
+            assertThat(failure.cause?.message).doesNotContain(REGISTRATION)
             verify(exactly = 0) { client.authorize(any(), any(), any(), any()) }
         }
 

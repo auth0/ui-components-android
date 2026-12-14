@@ -1,6 +1,7 @@
 package com.auth0.universalcomponents.utils
 
 import android.content.Context
+import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
@@ -27,6 +28,7 @@ import com.auth0.universalcomponents.Auth0UniversalComponents
 import com.auth0.universalcomponents.PasskeyConfiguration
 import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -170,12 +172,13 @@ class CredentialManagerUtilTest {
     // region creating a passkey
 
     // The library builds its request from the offer with Android's JSON classes, which a unit test doesn't have, so
-    // `createCredential`, which shows the sheet, is stood in for.
+    // the two steps that need them are stood in for: building the request, and `createCredential`, which shows the sheet.
 
     @Test
     fun `a created passkey - comes back with the answer for the server`() = runTest {
         mockkStatic(CREDENTIAL_UTIL)
-        coEvery { createCredential(any(), any()) } returns ANSWER
+        every { passkeyCreationRequest(any()) } returns mockk()
+        coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } returns ANSWER
 
         assertThat(createPasskey(context, REQUEST)).isEqualTo(PasskeyCreation.Created(ANSWER))
     }
@@ -196,22 +199,44 @@ class CredentialManagerUtilTest {
             // What the library throws for a manager it can't create.
             IllegalStateException(),
             SecurityException(),
+            // From the sheet, not from building the request: nothing says the offer is at fault.
+            IllegalArgumentException(),
         ).forEach { thrown ->
             assertThat(createSheetThrows(thrown)).isEqualTo(PasskeyCreation.NotCreated(thrown))
         }
     }
 
     @Test
-    fun `no way to create a passkey here, or an offer that can't be built - can't be tried again`() = runTest {
+    fun `no way to create a passkey here - can't be tried again`() = runTest {
         listOf<Exception>(
             CreateCredentialProviderConfigurationException(),
             CreateCredentialUnsupportedException(),
             CreateCredentialNoCreateOptionException(),
-            // What the library throws for an offer it can't build a request from.
-            IllegalArgumentException(),
         ).forEach { thrown ->
             assertThat(createSheetThrows(thrown)).isEqualTo(PasskeyCreation.Unavailable(thrown))
         }
+    }
+
+    @Test
+    fun `an offer that can't be built into a request - can't be tried again, and nothing of it is kept`() = runTest {
+        listOf<Exception>(
+            IllegalArgumentException("Bad JSON at $OFFER"),
+            IllegalStateException("Bad JSON at $OFFER"),
+            ClassCastException("Bad JSON at $OFFER"),
+        ).forEach { thrown ->
+            val cause = (requestThrows(thrown) as PasskeyCreation.Unavailable).cause
+
+            assertThat(cause.message).doesNotContain(OFFER)
+            assertThat(cause.message).contains(thrown.javaClass.name)
+        }
+        coVerify(exactly = 0) { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) }
+    }
+
+    @Test
+    fun `an error that is not an exception, while building the request - is not turned into a result`() = runTest {
+        val result = runCatching { requestThrows(OutOfMemoryError()) }
+
+        assertThat(result.exceptionOrNull()).isInstanceOf(OutOfMemoryError::class.java)
     }
 
     @Test
@@ -232,8 +257,15 @@ class CredentialManagerUtilTest {
 
     private suspend fun createSheetThrows(thrown: Throwable): PasskeyCreation {
         mockkStatic(CREDENTIAL_UTIL)
-        coEvery { createCredential(any(), any()) } throws thrown
+        every { passkeyCreationRequest(any()) } returns mockk()
+        coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } throws thrown
         return createPasskey(context, REQUEST)
+    }
+
+    private suspend fun requestThrows(thrown: Throwable): PasskeyCreation {
+        mockkStatic(CREDENTIAL_UTIL)
+        every { passkeyCreationRequest(any()) } throws thrown
+        return createPasskey(context, OFFER)
     }
 
     private suspend fun sheetThrows(thrown: Throwable): PasskeySignIn {
@@ -244,6 +276,7 @@ class CredentialManagerUtilTest {
     private companion object {
         const val REQUEST = "{}"
         const val ANSWER = """{"id":"credential"}"""
+        const val OFFER = """{"challenge":"single-use-challenge","user":{"id":"new-user"}}"""
         const val CREDENTIAL_UTIL = "com.auth0.universalcomponents.utils.CredentialManagerUtilKt"
     }
 }
