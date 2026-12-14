@@ -347,7 +347,7 @@ class SignupPasskeyTest {
         val journey = journeyAtPasskeySent()
 
         journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
-        assertThat((journey.state as SignupState.Passkey).refusals).isEqualTo(1)
+        assertThat((journey.state as SignupState.Passkey).draft.refusedPasskeys).isEqualTo(1)
         journey.intent(SignupIntent.CreatePasskey)
         journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
         journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
@@ -391,7 +391,7 @@ class SignupPasskeyTest {
 
         val screen = journey.state as SignupState.Passkey
         assertThat(screen.offer).isEqualTo(OFFER)
-        assertThat(screen.refusals).isEqualTo(0)
+        assertThat(screen.draft.refusedPasskeys).isEqualTo(0)
     }
 
     @Test
@@ -589,6 +589,25 @@ class SignupPasskeyTest {
         journey.submit(EMAIL)
 
         assertThat((journey.state as SignupState.Passkey).offer).isEqualTo(NEW_OFFER)
+    }
+
+    @Test
+    fun `refused passkeys, with Back and Continue between them - are counted together, so going back is no fresh three`() {
+        val journey = journeyAtPasskeySent()
+
+        repeat(2) {
+            journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
+            journey.intent(SignupIntent.Back)
+            journey.submit(EMAIL)
+            assertThat((journey.state as SignupState.Passkey).offer).isEqualTo(NEW_OFFER)
+            journey.intent(SignupIntent.CreatePasskey)
+            journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+        }
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
+
+        val screen = journey.state as SignupState.Passkey
+        assertThat(screen.offer).isNull()
+        assertThat(screen.error).isEqualTo(SignupError.PasskeyUnavailable)
     }
 
     @Test

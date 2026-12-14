@@ -38,6 +38,8 @@ internal val RESEND_WAIT_SECONDS = CodeCooldown.DEFAULT_WAIT.inWholeSeconds.toIn
  * What one sign-up has collected so far: what it asks for ([roles]), the server's latest word on what comes next
  * ([next]), what the user typed, in sending order, and the kinds already verified. [needsPassword] is the server's word,
  * after an account was asked for without one, that it needs a password: from then on the password is required.
+ * [refusedPasskeys] counts the passkeys the server or the SDK turned away in this sign-up, each of which stays with the
+ * user's credential provider. It lives here, not on the passkey screen, so going Back and Continuing doesn't reset it.
  */
 internal data class SignupDraft(
     val roles: SignupRoles,
@@ -45,6 +47,7 @@ internal data class SignupDraft(
     val typed: List<SignupIdentifier> = emptyList(),
     val verified: Set<SignupKind> = emptySet(),
     val needsPassword: Boolean = false,
+    val refusedPasskeys: Int = 0,
 ) {
     /** More than one kind is asked for: one form for all of them, and Edit may return to the code it left. */
     val isSeveral: Boolean get() = roles.all.size > 1
@@ -186,15 +189,13 @@ internal sealed interface SignupState {
      * ([SignupDraft.passkeyOffer]), or none left, when only going on without one is. [afterPassword] is the password
      * screen "Continue without password" came from, which Back returns to; null when no password was asked for.
      * [sending] says what is on its way. [error] is why the last try failed; it stays until the account exists or the
-     * screen is left, and the screen hides it while something is on its way. [refusals] counts the passkeys the server
-     * or the SDK turned away, since the last of them leaves one more passkey with the user's credential provider.
+     * screen is left, and the screen hides it while something is on its way.
      */
     data class Passkey(
         val draft: SignupDraft,
         val afterPassword: SignupLeftScreen.Password? = null,
         val sending: PasskeySending? = null,
         val error: SignupError.Fixable? = null,
-        val refusals: Int = 0,
     ) : SignupState {
         val offer: SignupPasskeyOffer? get() = draft.passkeyOffer
         val isSubmitting: Boolean get() = sending != null

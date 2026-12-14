@@ -116,14 +116,13 @@ private fun withoutPasskeyRefused(state: SignupState.Passkey, error: SignupError
 
 /**
  * The passkey didn't create the account, and the next try answers [draft]'s offer. The third refusal is the last, as
- * every refused passkey is one more the user's credential provider keeps.
+ * every refused passkey is one more the user's credential provider keeps. The count is the draft's, so Back and
+ * Continue don't reset it.
  */
 private fun refusedAgain(state: SignupState.Passkey, draft: SignupDraft): SignupUpdate {
-    val refusals = state.refusals + 1
-    if (refusals >= MAX_REFUSED_PASSKEYS) return offerDropped(state)
-    return SignupUpdate(
-        state.copy(draft = draft, sending = null, error = SignupError.PasskeyNotCreated, refusals = refusals),
-    )
+    val counted = draft.copy(refusedPasskeys = state.draft.refusedPasskeys + 1)
+    if (counted.refusedPasskeys >= MAX_REFUSED_PASSKEYS) return offerDropped(state.copy(draft = counted))
+    return SignupUpdate(state.copy(draft = counted, sending = null, error = SignupError.PasskeyNotCreated))
 }
 
 /**
