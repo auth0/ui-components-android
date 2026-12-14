@@ -60,4 +60,14 @@ internal interface EmbeddedSignupRepository {
      * session. Fails with [SignupError.MoreStepsRequired] when the tenant wants more than a sign-up gives.
      */
     suspend fun createAccount(password: String? = null): Result<Credentials, SignupFailure>
+
+    /**
+     * Creates the account with the passkey the system sheet returned for the offer ([registrationJson]); a passkey
+     * replaces the password, so none is sent. The server refusing it fails with [SignupError.PasskeyRejected], which
+     * carries its new offer; the SDK refusing it before sending anything fails with [SignupError.PasskeyNotCreated].
+     * Both keep the session. Fails with [SignupError.MoreStepsRequired] when the tenant wants more than a sign-up gives.
+     * A lost connection ([SignupError.Network]) is not to be sent again: the server may have used the offer's challenge,
+     * and the SDK clears its session before it asks for the tokens.
+     */
+    suspend fun createAccountWithPasskey(registrationJson: String): Result<Credentials, SignupFailure>
 }

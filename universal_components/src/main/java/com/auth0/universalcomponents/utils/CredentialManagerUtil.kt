@@ -7,6 +7,9 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialNoCreateOptionException
+import androidx.credentials.exceptions.CreateCredentialProviderConfigurationException
+import androidx.credentials.exceptions.CreateCredentialUnsupportedException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
@@ -19,10 +22,11 @@ import kotlin.coroutines.cancellation.CancellationException
 suspend fun createCredential(
     context: Context,
     authParamsJson: String
-): String {
+): String = createCredential(context, CreatePublicKeyCredentialRequest(authParamsJson))
+
+internal suspend fun createCredential(context: Context, request: CreatePublicKeyCredentialRequest): String {
     val credentialsManager =
         Auth0UniversalComponents.passkeyConfiguration.credentialManager ?: CredentialManager.create(context)
-    val request = CreatePublicKeyCredentialRequest(authParamsJson)
     val response = credentialsManager.createCredential(context, request)
     val publicKeyResponse = response as? CreatePublicKeyCredentialResponse
         ?: error("Unexpected credential response type: ${response::class.java.name}")
@@ -85,4 +89,59 @@ private fun Exception.toPasskeySignIn(): PasskeySignIn = when (this) {
         PasskeySignIn.Unavailable(this)
     // An interrupted request, and anything else, can be tried again.
     else -> PasskeySignIn.Failed(this)
+}
+
+/** How the system sheet for creating a passkey ended. */
+internal sealed interface PasskeyCreation {
+
+    /** The user created a passkey; [registrationJson] is its answer to the server's offer. */
+    data class Created(val registrationJson: String) : PasskeyCreation {
+        override fun toString() = "Created(registrationJson=***)"
+    }
+
+    /**
+     * The user closed the sheet, or it could not run or returned something that isn't a passkey. Trying again can help.
+     * The [cause] is for the log: by its class only, as its words come from the system.
+     */
+    data class NotCreated(val cause: Exception) : PasskeyCreation
+
+    /**
+     * No passkey can be created, and trying again can't help: nothing on this device can create one (no credential
+     * provider, or passkeys aren't supported), or the library refused to build a request from the server's offer. The
+     * [cause] is for the log: by its class only, as its words come from the system.
+     */
+    data class Unavailable(val cause: Exception) : PasskeyCreation
+}
+
+/**
+ * Shows the system sheet that creates a passkey for the server's [requestJson], as getPasskey does for signing in:
+ * [context] must be an Activity, and only cancelling the coroutine escapes. The caller logs the cause of a failure.
+ */
+internal suspend fun createPasskey(context: Context, requestJson: String): PasskeyCreation {
+    // Only this step says the offer itself is bad. Its words can repeat the offer, the server's challenge, so they
+    // aren't kept: the class is enough to log.
+    val request = runCatching { passkeyCreationRequest(requestJson) }.getOrElse { thrown ->
+        if (thrown is Exception) {
+            return PasskeyCreation.Unavailable(
+                IllegalArgumentException("The offer couldn't be turned into a request (${thrown.javaClass.name})"),
+            )
+        }
+        throw thrown
+    }
+    return runCatching { PasskeyCreation.Created(createCredential(context, request)) }.getOrElse { thrown ->
+        if (thrown is Exception && thrown !is CancellationException) thrown.toPasskeyCreation() else throw thrown
+    }
+}
+
+/** The library's request for the server's offer; throws for one it can't read. */
+internal fun passkeyCreationRequest(requestJson: String): CreatePublicKeyCredentialRequest =
+    CreatePublicKeyCredentialRequest(requestJson)
+
+private fun Exception.toPasskeyCreation(): PasskeyCreation = when (this) {
+    is CreateCredentialProviderConfigurationException,
+    is CreateCredentialUnsupportedException,
+    is CreateCredentialNoCreateOptionException,
+    -> PasskeyCreation.Unavailable(this)
+    // A closed sheet, a DOM error, an interrupted request and anything else can be tried again.
+    else -> PasskeyCreation.NotCreated(this)
 }

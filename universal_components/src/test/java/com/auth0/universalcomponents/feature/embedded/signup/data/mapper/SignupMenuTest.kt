@@ -7,6 +7,8 @@ import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupIdentifier
 import com.auth0.android.embedded.authorize.SignupPasswordComplexity.CharacterType
+import com.auth0.universalcomponents.data.embeddedauth.ES256
+import com.auth0.universalcomponents.data.embeddedauth.RS256
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignup
 import com.auth0.universalcomponents.data.embeddedauth.confirmSignupOfferingPasskey
 import com.auth0.universalcomponents.data.embeddedauth.passwordPolicy
@@ -16,6 +18,7 @@ import com.auth0.universalcomponents.data.embeddedauth.signupPassword
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupPasskeyOffer
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -34,7 +37,7 @@ class SignupMenuTest {
         val offer = listOf(signup(EMAIL to true, EMAIL to true)).toSignupOffer()
 
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Email)
-        assertThat(offer?.isSupported).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = false)).isTrue()
     }
 
     @Test
@@ -42,7 +45,7 @@ class SignupMenuTest {
         val offer = listOf(signup(EMAIL to true)).toSignupOffer()
 
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Email)
-        assertThat(offer?.isSupported).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = false)).isTrue()
     }
 
     @Test
@@ -51,7 +54,7 @@ class SignupMenuTest {
 
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Email)
         assertThat(offer?.roles?.optional).containsExactly(SignupKind.Phone)
-        assertThat(offer?.isSupported).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = false)).isTrue()
     }
 
     @Test
@@ -59,7 +62,7 @@ class SignupMenuTest {
         val offer = listOf(signup(PHONE to true)).toSignupOffer()
 
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Phone)
-        assertThat(offer?.isSupported).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = false)).isTrue()
     }
 
     @Test
@@ -68,14 +71,14 @@ class SignupMenuTest {
 
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Phone)
         assertThat(offer?.roles?.optional).containsExactly(SignupKind.Email)
-        assertThat(offer?.isSupported).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = false)).isTrue()
     }
 
     @Test
     fun `offer - a password required with an email - it can be finished here`() {
         val offer = listOf(signup(EMAIL to true, PHONE to false, password = REQUIRED)).toSignupOffer()
 
-        assertThat(offer?.isSupported).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = false)).isTrue()
     }
 
     @Test
@@ -85,7 +88,7 @@ class SignupMenuTest {
             signup(PHONE to true, EMAIL to false, password = REQUIRED),
             signup(PHONE to true, password = CredentialRequirement.OPTIONAL),
         ).forEach { offered ->
-            assertThat(listOf(offered).toSignupOffer()?.isSupported).isTrue()
+            assertThat(listOf(offered).toSignupOffer()?.isSupported(offersPasskey = false)).isTrue()
         }
     }
 
@@ -94,23 +97,38 @@ class SignupMenuTest {
         val offer = listOf(signup(USERNAME to true)).toSignupOffer()
 
         assertThat(offer?.requiresUnsupportedKind).isTrue()
-        assertThat(offer?.isSupported).isFalse()
+        assertThat(offer?.isSupported(offersPasskey = false)).isFalse()
     }
 
     @Test
-    fun `offer - a passkey required - it can't be finished here, since this flow can't create one`() {
+    fun `offer - a passkey required, the app not offering one - it can't be finished here`() {
         val offer = listOf(signup(EMAIL to true, passkey = CredentialRequirement.REQUIRED)).toSignupOffer()
 
-        assertThat(offer?.requiresPasskey).isTrue()
-        assertThat(offer?.isSupported).isFalse()
+        assertThat(offer?.roles?.requiresPasskey).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = false)).isFalse()
     }
 
     @Test
-    fun `offer - an optional passkey - is left out, and the account is created without one`() {
+    fun `offer - a passkey required, the app offering one - it can be finished`() {
+        val offer = listOf(signup(EMAIL to true, passkey = CredentialRequirement.REQUIRED)).toSignupOffer()
+
+        assertThat(offer?.isSupported(offersPasskey = true)).isTrue()
+    }
+
+    @Test
+    fun `offer - an optional passkey - is not required, and the account can be created without one`() {
         val offer = listOf(signup(EMAIL to true, passkey = CredentialRequirement.OPTIONAL)).toSignupOffer()
 
-        assertThat(offer?.requiresPasskey).isFalse()
-        assertThat(offer?.isSupported).isTrue()
+        assertThat(offer?.roles?.requiresPasskey).isFalse()
+        assertThat(offer?.isSupported(offersPasskey = false)).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = true)).isTrue()
+    }
+
+    @Test
+    fun `offer - an app offering a passkey - doesn't make an unsupported kind finishable`() {
+        val offer = listOf(signup(USERNAME to true, passkey = CredentialRequirement.OPTIONAL)).toSignupOffer()
+
+        assertThat(offer?.isSupported(offersPasskey = true)).isFalse()
     }
 
     @Test
@@ -118,12 +136,12 @@ class SignupMenuTest {
         val offer = listOf(signup(EMAIL to true, PHONE to true)).toSignupOffer()
 
         assertThat(offer?.roles?.required).containsExactly(SignupKind.Email, SignupKind.Phone).inOrder()
-        assertThat(offer?.isSupported).isTrue()
+        assertThat(offer?.isSupported(offersPasskey = false)).isTrue()
     }
 
     @Test
     fun `offer - nothing required - it can't be finished here`() {
-        assertThat(listOf(signup(EMAIL to false)).toSignupOffer()?.isSupported).isFalse()
+        assertThat(listOf(signup(EMAIL to false)).toSignupOffer()?.isSupported(offersPasskey = false)).isFalse()
     }
 
     // endregion
@@ -247,11 +265,65 @@ class SignupMenuTest {
     }
 
     @Test
-    fun `menu - the account step also offers a passkey - it is left alone, and the account can be created`() {
+    fun `menu - the account step also offers a passkey, the app not offering one - it is left alone`() {
         val menu = listOf(confirmSignupOfferingPasskey()).toSignupMenu(required = listOf(SignupKind.Email))
 
         assertThat(menu.canConfirm).isTrue()
         assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate())
+    }
+
+    @Test
+    fun `menu - the account step offers a passkey, the app offering one - it comes with the account step`() {
+        val menu = listOf(confirmSignupOfferingPasskey(requestJson = REQUEST))
+            .toSignupMenu(required = listOf(SignupKind.Email), offersPasskey = true)
+
+        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate(passkey = SignupPasskeyOffer(REQUEST)))
+    }
+
+    @Test
+    fun `menu - a passkey and a password offered together - both come with the account step`() {
+        val password = signupPassword(required = false)
+        val menu = listOf(confirmSignupOfferingPasskey(requestJson = REQUEST, password = password))
+            .toSignupMenu(offersPasskey = true)
+
+        assertThat(menu.next).isEqualTo(
+            SignupNext.ReadyToCreate(
+                password = passwordPolicy(required = false),
+                passkey = SignupPasskeyOffer(REQUEST),
+            ),
+        )
+    }
+
+    @Test
+    fun `menu - the account step offers no passkey, the app offering one - there is none`() {
+        val menu = listOf(confirmSignup()).toSignupMenu(offersPasskey = true)
+
+        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate())
+    }
+
+    @Test
+    fun `menu - a passkey offer with no ES256 key - is left out, as if the server made none`() {
+        val rsaOnly = listOf(confirmSignupOfferingPasskey(algorithms = listOf(RS256)))
+            .toSignupMenu(offersPasskey = true)
+        val noKey = listOf(confirmSignupOfferingPasskey(algorithms = emptyList()))
+            .toSignupMenu(offersPasskey = true)
+
+        assertThat(rsaOnly.next).isEqualTo(SignupNext.ReadyToCreate())
+        assertThat(noKey.next).isEqualTo(SignupNext.ReadyToCreate())
+    }
+
+    @Test
+    fun `menu - a passkey offer listing ES256 among others - is kept`() {
+        val menu = listOf(confirmSignupOfferingPasskey(requestJson = REQUEST, algorithms = listOf(RS256, ES256)))
+            .toSignupMenu(offersPasskey = true)
+
+        assertThat(menu.next).isEqualTo(SignupNext.ReadyToCreate(passkey = SignupPasskeyOffer(REQUEST)))
+    }
+
+    @Test
+    fun `a passkey offer - never prints what the server sent`() {
+        assertThat(SignupPasskeyOffer(REQUEST).toString()).doesNotContain(REQUEST)
+        assertThat(SignupNext.ReadyToCreate(passkey = SignupPasskeyOffer(REQUEST)).toString()).doesNotContain(REQUEST)
     }
 
     @Test
@@ -353,5 +425,6 @@ class SignupMenuTest {
         val PHONE = IdentifierType.PHONE
         val USERNAME = IdentifierType.USERNAME
         val REQUIRED = CredentialRequirement.REQUIRED
+        const val REQUEST = """{"challenge":"abc"}"""
     }
 }
