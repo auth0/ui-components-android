@@ -32,8 +32,8 @@ import com.auth0.universalcomponents.theme.Auth0Theme
  * leaves that action out, for a passkey that can't be skipped.
  *
  * [errorMessage] says why the last try failed, above the button, which then reads "Try again". It hides while a request
- * is on its way. With no offer left ([canCreate] is false) only "Continue without a passkey" remains, so one of the two
- * must be there: with neither, the screen would have no action, and the call fails. [isCreating] spins "Create a
+ * is on its way. With no offer left ([canCreate] is false) only "Continue without a passkey" remains; a passkey that
+ * is required and has no offer left ends the sign-up before this screen is shown. [isCreating] spins "Create a
  * passkey" and [isContinuingWithout] spins the skip; either turns both off.
  */
 @Composable
@@ -47,19 +47,7 @@ internal fun SignupPasskeyScreen(
     isContinuingWithout: Boolean = false,
     errorMessage: String? = null,
 ) {
-    require(canCreate || onContinueWithout != null) { "A passkey screen needs a passkey to create or a way to skip it" }
     val isBusy = isCreating || isContinuingWithout
-    val continueWithout: @Composable () -> Unit = {
-        if (onContinueWithout != null) {
-            FlowLinkButton(
-                title = stringResource(R.string.embedded_signup_passkey_continue_without),
-                onClick = onContinueWithout,
-                enabled = !isBusy,
-                isLoading = isContinuingWithout,
-                onClickLabel = stringResource(R.string.embedded_signup_passkey_continue_without_action),
-            )
-        }
-    }
 
     FlowStepLayout(
         modifier = modifier,
@@ -79,21 +67,36 @@ internal fun SignupPasskeyScreen(
             if (canCreate) {
                 FlowPrimaryButton(
                     title = stringResource(
-                        if (errorMessage != null) R.string.try_again else R.string.embedded_signup_passkey_title,
+                        if (errorMessage != null) R.string.try_again else R.string.embedded_signup_passkey_create_action,
                     ),
                     onClick = onCreatePasskey,
                     isLoading = isCreating,
                     enabled = !isBusy,
-                    clearsFocus = false,
                     icon = R.drawable.ic_passkey,
                 )
-            } else {
-                continueWithout()
+            } else if (onContinueWithout != null) {
+                ContinueWithoutAction(onContinueWithout, isBusy, isContinuingWithout)
             }
         },
-        secondaryAction = if (canCreate && onContinueWithout != null) continueWithout else null,
+        secondaryAction = if (canCreate && onContinueWithout != null) {
+            { ContinueWithoutAction(onContinueWithout, isBusy, isContinuingWithout) }
+        } else {
+            null
+        },
         // Right under the benefits, as on the password screen.
         pinActionsToBottom = false,
+    )
+}
+
+/** "Continue without a passkey": off while a request is on its way, and spinning when it is the one sent. */
+@Composable
+private fun ContinueWithoutAction(onClick: () -> Unit, isBusy: Boolean, isLoading: Boolean) {
+    FlowLinkButton(
+        title = stringResource(R.string.embedded_signup_passkey_continue_without),
+        onClick = onClick,
+        enabled = !isBusy,
+        isLoading = isLoading,
+        onClickLabel = stringResource(R.string.embedded_signup_passkey_continue_without_action),
     )
 }
 

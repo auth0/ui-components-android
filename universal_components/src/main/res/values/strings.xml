@@ -236,6 +236,7 @@
     <string name="embedded_signup_error_password_required">A password is required to create your account.</string>
     <string name="embedded_signup_error_password_leaked">This password appeared in a data breach and can\'t be used. Start again and choose a different one.</string>
     <string name="embedded_signup_passkey_title">Create a passkey</string>
+    <string name="embedded_signup_passkey_create_action">Create a passkey</string>
     <string name="embedded_signup_passkey_subtitle">For %1$s</string>
     <string name="embedded_signup_passkey_benefit_password_title">No password to remember</string>
     <string name="embedded_signup_passkey_benefit_password_detail">Use your fingerprint, face or screen lock to log in.</string>
