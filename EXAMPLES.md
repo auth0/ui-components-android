@@ -493,7 +493,7 @@ EmbeddedSignupScreen(
 )
 ```
 
-When the connection offers a passkey, a **Create a passkey** screen follows the last code, for the email or phone number just verified. With `EmbeddedLoginPasskey.Hidden`, the default, nothing about passkeys is shown or told to the server, and the account is created with a password or none, as before. Changing it starts the sign-up again. It needs **Auth0.Android `5.0.0-beta.5` or later**.
+When the connection offers a passkey (it needs passkeys enabled on the connection and a custom domain: see **Setup** in [Sign in with a Passkey](#sign-in-with-a-passkey)), a **Create a passkey** screen follows the last code, for the email or phone number just verified. With `EmbeddedLoginPasskey.Hidden`, the default, nothing about passkeys is shown or told to the server, and the account is created with a password or none, as before. Changing it starts the sign-up again. It needs **Auth0.Android `5.0.0-beta.5` or later**.
 
 - **Create a passkey** opens the system sheet (Google Password Manager, or another provider the user has). The passkey the user creates creates the account, and the credentials go to `onAuthenticated`, once, as for a password. The button spins from the tap until the account exists, and the other action is off meanwhile.
 - **Continue without a passkey** creates the account with no credential.
@@ -506,13 +506,13 @@ When the connection offers a passkey, a **Create a passkey** screen follows the 
 
 - **Closing the sheet,** or a sheet that couldn't open, shows "We couldn't create your passkey. Try again or continue without one." above the button, which then reads **Try again** and opens the sheet again with the same offer.
 - **A device that can't create a passkey** (no credential provider on it) shows "We couldn't create your passkey. Please continue without one." and leaves only **Continue without a passkey**: trying again can't help.
-- **A passkey the server refuses** shows the first words when the server made a new offer, which **Try again** answers, and the second when it made none.
-- **A lost connection** while the passkey is sent shows the second words too. That offer is spent, so it is never offered again, not even after Back, and **Continue without a passkey** creates the account.
+- **A passkey the server refuses** shows the first words when the server made a new offer, which **Try again** answers, and the second when it made none. After the third refused passkey no new one is offered either, so a refusal that keeps coming (usually the app's passkey setup) doesn't leave a passkey behind on every try. A sheet the user closes is never counted.
+- **A lost connection** while the passkey is sent ends the sign-up with "We couldn't finish creating your account" and **Start over**. The request may have reached the server, so the account may already exist, with that passkey, and there is no telling: the library can't go on without a passkey either, as the SDK may have no session left. Signing up again with the same email or phone number signs that user in.
 - **A server that wants a password after all,** after the passkey or after **Continue without a passkey**, shows the password screen, required, with "A password is required to create your account."
 - **A tenant that wants more** after the account (a second factor, say) ends the sign-up with "We couldn't finish creating your account", as it does after a password. Any other answer that ends it (denied, expired) goes full screen with **Start over**.
 - **A lost connection on Continue without a passkey** goes full screen, and **Try again** creates the account.
-- **Turning the phone while the sheet is open** closes it, and the screen shows the closed-sheet words. Leaving the screen while the sheet is open sends nothing. Leaving it while the passkey is sent drops the answer: the request may still have created the account, and signing up again with the same email or phone number signs that user in. Either way the next visit starts a new sign-up.
-- **A passkey the server refused** stays with the user's credential provider, since this library can't remove it yet.
+- **Turning the phone while the sheet is open** closes it, and the screen is as it was, with no message: **Create a passkey** opens the sheet again. Leaving the screen while the sheet is open sends nothing. Leaving it while the passkey is sent drops the answer: the request may still have created the account, and signing up again with the same email or phone number signs that user in. Either way the next visit starts a new sign-up.
+- **Passkeys the server didn't take** stay with the user's credential provider, since this library can't remove them yet: the passkey a server refused, one for each **Try again** after a refusal, and one made while the sign-up was left or the connection was lost (that one may belong to an account that exists, so it is not to be deleted blindly). They can pile up there, and the user can delete the ones for your app's domain in the provider's settings (Google Password Manager lists them under Passkeys).
 
 ### Say "Account created" on Your Next Screen
 

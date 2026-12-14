@@ -16,7 +16,9 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -89,7 +91,7 @@ class SignupPasskeySheetTest {
     }
 
     @Test
-    fun `the screen goes away with the sheet open - the request is cancelled and the sign-up is told it closed`() =
+    fun `the screen goes away with the sheet open - the request is cancelled and the sign-up is told it was cancelled`() =
         runTest {
             coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } coAnswers { awaitCancellation() }
             val sheet = launch { viewModel.showPasskeySheet(activity, OFFER) }
@@ -98,10 +100,18 @@ class SignupPasskeySheetTest {
             sheet.cancel()
             advanceUntilIdle()
 
-            val sent = slot<SignupIntent>()
-            verify(exactly = 1) { viewModel.send(capture(sent)) }
-            val answer = (sent.captured as SignupIntent.PasskeyAnswered).creation
-            assertThat(answer).isInstanceOf(PasskeyCreation.NotCreated::class.java)
+            verify(exactly = 1) { viewModel.send(SignupIntent.PasskeyAnswered(PasskeyCreation.Cancelled)) }
+        }
+
+    @Test
+    fun `the screen is already gone when the sheet would show - the sign-up is still told, so it is not left waiting`() =
+        runTest {
+            coEvery { createCredential(any(), any<CreatePublicKeyCredentialRequest>()) } coAnswers { awaitCancellation() }
+            val gone = Job().apply { cancel() }
+
+            launch(gone, start = CoroutineStart.UNDISPATCHED) { viewModel.showPasskeySheet(activity, OFFER) }
+
+            verify(exactly = 1) { viewModel.send(SignupIntent.PasskeyAnswered(PasskeyCreation.Cancelled)) }
         }
 
     @Test

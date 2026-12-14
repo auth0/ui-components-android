@@ -211,6 +211,33 @@ class SignupPasskeyTest {
     }
 
     @Test
+    fun `the sheet closed with its screen - the screen is as it was, with no message, and Create a passkey works again`() {
+        val journey = journeyAtPasskey().apply { intent(SignupIntent.CreatePasskey) }
+
+        journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Cancelled))
+
+        val screen = journey.state as SignupState.Passkey
+        assertThat(screen.sending).isNull()
+        assertThat(screen.error).isNull()
+        assertThat(screen.offer).isEqualTo(OFFER)
+        journey.intent(SignupIntent.CreatePasskey)
+        assertThat(journey.effects.last()).isEqualTo(SignupEffect.ShowPasskeySheet(OFFER.requestJson))
+    }
+
+    @Test
+    fun `a sheet cancelled by the system - keeps the message of the try before it`() {
+        val journey = journeyAtPasskey().apply {
+            intent(SignupIntent.CreatePasskey)
+            intent(SignupIntent.PasskeyAnswered(PasskeyCreation.NotCreated(CLOSED)))
+            intent(SignupIntent.CreatePasskey)
+        }
+
+        journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Cancelled))
+
+        assertThat((journey.state as SignupState.Passkey).error).isEqualTo(SignupError.PasskeyNotCreated)
+    }
+
+    @Test
     fun `the sheet could not run - the same words, and the skip still works`() {
         val journey = journeyAtPasskey().apply { intent(SignupIntent.CreatePasskey) }
 
@@ -291,32 +318,94 @@ class SignupPasskeyTest {
     }
 
     @Test
-    fun `a lost connection while the passkey is sent - the spent offer is dropped, said inline, and the skip works`() {
+    fun `a lost connection while the passkey is sent - ends the sign-up, since the account may already exist`() {
         val journey = journeyAtPasskeySent()
+        val sent = journey.requests.size
 
         journey.outcome(SignupOutcome.CreateFailed(SignupError.Network))
 
+        // Neither the passkey nor an account without one can be sent: the SDK may have no session left.
+        assertThat(journey.state).isEqualTo(SignupState.Failed(SignupError.Ended))
+        assertThat(journey.requests).hasSize(sent)
+    }
+
+    @Test
+    fun `a lost connection after the optional password - ends the sign-up as well`() {
+        val journey = journeyAtOptionalPassword().apply {
+            intent(SignupIntent.ContinueWithoutPassword)
+            intent(SignupIntent.CreatePasskey)
+            intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+        }
+
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.Network))
+
+        assertThat(journey.state).isEqualTo(SignupState.Failed(SignupError.Ended))
+    }
+
+    @Test
+    fun `passkeys refused again and again - the third is the last, then only the skip is left`() {
+        val journey = journeyAtPasskeySent()
+
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
+        assertThat((journey.state as SignupState.Passkey).refusals).isEqualTo(1)
+        journey.intent(SignupIntent.CreatePasskey)
+        journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
+        assertThat((journey.state as SignupState.Passkey).offer).isEqualTo(NEW_OFFER)
+        journey.intent(SignupIntent.CreatePasskey)
+        journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
+
         val screen = journey.state as SignupState.Passkey
-        assertThat(screen.error).isEqualTo(SignupError.PasskeyUnavailable)
         assertThat(screen.offer).isNull()
+        assertThat(screen.error).isEqualTo(SignupError.PasskeyUnavailable)
+        journey.intent(SignupIntent.CreatePasskey)
+        assertThat(journey.state).isEqualTo(screen)
         journey.intent(SignupIntent.ContinueWithoutPasskey)
         assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
     }
 
     @Test
-    fun `a lost connection, then Back to the password - the spent offer is never offered again`() {
-        val journey = journeyAtOptionalPassword().apply {
-            intent(SignupIntent.ContinueWithoutPassword)
-            intent(SignupIntent.CreatePasskey)
-            intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
-            outcome(SignupOutcome.CreateFailed(SignupError.Network))
+    fun `passkeys the SDK could not send, again and again - count the same, so the loop ends`() {
+        val journey = journeyAtPasskeySent()
+
+        repeat(2) {
+            journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyNotCreated))
+            assertThat((journey.state as SignupState.Passkey).offer).isEqualTo(OFFER)
+            journey.intent(SignupIntent.CreatePasskey)
+            journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+        }
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyNotCreated))
+
+        assertThat((journey.state as SignupState.Passkey).offer).isNull()
+    }
+
+    @Test
+    fun `a sheet the user keeps closing - is never counted against them`() {
+        val journey = journeyAtPasskey()
+
+        repeat(5) {
+            journey.intent(SignupIntent.CreatePasskey)
+            journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.NotCreated(CLOSED)))
         }
 
-        journey.intent(SignupIntent.Back)
-        assertThat((journey.state as SignupState.Password).draft.passkeyOffer).isNull()
-        journey.intent(SignupIntent.ContinueWithoutPassword)
+        val screen = journey.state as SignupState.Passkey
+        assertThat(screen.offer).isEqualTo(OFFER)
+        assertThat(screen.refusals).isEqualTo(0)
+    }
 
-        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount())
+    @Test
+    fun `a required passkey refused again and again - ends the sign-up at the third`() {
+        val journey = journeyAtPasskeySent(roles = PASSKEY_REQUIRED)
+
+        repeat(2) {
+            journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
+            journey.intent(SignupIntent.CreatePasskey)
+            journey.intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Created(REGISTRATION)))
+        }
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
+
+        assertThat(journey.state).isEqualTo(SignupState.Failed(SignupError.Ended))
     }
 
     @Test
@@ -461,6 +550,45 @@ class SignupPasskeyTest {
         assertThat(screen.isRequired).isFalse()
         assertThat(screen.isSubmitting).isFalse()
         assertThat(screen.error).isNull()
+    }
+
+    @Test
+    fun `Back, Continue, Back after the optional password - each Back goes to the screen before it`() {
+        val journey = journeyAtOptionalPassword().apply { intent(SignupIntent.ContinueWithoutPassword) }
+
+        journey.intent(SignupIntent.Back)
+        assertThat(journey.state).isInstanceOf(SignupState.Password::class.java)
+        journey.intent(SignupIntent.Back)
+        journey.submit(EMAIL)
+        assertThat(journey.state).isInstanceOf(SignupState.Password::class.java)
+        journey.intent(SignupIntent.ContinueWithoutPassword)
+        assertThat((journey.state as SignupState.Passkey).afterPassword).isNotNull()
+        journey.intent(SignupIntent.Back)
+
+        assertThat(journey.state).isInstanceOf(SignupState.Password::class.java)
+    }
+
+    @Test
+    fun `Back, Continue, Back with no password before it - the entry each time`() {
+        val journey = journeyAtPasskey()
+
+        journey.intent(SignupIntent.Back)
+        journey.submit(EMAIL)
+        assertThat(journey.state).isInstanceOf(SignupState.Passkey::class.java)
+        journey.intent(SignupIntent.Back)
+
+        assertThat((journey.state as SignupState.Form).entryKind).isEqualTo(SignupKind.Email)
+    }
+
+    @Test
+    fun `a new offer after a refusal, then Back and Continue - the new offer comes back, not the old one`() {
+        val journey = journeyAtPasskeySent()
+        journey.outcome(SignupOutcome.CreateFailed(SignupError.PasskeyRejected(NEW_OFFER)))
+
+        journey.intent(SignupIntent.Back)
+        journey.submit(EMAIL)
+
+        assertThat((journey.state as SignupState.Passkey).offer).isEqualTo(NEW_OFFER)
     }
 
     @Test
@@ -650,6 +778,62 @@ class SignupPasskeyTest {
         journey.intent(SignupIntent.ContinueWithoutPassword)
 
         assertThat(journey.state).isEqualTo(SignupState.Unavailable)
+    }
+
+    @Test
+    fun `an optional password and a required passkey - Create account sends the password only`() {
+        val journey = journeyAtCode(PASSKEY_REQUIRED)
+        journey.verify(SignupNext.ReadyToCreate(password = OPTIONAL_PASSWORD, passkey = OFFER))
+
+        journey.intent(SignupIntent.SubmitPassword(GOOD))
+
+        // What the server makes of a password on a connection that wants a passkey is its call: today it only ever
+        // sends an optional passkey.
+        assertThat(journey.requests.last()).isEqualTo(SignupCommand.CreateAccount(GOOD))
+    }
+
+    @Test
+    fun `a required password and a required passkey - only the password screen comes, with no skip`() {
+        val journey = journeyAtCode(PASSKEY_REQUIRED)
+        journey.verify(SignupNext.ReadyToCreate(password = REQUIRED_PASSWORD, passkey = OFFER))
+        val screen = journey.state as SignupState.Password
+        assertThat(screen.isRequired).isTrue()
+
+        journey.intent(SignupIntent.ContinueWithoutPassword)
+
+        assertThat(journey.state).isEqualTo(screen)
+    }
+
+    // endregion
+
+    // region what the screen is given
+
+    @Test
+    fun `an optional passkey - can be created, and skipped`() {
+        val screen = journeyAtPasskey().state as SignupState.Passkey
+
+        assertThat(screen.canCreate).isTrue()
+        assertThat(screen.canSkip).isTrue()
+    }
+
+    @Test
+    fun `a required passkey - can be created, and not skipped`() {
+        val screen = journeyAtPasskey(roles = PASSKEY_REQUIRED).state as SignupState.Passkey
+
+        assertThat(screen.canCreate).isTrue()
+        assertThat(screen.canSkip).isFalse()
+    }
+
+    @Test
+    fun `an offer that is gone - leaves only the skip`() {
+        val journey = journeyAtPasskey().apply {
+            intent(SignupIntent.CreatePasskey)
+            intent(SignupIntent.PasskeyAnswered(PasskeyCreation.Unavailable(CLOSED)))
+        }
+
+        val screen = journey.state as SignupState.Passkey
+        assertThat(screen.canCreate).isFalse()
+        assertThat(screen.canSkip).isTrue()
     }
 
     // endregion

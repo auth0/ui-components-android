@@ -186,16 +186,24 @@ internal sealed interface SignupState {
      * ([SignupDraft.passkeyOffer]), or none left, when only going on without one is. [afterPassword] is the password
      * screen "Continue without password" came from, which Back returns to; null when no password was asked for.
      * [sending] says what is on its way. [error] is why the last try failed; it stays until the account exists or the
-     * screen is left, and the screen hides it while something is on its way.
+     * screen is left, and the screen hides it while something is on its way. [refusals] counts the passkeys the server
+     * or the SDK turned away, since the last of them leaves one more passkey with the user's credential provider.
      */
     data class Passkey(
         val draft: SignupDraft,
         val afterPassword: SignupLeftScreen.Password? = null,
         val sending: PasskeySending? = null,
         val error: SignupError.Fixable? = null,
+        val refusals: Int = 0,
     ) : SignupState {
         val offer: SignupPasskeyOffer? get() = draft.passkeyOffer
         val isSubmitting: Boolean get() = sending != null
+
+        /** A passkey can be created: the server's current offer is still there. */
+        val canCreate: Boolean get() = offer != null
+
+        /** The account can be created without a passkey: only while the passkey isn't required. */
+        val canSkip: Boolean get() = !draft.roles.requiresPasskey
 
         /** Create a passkey spins, from the tap until the account exists. */
         val isCreating: Boolean get() = sending == PasskeySending.Sheet || sending == PasskeySending.Account

@@ -10,6 +10,11 @@ import com.auth0.universalcomponents.utils.PasskeyCreation
 //
 // The offer is the server's current one, held in the draft, and each offer is answered once: a refusal brings a new one,
 // or none. Without one only going on without a passkey is left, and when the passkey is required the sign-up ends.
+// Each passkey the server refuses stays with the user's credential provider, so refusals that keep coming end the offer
+// too. A lost connection ends the sign-up: the account may exist by then.
+
+/** Refused passkeys after which no new one is offered: a refusal that repeats is the setup's doing, not the user's. */
+private const val MAX_REFUSED_PASSKEYS = 3
 
 /**
  * The passkey screen, for an account that can be created with one: the draft holds an offer. [afterPassword] is the
@@ -48,7 +53,8 @@ internal fun continueWithoutPasskey(state: SignupState): SignupUpdate {
 /**
  * How the system sheet ended. Only counts while the screen waits for it. A passkey goes to the server. A closed sheet,
  * or one that couldn't run, can be tried again with the same offer. A device that can't create a passkey at all can't
- * be helped by trying again, so the offer is dropped.
+ * be helped by trying again, so the offer is dropped. A sheet closed by the system with its screen (a rotation) is no
+ * failure: the screen is as it was, with no message.
  */
 internal fun passkeyAnswered(state: SignupState, creation: PasskeyCreation): SignupUpdate {
     if (state !is SignupState.Passkey || state.sending != PasskeySending.Sheet) return SignupUpdate(state)
@@ -59,6 +65,7 @@ internal fun passkeyAnswered(state: SignupState, creation: PasskeyCreation): Sig
         )
 
         is PasskeyCreation.NotCreated -> SignupUpdate(state.copy(sending = null, error = SignupError.PasskeyNotCreated))
+        PasskeyCreation.Cancelled -> SignupUpdate(state.copy(sending = null))
         is PasskeyCreation.Unavailable -> offerDropped(state)
     }
 }
@@ -75,17 +82,20 @@ internal fun backFromPasskey(state: SignupState.Passkey): SignupUpdate {
 }
 
 /**
- * Creating the account from the passkey screen failed. A refusal with a new offer is answered by trying again; with
- * none, or when the connection was lost, the offer is gone (it can't be sent again, and the server's challenge is
- * spent). A registration the SDK couldn't send keeps the offer. A password the server wants after all asks for it. Any
- * other answer ends the sign-up.
+ * Creating the account from the passkey screen failed. A refusal with a new offer is answered by trying again, until
+ * refusals keep coming; with none, the offer is gone. A registration the SDK couldn't send keeps the offer, on the same
+ * count. A password the server wants after all asks for it. A lost connection ends the sign-up: the request may have
+ * reached the server, and the SDK clears its session once the server accepts it, so there is no telling whether the
+ * account exists, and going on without a passkey could not be sent. If it does exist, signing up again with the same
+ * email or phone number signs the user in. Any other answer ends the sign-up.
  */
 internal fun passkeyRefused(state: SignupState.Passkey, error: SignupError): SignupUpdate {
     if (state.sending == PasskeySending.ContinueWithout) return withoutPasskeyRefused(state, error)
     return when (error) {
-        is SignupError.PasskeyRejected -> error.next?.let { newOffer(state, it) } ?: offerDropped(state)
-        SignupError.PasskeyNotCreated -> SignupUpdate(state.copy(sending = null, error = SignupError.PasskeyNotCreated))
-        SignupError.Network -> offerDropped(state)
+        is SignupError.PasskeyRejected ->
+            error.next?.let { refusedAgain(state, state.draft.withPasskey(it)) } ?: offerDropped(state)
+        SignupError.PasskeyNotCreated -> refusedAgain(state, state.draft)
+        SignupError.Network -> SignupUpdate(SignupState.Failed(SignupError.Ended))
         SignupError.PasswordRequired -> passwordWanted(state)
         else -> SignupUpdate(SignupState.Failed(error))
     }
@@ -104,10 +114,17 @@ private fun withoutPasskeyRefused(state: SignupState.Passkey, error: SignupError
     )
 }
 
-/** The server refused the passkey and made a new offer, which the next try answers. */
-private fun newOffer(state: SignupState.Passkey, offer: SignupPasskeyOffer): SignupUpdate = SignupUpdate(
-    state.copy(draft = state.draft.withPasskey(offer), sending = null, error = SignupError.PasskeyNotCreated),
-)
+/**
+ * The passkey didn't create the account, and the next try answers [draft]'s offer. The third refusal is the last, as
+ * every refused passkey is one more the user's credential provider keeps.
+ */
+private fun refusedAgain(state: SignupState.Passkey, draft: SignupDraft): SignupUpdate {
+    val refusals = state.refusals + 1
+    if (refusals >= MAX_REFUSED_PASSKEYS) return offerDropped(state)
+    return SignupUpdate(
+        state.copy(draft = draft, sending = null, error = SignupError.PasskeyNotCreated, refusals = refusals),
+    )
+}
 
 /**
  * Nothing is left to create a passkey with. Going on without one is all that remains, or the sign-up is over when the

@@ -181,21 +181,24 @@ internal fun SignupEffect.handle(
 /**
  * Shows the passkey sheet for [requestJson] with [activity], and tells the sign-up how it ended. It runs in the screen's
  * own scope, so when the screen goes away with the sheet open (a rotation, say) the request is cancelled with it, and the
- * sign-up is told the sheet closed rather than left waiting for an answer that can't come. A sign-up that was left by
- * then ignores the answer.
+ * sign-up is told the sheet was cancelled rather than left waiting for an answer that can't come: the screen is as it
+ * was, with no message, as the user did nothing. A sign-up that was left by then ignores the answer.
  */
 internal suspend fun SignupViewModel.showPasskeySheet(activity: Activity?, requestJson: String) = answerSheet(
     activity = activity,
     withoutActivity = PasskeyCreation.NotCreated(IllegalStateException("The passkey sheet needs an Activity")),
-    whenCancelled = { PasskeyCreation.NotCreated(it) },
+    whenCancelled = { PasskeyCreation.Cancelled },
     answer = { send(SignupIntent.PasskeyAnswered(it)) },
 ) { createPasskey(it, requestJson).also(::logEnding) }
 
+/** Only the class of the cause is logged: what it says can come from the system, and from the offer. */
 private fun logEnding(creation: PasskeyCreation) {
     when (creation) {
-        is PasskeyCreation.Created -> Unit
-        is PasskeyCreation.NotCreated -> Logger.d(SHEET_TAG, "The passkey sheet closed or failed: ${creation.cause}")
-        is PasskeyCreation.Unavailable -> Logger.w(SHEET_TAG, "No passkey can be created here", creation.cause)
+        is PasskeyCreation.Created, PasskeyCreation.Cancelled -> Unit
+        is PasskeyCreation.NotCreated ->
+            Logger.d(SHEET_TAG, "The passkey sheet closed or failed (${creation.cause.javaClass.name})")
+        is PasskeyCreation.Unavailable ->
+            Logger.w(SHEET_TAG, "No passkey can be created here (${creation.cause.javaClass.name})")
     }
 }
 
@@ -335,17 +338,17 @@ private fun SignupScreen(
                 account = account?.value.orEmpty(),
                 onCreatePasskey = { send(SignupIntent.CreatePasskey) },
                 // A required passkey has no way around.
-                onContinueWithout = if (state.draft.roles.requiresPasskey) {
-                    null
-                } else {
+                onContinueWithout = if (state.canSkip) {
                     { send(SignupIntent.ContinueWithoutPasskey) }
+                } else {
+                    null
                 },
-                canCreate = state.offer != null,
+                canCreate = state.canCreate,
                 isCreating = state.isCreating,
                 isContinuingWithout = state.isContinuingWithout,
                 errorMessage = state.error?.text(
                     account?.kind ?: SignupKind.Email,
-                    isPasskeyRequired = state.draft.roles.requiresPasskey,
+                    isPasskeyRequired = !state.canSkip,
                 ),
             )
         }
