@@ -33,6 +33,10 @@ internal fun <T> step(vararg next: NextAction, reason: Reason = Reason.NONE): Re
         code = "insufficient_authorization",
     )
 
+/** The push check a challenge asks for, due in [pollInMs]. Its QR code ([NextAction.VerifyOob.uri]) is only for enrollment. */
+internal fun verifyOob(pollInMs: Int): NextAction.VerifyOob =
+    sdkInstance(Int::class.java to pollInMs, String::class.java to null)
+
 internal fun <T> failingWith(
     error: EmbeddedAuthError,
     code: String = "access_denied",
@@ -50,6 +54,8 @@ internal fun sdkException(
     String::class.java to description,
     Int::class.java to statusCode,
     EmbeddedAuthError::class.java to error,
+    String::class.java to null,
+    String::class.java to null,
     String::class.java to null,
     Throwable::class.java to null,
 )
@@ -122,7 +128,7 @@ internal fun signupPassword(
 )
 
 /**
- * The step that creates the account, when the connection also offers to create a passkey, as SDK beta.5 can read:
+ * The step that creates the account, when the connection also offers to create a passkey, as the SDK reads it:
  * [requestJson] is what the server sends for the system sheet, signed with any of the COSE [algorithms]. [password]
  * is the password it takes instead, if any.
  */

@@ -22,12 +22,13 @@ class SignupErrorMapperTest {
     }
 
     @Test
-    fun `a continuation with no reason and the description invalid_phone - is a wrong phone number`() {
-        assertThat(next(Reason.NONE, "invalid_phone").toSignupFailure()?.error).isEqualTo(SignupError.InvalidPhone)
+    fun `a continuation with the reason invalid phone - is a wrong phone number`() {
+        assertThat(next(Reason.INVALID_PHONE, "invalid_phone").toSignupFailure()?.error)
+            .isEqualTo(SignupError.InvalidPhone)
     }
 
     @Test
-    fun `invalid_phone with a reason of its own - is not taken for a wrong phone number`() {
+    fun `invalid_phone under another reason - is not taken for a wrong phone number`() {
         assertThat(next(Reason.SLOW_DOWN, "invalid_phone").toSignupFailure()).isNull()
     }
 
