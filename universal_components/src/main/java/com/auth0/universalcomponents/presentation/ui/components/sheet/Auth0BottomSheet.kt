@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,11 +34,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.presentation.ui.flow.HAIRLINE
 import com.auth0.universalcomponents.theme.Auth0Theme
 import kotlinx.coroutines.CoroutineScope
@@ -204,7 +204,7 @@ internal class Auth0BottomSheetScope(
                 disabledContentColor = colors.textBold,
             ),
         ) {
-            Icon(imageVector = Icons.Filled.Close, contentDescription = contentDescription)
+            Icon(painter = painterResource(R.drawable.uc_close), contentDescription = contentDescription)
         }
     }
 
