@@ -337,7 +337,7 @@ class EmbeddedSignupRepositoryImplTest {
     @Test
     fun `identify - the server calls the phone invalid - fails with invalid phone`() = runTest {
         every { client.identify(NUMBER, IdentifierType.PHONE) } returns failingWith(
-            EmbeddedAuthError.InsufficientAuthorization(listOf(NextAction.IdentifyPhone), Reason.NONE),
+            EmbeddedAuthError.InsufficientAuthorization(listOf(NextAction.IdentifyPhone), Reason.INVALID_PHONE),
             code = "insufficient_authorization",
             description = "invalid_phone",
         )
