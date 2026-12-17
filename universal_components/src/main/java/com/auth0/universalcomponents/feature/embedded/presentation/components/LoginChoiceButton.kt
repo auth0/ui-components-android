@@ -13,8 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
-import com.auth0.universalcomponents.presentation.ui.flow.HAIRLINE
 import com.auth0.universalcomponents.theme.Auth0Theme
+import com.auth0.universalcomponents.theme.HAIRLINE
 
 /**
  * One choice of a few, such as "Text message" or "Voice call", as tall as the other buttons on its screen (at least

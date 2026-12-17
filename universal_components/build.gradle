@@ -88,6 +88,9 @@ dependencies {
     //qr-code
     implementation libs.zxing.barcode
 
+    // Studio previews render with this; it stays out of the release build
+    debugImplementation libs.androidx.ui.tooling
+
 
     // JUnit 4
     testImplementation libs.junit4

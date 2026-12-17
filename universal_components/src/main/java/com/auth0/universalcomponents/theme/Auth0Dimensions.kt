@@ -45,3 +45,6 @@ data class Auth0Dimensions(
 }
 
 internal val BASE_DIMEN_VALUE = 4.dp
+
+/** The 1dp border of fields, cards and dividers. */
+internal val HAIRLINE = 1.dp

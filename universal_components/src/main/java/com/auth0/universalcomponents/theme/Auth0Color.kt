@@ -91,8 +91,11 @@ data class Auth0Color(
      * dark, and the light one otherwise. What a set left out is drawn over its own surfaces, so it follows them and not
      * the phone's mode: a fixed light set on a phone in dark mode would otherwise get colors made for dark surfaces.
      */
-    internal fun builtInForSurfaces(): Auth0Color =
-        if (backgroundLayerBase.luminance() < DARK_SURFACE_LUMINANCE) dark() else light()
+    internal fun builtInForSurfaces(): Auth0Color = if (isDark) dark() else light()
+
+    /** True when the base layer, the surface everything sits on, is dark. */
+    internal val isDark: Boolean
+        get() = backgroundLayerBase.luminance() < DARK_SURFACE_LUMINANCE
 
     companion object {
         /**
