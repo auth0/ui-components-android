@@ -6,15 +6,19 @@ import com.auth0.android.embedded.EmbeddedAuthException
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.OtpChannel
 import com.auth0.android.embedded.authorize.OtpType
+import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
 import com.auth0.universalcomponents.data.embeddedauth.INVALID_CODE_REASONS
 import com.auth0.universalcomponents.data.embeddedauth.StepAnswer
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.mfaError
+import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.toEnrollmentOptions
 import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.toMfaFactors
 import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.ways
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.CodeStatus
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentRefusal
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentSent
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.PushStatus
 import com.auth0.universalcomponents.feature.mfachallenge.domain.repository.MfaRepository
@@ -111,6 +115,7 @@ internal class MfaRepositoryImpl(private val steps: EmbeddedAuthSteps) : MfaRepo
             MfaFactor.RecoveryCode -> verifyRecoveryCode(code)
             // A code the server sent is out-of-band, and the one an authenticator app shows is time-based.
             is MfaFactor.Phone, is MfaFactor.Email -> verifyOtp(code, OtpType.OOB)
+            is MfaFactor.EnrolledPhone -> verifyEnrolledPhone(code)
             MfaFactor.AuthenticatorApp -> verifyOtp(code, OtpType.TOTP)
         }
 
@@ -165,6 +170,39 @@ internal class MfaRepositoryImpl(private val steps: EmbeddedAuthSteps) : MfaRepo
                 }
 
             is StepAnswer.Failed -> Result.Error(confirmed.mfaError)
+        }
+
+    override suspend fun enrollPhone(number: String): Result<EnrollmentSent, MfaError> =
+        when (val sent = steps.run { enrollPhone(number, PhoneDeliveryMethod.TEXT) }) {
+            // Read from the reason, not the server's words: each refusal has its own.
+            is StepAnswer.Next -> when (sent.reason) {
+                Reason.INVALID_PHONE -> Result.Success(EnrollmentSent.Refused(EnrollmentRefusal.InvalidPhone))
+                Reason.TOO_MANY_REQUESTS -> Result.Success(EnrollmentSent.Refused(EnrollmentRefusal.TooManyRequests))
+                else -> sent.actions.filterIsInstance<NextAction.VerifyOtp>().firstOrNull { it.channel in PHONE_CHANNELS }
+                    ?.let { Result.Success(EnrollmentSent.Sent(it.identifier.orEmpty(), sent.actions.offersPhone())) }
+                    ?: unexpected("A phone was set up without asking for its code")
+            }
+
+            is StepAnswer.Failed -> Result.Error(sent.mfaError)
+            is StepAnswer.Done -> unexpected("Setting up a phone signed in")
+        }
+
+    /** The server sends the enroll actions again after a send, so it still offers a phone while it will send another. */
+    private fun List<NextAction>.offersPhone(): Boolean = toEnrollmentOptions().isNotEmpty()
+
+    /**
+     * The code that sets a phone up is checked like a challenge's: it signs the user in or is wrong. Once a first factor
+     * is set up the server can ask for a recovery code next; that answer is unexpected until the recovery code step exists.
+     */
+    private suspend fun verifyEnrolledPhone(code: String): Result<CodeStatus, MfaError> =
+        when (val verified = steps.run { verifyOtp(code, OtpType.OOB) }) {
+            is StepAnswer.Done -> Result.Success(CodeStatus.Verified(verified.value))
+            is StepAnswer.Next -> when {
+                verified.reason in INVALID_CODE_REASONS -> Result.Success(CodeStatus.WrongCode)
+                else -> unexpected("A set-up code was answered with ${verified.reason}")
+            }
+
+            is StepAnswer.Failed -> Result.Error(verified.mfaError)
         }
 
     /** The "check the push" step the server offered, with the wait it wants before the next check. */

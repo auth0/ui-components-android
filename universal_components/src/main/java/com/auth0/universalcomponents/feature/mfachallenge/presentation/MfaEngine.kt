@@ -3,6 +3,7 @@ package com.auth0.universalcomponents.feature.mfachallenge.presentation
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.CodeStatus
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentSent
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.PushStatus
 import com.auth0.universalcomponents.feature.mfachallenge.domain.repository.MfaRepository
 import com.auth0.universalcomponents.utils.ElapsedRealtimeSource
@@ -154,6 +155,18 @@ internal class MfaEngine(
             MfaCommand.ConfirmRecoveryCode -> request {
                 val confirmed = repository.confirmRecoveryCode()
                 onOutcome(confirmed.toOutcome(MfaOutcome::CodeFailed) { it.asOutcome() })
+            }
+
+            is MfaCommand.EnrollPhone -> request {
+                val sent = repository.enrollPhone(command.number)
+                onOutcome(
+                    sent.toOutcome(MfaOutcome::SendFailed) { answer ->
+                        when (answer) {
+                            is EnrollmentSent.Sent -> MfaOutcome.EnrollSent(answer.maskedNumber, answer.canResend)
+                            is EnrollmentSent.Refused -> MfaOutcome.EnrollRefused(answer.refusal)
+                        }
+                    },
+                )
             }
 
             is MfaCommand.SchedulePushCheck -> {

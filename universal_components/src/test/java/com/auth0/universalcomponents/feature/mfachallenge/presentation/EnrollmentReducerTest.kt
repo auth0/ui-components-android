@@ -1,0 +1,397 @@
+package com.auth0.universalcomponents.feature.mfachallenge.presentation
+
+import com.auth0.android.result.Credentials
+import com.auth0.universalcomponents.feature.mfachallenge.MfaError
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentRefusal
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
+import com.google.common.truth.Truth.assertThat
+import io.mockk.mockk
+import org.junit.Test
+
+class EnrollmentReducerTest {
+
+    private val reducer = MfaReducer(emptyList(), listOf(EnrollmentOption.Phone))
+
+    // region the list
+
+    @Test
+    fun `start - one set-up - still shows the list first`() {
+        assertThat(reducer.start().state).isEqualTo(MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone)))
+        assertThat(reducer.start().commands).isEmpty()
+    }
+
+    @Test
+    fun `start - nothing to set up - the challenge starts as before`() {
+        val update = MfaReducer(listOf(MfaFactor.RecoveryCode)).start()
+
+        assertThat(update.state).isInstanceOf(MfaState.CodeEntry::class.java)
+    }
+
+    @Test
+    fun `list - choosing the phone - opens the number with nothing typed`() {
+        assertThat(reducer.numberScreen()).isEqualTo(MfaState.EnrollNumber())
+    }
+
+    @Test
+    fun `list - a set-up the server did not offer - is ignored`() {
+        val offered = MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone))
+        val none = MfaReducer(emptyList(), emptyList())
+
+        assertThat(none.handleIntent(offered, MfaIntent.SelectEnrollment(EnrollmentOption.Phone)).state)
+            .isEqualTo(offered)
+    }
+
+    // endregion
+
+    // region the number
+
+    @Test
+    fun `number - Continue - sends the code and keeps the number`() {
+        val update = reducer.submit(reducer.numberScreen())
+
+        assertThat(update.state).isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY, EnrollPhase.Sending))
+        assertThat(update.commands).containsExactly(MfaCommand.EnrollPhone(NUMBER))
+    }
+
+    @Test
+    fun `number - one that can not work - is refused here and sends nothing`() {
+        val number = reducer.numberScreen()
+
+        listOf("", "  ", "5551230000", "+", "+0555123000", "+1234", "+1555123000012345", "+1 555 abc 0000", "call me")
+            .forEach { typed ->
+                val update = reducer.handleIntent(number, MfaIntent.SubmitNumber(typed, COUNTRY))
+
+                assertThat(update.state).isEqualTo(MfaState.EnrollNumber(error = NumberError.Invalid))
+                assertThat(update.commands).isEmpty()
+            }
+    }
+
+    @Test
+    fun `number - typed with spaces and brackets - is sent cleaned, and kept as sent`() {
+        val typed = MfaIntent.SubmitNumber(" +1 (415) 555-0123 ", COUNTRY)
+
+        val update = reducer.handleIntent(reducer.numberScreen(), typed)
+
+        assertThat(update.state).isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY, EnrollPhase.Sending))
+        assertThat(update.commands).containsExactly(MfaCommand.EnrollPhone(NUMBER))
+    }
+
+    @Test
+    fun `number - a second Continue while it is sending - is ignored`() {
+        val sending = reducer.submit(reducer.numberScreen()).state
+
+        assertThat(reducer.submit(sending).commands).isEmpty()
+    }
+
+    @Test
+    fun `sent - opens the code step on the server's masked number and sends nothing more`() {
+        val sending = reducer.submit(reducer.numberScreen()).state
+
+        val update = reducer.handleOutcome(sending, MfaOutcome.EnrollSent(MASKED, canResend = true))
+
+        val code = update.state as MfaState.CodeEntry
+        assertThat(code.factor).isEqualTo(MfaFactor.EnrolledPhone(NUMBER, COUNTRY, MASKED))
+        assertThat(code.round.canSwitch).isFalse()
+        assertThat(code.resend)
+            .isEqualTo(CodeResend(isOffered = true, secondsLeft = MfaReducer.RESEND_COOLDOWN_SECONDS))
+        assertThat(update.commands).containsExactly(MfaCommand.CountDownResend)
+    }
+
+    @Test
+    fun `sent - an answer when no number is on its way - is dropped`() {
+        val list = reducer.start().state
+
+        assertThat(reducer.handleOutcome(list, MfaOutcome.EnrollSent(MASKED, canResend = true)).state).isEqualTo(list)
+    }
+
+    @Test
+    fun `refused number - back on the number, with it kept and the line showing`() {
+        val sending = reducer.submit(reducer.numberScreen()).state
+
+        val update = reducer.handleOutcome(sending, MfaOutcome.EnrollRefused(EnrollmentRefusal.InvalidPhone))
+
+        assertThat(update.state).isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY, error = NumberError.Invalid))
+        assertThat(update.effect).isNull()
+    }
+
+    @Test
+    fun `too many requests - stays on the number, ready to try again later`() {
+        val sending = reducer.submit(reducer.numberScreen()).state
+
+        val update = reducer.handleOutcome(sending, MfaOutcome.EnrollRefused(EnrollmentRefusal.TooManyRequests))
+
+        assertThat(update.state)
+            .isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY, error = NumberError.TooManyRequests))
+        assertThat(update.effect).isNull()
+    }
+
+    @Test
+    fun `a new try - clears what the server said about the last one`() {
+        val refused = MfaState.EnrollNumber(
+            NUMBER,
+            COUNTRY,
+            error = NumberError.Invalid,
+            requestError = MfaError.Network(),
+        )
+
+        val update = reducer.submit(refused)
+
+        assertThat(update.state).isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY, EnrollPhase.Sending))
+    }
+
+    @Test
+    fun `no answer to the send - stays on the number, which is still good`() {
+        val sending = reducer.submit(reducer.numberScreen()).state
+        val lost = MfaError.Network()
+
+        val update = reducer.handleOutcome(sending, MfaOutcome.SendFailed(lost))
+
+        assertThat(update.state).isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY, requestError = lost))
+        assertThat(update.effect).isNull()
+    }
+
+    @Test
+    fun `too many authenticators - ends the set-up`() {
+        val sending = reducer.submit(reducer.numberScreen()).state
+        val error = MfaError.TooManyAuthenticators()
+
+        val update = reducer.handleOutcome(sending, MfaOutcome.SendFailed(error))
+
+        assertThat(update.state).isEqualTo(MfaState.Failed(error))
+        assertThat(update.effect).isEqualTo(MfaEffect.Failed(error))
+    }
+
+    @Test
+    fun `an ending the server decides - ends the set-up whatever it is`() {
+        listOf(MfaError.TokenInvalid(), MfaError.Rejected(), MfaError.Unexpected()).forEach { error ->
+            val sending = reducer.submit(reducer.numberScreen()).state
+
+            val update = reducer.handleOutcome(sending, MfaOutcome.SendFailed(error))
+
+            assertThat(update.effect).isEqualTo(MfaEffect.Failed(error))
+        }
+    }
+
+    // endregion
+
+    // region leaving a sheet
+
+    @Test
+    fun `back - from the list - leaves MFA`() {
+        val list = reducer.start().state
+
+        assertThat(reducer.handleIntent(list, MfaIntent.Back).effect).isEqualTo(MfaEffect.Restart)
+    }
+
+    @Test
+    fun `back - from the number - returns to the list`() {
+        assertThat(reducer.handleIntent(reducer.numberScreen(), MfaIntent.Back).state)
+            .isEqualTo(MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone)))
+    }
+
+    @Test
+    fun `back - while a send is on its way - does nothing`() {
+        val sending = reducer.submit(reducer.numberScreen()).state
+
+        assertThat(reducer.handleIntent(sending, MfaIntent.Back)).isEqualTo(MfaUpdate(sending))
+    }
+
+    @Test
+    fun `back - from the code - returns to the number as it was typed`() {
+        assertThat(reducer.handleIntent(reducer.codeScreen(), MfaIntent.Back).state)
+            .isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY))
+    }
+
+    @Test
+    fun `edit - from the code - returns to the number as it was typed`() {
+        assertThat(reducer.handleIntent(reducer.codeScreen(), MfaIntent.Edit).state)
+            .isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY))
+    }
+
+    @Test
+    fun `edit - while a code is being checked or sent again - does nothing`() {
+        val code = reducer.codeScreen() as MfaState.CodeEntry
+
+        listOf(CodePhase.Verifying, CodePhase.Resending).forEach { phase ->
+            val busy = code.copy(phase = phase)
+
+            assertThat(reducer.handleIntent(busy, MfaIntent.Edit)).isEqualTo(MfaUpdate(busy))
+        }
+    }
+
+    @Test
+    fun `close - the number or the code - returns to the list`() {
+        listOf(reducer.numberScreen(), reducer.codeScreen()).forEach { open ->
+            assertThat(reducer.handleIntent(open, MfaIntent.CloseSheet).state)
+                .isEqualTo(MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone)))
+        }
+    }
+
+    @Test
+    fun `close - while a request is on its way, or with no sheet open - does nothing`() {
+        val code = reducer.codeScreen() as MfaState.CodeEntry
+        val busy = listOf(
+            reducer.submit(reducer.numberScreen()).state,
+            code.copy(phase = CodePhase.Verifying),
+            code.copy(phase = CodePhase.Resending),
+            reducer.start().state,
+        )
+
+        busy.forEach { state ->
+            assertThat(reducer.handleIntent(state, MfaIntent.CloseSheet)).isEqualTo(MfaUpdate(state))
+        }
+    }
+
+    @Test
+    fun `close - the number can be chosen again from the list`() {
+        val list = reducer.handleIntent(reducer.numberScreen(), MfaIntent.CloseSheet).state
+
+        assertThat(reducer.handleIntent(list, MfaIntent.SelectEnrollment(EnrollmentOption.Phone)).state)
+            .isEqualTo(MfaState.EnrollNumber())
+    }
+
+    // endregion
+
+    // region the code
+
+    @Test
+    fun `code - six digits - are checked`() {
+        val update = reducer.handleIntent(reducer.codeScreen(), MfaIntent.SubmitCode("123456"))
+
+        assertThat(update.commands.single()).isInstanceOf(MfaCommand.VerifyCode::class.java)
+        assertThat((update.state as MfaState.CodeEntry).phase).isEqualTo(CodePhase.Verifying)
+    }
+
+    @Test
+    fun `code - not six digits - is not sent`() {
+        val code = reducer.codeScreen()
+
+        assertThat(reducer.handleIntent(code, MfaIntent.SubmitCode("12345")).commands).isEmpty()
+    }
+
+    @Test
+    fun `code - wrong - stays on the code, and the next one can still sign in`() {
+        val verifying = (reducer.codeScreen() as MfaState.CodeEntry).copy(phase = CodePhase.Verifying)
+
+        val wrong = reducer.handleOutcome(verifying, MfaOutcome.CodeRejected).state as MfaState.CodeEntry
+        val credentials = mockk<Credentials>()
+        val signedIn = reducer.handleOutcome(wrong.copy(phase = CodePhase.Verifying), MfaOutcome.SignedIn(credentials))
+
+        assertThat(wrong.isWrongCode).isTrue()
+        assertThat(signedIn.effect).isEqualTo(MfaEffect.Authenticated(credentials))
+    }
+
+    @Test
+    fun `resend - texts the same number again`() {
+        val update = reducer.handleIntent(reducer.codeScreen(resendAfter = 0), MfaIntent.Resend)
+
+        assertThat(update.commands).containsExactly(MfaCommand.EnrollPhone(NUMBER))
+        assertThat((update.state as MfaState.CodeEntry).phase).isEqualTo(CodePhase.Resending)
+    }
+
+    @Test
+    fun `resend - before the wait is over - does nothing`() {
+        val code = reducer.codeScreen(resendAfter = 20)
+
+        assertThat(reducer.handleIntent(code, MfaIntent.Resend).commands).isEmpty()
+    }
+
+    @Test
+    fun `resend - sent again - starts the wait over and clears the wrong code`() {
+        val shown = reducer.codeScreen() as MfaState.CodeEntry
+        val resending = shown.copy(phase = CodePhase.Resending, isWrongCode = true)
+
+        val update = reducer.handleOutcome(resending, MfaOutcome.EnrollSent("+1415*****99", canResend = true))
+
+        val code = update.state as MfaState.CodeEntry
+        assertThat(code.phase).isEqualTo(CodePhase.Ready)
+        assertThat(code.isWrongCode).isFalse()
+        assertThat((code.factor as MfaFactor.EnrolledPhone).maskedNumber).isEqualTo("+1415*****99")
+        assertThat(update.commands).containsExactly(MfaCommand.CountDownResend)
+    }
+
+    @Test
+    fun `resend - too many requests - stays on the code with the line`() {
+        val resending = reducer.handleIntent(reducer.codeScreen(resendAfter = 0), MfaIntent.Resend).state
+
+        val update = reducer.handleOutcome(resending, MfaOutcome.EnrollRefused(EnrollmentRefusal.TooManyRequests))
+
+        val code = update.state as MfaState.CodeEntry
+        assertThat(code.requestError).isInstanceOf(MfaError.TooManyAttempts::class.java)
+        assertThat(code.phase).isEqualTo(CodePhase.Ready)
+        assertThat(update.effect).isNull()
+    }
+
+    @Test
+    fun `resend - too many requests with the code expired - opens Resend at once`() {
+        val expired = (reducer.codeScreen(resendAfter = 0) as MfaState.CodeEntry).copy(isCodeExpired = true)
+        val resending = reducer.handleIntent(expired, MfaIntent.Resend).state
+
+        val update = reducer.handleOutcome(resending, MfaOutcome.EnrollRefused(EnrollmentRefusal.TooManyRequests))
+
+        assertThat((update.state as MfaState.CodeEntry).resend).isEqualTo(CodeResend(isOffered = true, secondsLeft = 0))
+        assertThat(update.commands).isEmpty()
+    }
+
+    @Test
+    fun `resend - a number the server now refuses - ends the set-up`() {
+        val resending = reducer.handleIntent(reducer.codeScreen(resendAfter = 0), MfaIntent.Resend).state
+
+        val update = reducer.handleOutcome(resending, MfaOutcome.EnrollRefused(EnrollmentRefusal.InvalidPhone))
+
+        assertThat(update.effect).isInstanceOf(MfaEffect.Failed::class.java)
+    }
+
+    @Test
+    fun `resend - no answer - is the challenge's rule, so the code stays`() {
+        val resending = reducer.handleIntent(reducer.codeScreen(resendAfter = 0), MfaIntent.Resend).state
+
+        val update = reducer.handleOutcome(resending, MfaOutcome.SendFailed(MfaError.Network()))
+
+        assertThat(update.state).isInstanceOf(MfaState.CodeEntry::class.java)
+        assertThat(update.effect).isNull()
+    }
+
+    // endregion
+
+    // region secrets
+
+    @Test
+    fun `states, intents, commands and outcomes - never print the number`() {
+        val printed = listOf(
+            reducer.numberScreen(),
+            reducer.submit(reducer.numberScreen()).state,
+            reducer.submit(reducer.numberScreen()).commands.single(),
+            MfaIntent.SubmitNumber(NUMBER, COUNTRY),
+            reducer.codeScreen(),
+            MfaFactor.EnrolledPhone(NUMBER, COUNTRY, MASKED),
+        ).joinToString { it.toString() }
+
+        assertThat(printed).doesNotContain("4155550123")
+    }
+
+    // endregion
+
+    private fun MfaReducer.submit(state: MfaState): MfaUpdate =
+        handleIntent(state, MfaIntent.SubmitNumber(NUMBER, COUNTRY))
+
+    /** The number step, the user having chosen the phone on the list. */
+    private fun MfaReducer.numberScreen(): MfaState {
+        val list = start().state as MfaState.ChooseEnrollment
+        return handleIntent(list, MfaIntent.SelectEnrollment(list.options.first())).state
+    }
+
+    /** The code step, the user having come through the list and the number. */
+    private fun MfaReducer.codeScreen(resendAfter: Int = MfaReducer.RESEND_COOLDOWN_SECONDS): MfaState {
+        val sending = submit(numberScreen()).state
+        val code = handleOutcome(sending, MfaOutcome.EnrollSent(MASKED, canResend = true)).state as MfaState.CodeEntry
+        return code.copy(resend = CodeResend(isOffered = true, secondsLeft = resendAfter))
+    }
+
+    private companion object {
+        const val NUMBER = "+14155550123"
+        const val COUNTRY = "United States"
+        const val MASKED = "+1415*****23"
+    }
+}
