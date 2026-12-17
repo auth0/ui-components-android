@@ -22,8 +22,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.presentation.ui.components.CircularLoader
-import com.auth0.universalcomponents.presentation.ui.flow.HAIRLINE
 import com.auth0.universalcomponents.theme.Auth0Theme
+import com.auth0.universalcomponents.theme.HAIRLINE
 
 private const val LABEL_MAX_LINES = 2
 

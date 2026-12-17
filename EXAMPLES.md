@@ -3,6 +3,8 @@
 This guide provides practical code examples demonstrating how to use the Auth0 Android Universal Components
 SDK in your application.
 
+> **SDK version:** these components are built on **Auth0.Android `5.0.0-beta.6`**, a pre-release.
+
 ## Table of Contents
 
 - [Initialization](#initialization)
@@ -311,7 +313,7 @@ fun MFASettingsScreen() {
 
 ## Embedded Login
 
-> **Note:** Embedded Login is in beta and requires **Auth0.Android `5.0.0-beta.6` or later**, a pre-release that replaces the earlier Auth0.Android 3.x dependency. Your tenant must have Embedded Login enabled for your application, with Email OTP, and optionally Phone (SMS) OTP with a phone provider, a password or a username on the connection you pass in.
+> **Note:** Embedded Login is in beta. It uses the Auth0.Android pre-release named at the top of this guide, which replaces the earlier Auth0.Android 3.x dependency. Your tenant must have Embedded Login enabled for your application, with Email OTP, and optionally Phone (SMS) OTP with a phone provider, a password or a username on the connection you pass in.
 
 ### Display the Embedded Login Screen
 
@@ -493,7 +495,7 @@ EmbeddedSignupScreen(
 )
 ```
 
-When the connection offers a passkey (it needs passkeys enabled on the connection and a custom domain: see **Setup** in [Sign in with a Passkey](#sign-in-with-a-passkey)), a **Create a passkey** screen follows the last code, for the email or phone number just verified. With `EmbeddedLoginPasskey.Hidden`, the default, nothing about passkeys is shown or told to the server, and the account is created with a password or none, as before. Changing it starts the sign-up again. It needs **Auth0.Android `5.0.0-beta.6` or later**.
+When the connection offers a passkey (it needs passkeys enabled on the connection and a custom domain: see **Setup** in [Sign in with a Passkey](#sign-in-with-a-passkey)), a **Create a passkey** screen follows the last code, for the email or phone number just verified. With `EmbeddedLoginPasskey.Hidden`, the default, nothing about passkeys is shown or told to the server, and the account is created with a password or none, as before. Changing it starts the sign-up again.
 
 - **Create a passkey** opens the system sheet (Google Password Manager, or another provider the user has). The passkey the user creates creates the account, and the credentials go to `onAuthenticated`, once, as for a password. The button spins from the tap until the account exists, and the other action is off meanwhile.
 - **Continue without a passkey** creates the account with no credential.
@@ -635,8 +637,6 @@ EmbeddedLoginScreen(
 
 When the connection offers passkeys, `EmbeddedLoginScreen` then adds **Continue with passkey** as the first button under **OR** on the first screen, above the other ways in. With `EmbeddedLoginPasskey.Hidden`, the default, there is no button and the login tells the server nothing about passkeys. Changing it starts the sign-in again. The same setting also lets a sign-up end with a passkey: see [Sign up with a Passkey](#sign-up-with-a-passkey).
 
-
-Passkey sign-in needs **Auth0.Android `5.0.0-beta.6` or later**, which includes PKCE.
 
 - **The passkey says who the user is,** so nothing is typed first. A tap opens the system passkey sheet with the challenge the server offered. The passkey the user picks signs them in, or moves into MFA when the tenant asks for a second factor. Back from MFA shows the first screen again, with the email, phone number or username typed before, if any.
 - **Closing the sheet** changes nothing: the first screen is as it was, an error already on it included. So does a dismissed fingerprint or face prompt that the device reports as "not allowed". The next tap uses the same challenge.
