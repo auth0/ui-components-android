@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import com.auth0.universalcomponents.presentation.ui.components.sheet.sheetControlColors
 import com.auth0.universalcomponents.theme.Auth0Theme
 import com.auth0.universalcomponents.theme.HAIRLINE
 
@@ -21,10 +22,14 @@ private const val GLOW_CENTER_Y = 0.85f
 private const val GLOW_RADIUS = 0.75f
 private const val ERROR_BORDER_ALPHA = 0.18f
 
-/** The white, softly lifted surface behind a field; lifts further when focused. */
+/**
+ * The white, softly lifted surface behind a field; lifts further when focused. On a dark sheet it is the darkest layer,
+ * with an outline that shows, as the usual one would vanish against the sheet.
+ */
 @Composable
 internal fun Modifier.flowSurface(shape: Shape, isFocused: Boolean, isError: Boolean): Modifier {
     val colors = Auth0Theme.colors
+    val onDarkSheet = sheetControlColors()
     val elevation by animateDpAsState(
         targetValue = if (isFocused) Auth0Theme.dimensions.spacingXxs else HAIRLINE,
         label = "surfaceElevation",
@@ -32,13 +37,13 @@ internal fun Modifier.flowSurface(shape: Shape, isFocused: Boolean, isError: Boo
     val border by animateColorAsState(
         targetValue = when {
             isError -> colors.textOnError.copy(alpha = ERROR_BORDER_ALPHA)
-            isFocused -> colors.borderDefault
-            else -> colors.borderSubtle
+            isFocused -> onDarkSheet?.focusedBorder ?: colors.borderDefault
+            else -> onDarkSheet?.border ?: colors.borderSubtle
         },
         label = "surfaceBorder",
     )
     val fill by animateColorAsState(
-        targetValue = if (isError) colors.backgroundErrorSubtle else colors.backgroundLayerTop,
+        targetValue = if (isError) colors.backgroundErrorSubtle else onDarkSheet?.fill ?: colors.backgroundLayerTop,
         label = "surfaceFill",
     )
     return this

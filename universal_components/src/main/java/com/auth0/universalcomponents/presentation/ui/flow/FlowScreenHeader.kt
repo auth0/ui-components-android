@@ -65,7 +65,7 @@ internal fun FlowScreenHeader(
 }
 
 /** The [subtitle], then a space and the "Edit" link; with no [onEdit] or [editLabel] it is the subtitle alone. */
-private fun subtitleWithEdit(
+internal fun subtitleWithEdit(
     subtitle: String,
     fontFeatures: String?,
     editLabel: String?,

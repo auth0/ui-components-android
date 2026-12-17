@@ -384,6 +384,99 @@ class MfaMessagesTest {
     }
 
     @Test
+    fun `set-up list - the heading, the row and its action - default to the resources, and each can be replaced`() {
+        val default = MfaMessages().resolve(resources)
+        val replaced = MfaMessages {
+            authenticatorList {
+                setUpAction = "Add"
+                headers { enroll { title = "Add one" } }
+            }
+            phoneEnrollment { row { title = "Text message" } }
+        }.resolve(resources)
+
+        assertThat(default.authenticatorList.headers.enroll.title)
+            .isEqualTo(default(R.string.auth0_mfa_authenticator_list_headers_enroll_title))
+        assertThat(default.authenticatorList.headers.enroll.description)
+            .isEqualTo(default(R.string.auth0_mfa_authenticator_list_headers_enroll_description))
+        assertThat(default.authenticatorList.setUpAction)
+            .isEqualTo(default(R.string.auth0_mfa_authenticator_list_set_up_action))
+        assertThat(default.phoneEnrollment.row.title)
+            .isEqualTo(default(R.string.auth0_mfa_phone_enrollment_row_title))
+        assertThat(replaced.authenticatorList.headers.enroll.title).isEqualTo("Add one")
+        assertThat(replaced.authenticatorList.headers.enroll.description)
+            .isEqualTo(default(R.string.auth0_mfa_authenticator_list_headers_enroll_description))
+        assertThat(replaced.authenticatorList.setUpAction).isEqualTo("Add")
+        assertThat(replaced.phoneEnrollment.row.title).isEqualTo("Text message")
+        assertThat(replaced.phoneEnrollment.row.description)
+            .isEqualTo(default(R.string.auth0_mfa_phone_enrollment_row_description))
+    }
+
+    @Test
+    fun `phone set-up - nothing set - every word is the string resource's, with the typed number and the seconds filled in`() {
+        val words = MfaMessages().resolve(resources).phoneEnrollment
+
+        assertThat(words.number.title).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_number_title))
+        assertThat(words.number.description).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_number_description))
+        assertThat(words.number.label).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_number_label))
+        assertThat(words.number.continueButton).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_number_continue))
+        assertThat(words.number.invalid).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_number_invalid))
+        assertThat(words.number.tooManyRequests)
+            .isEqualTo(default(R.string.auth0_mfa_phone_enrollment_number_too_many_requests))
+        assertThat(words.noConnection).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_no_connection))
+        assertThat(words.edit).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_edit))
+        assertThat(words.code.title).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_title))
+        assertThat(words.code.description("+14155550123"))
+            .isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_description, "+14155550123"))
+        assertThat(words.code.codeLabel).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_code_label))
+        assertThat(words.code.verifyButton).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_verify_button))
+        assertThat(words.code.wrongCode).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_wrong_code))
+        assertThat(words.code.expiredCode).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_expired_code))
+        assertThat(words.code.tooManyRequests)
+            .isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_too_many_requests))
+        assertThat(words.code.resend.button)
+            .isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_resend_button))
+        assertThat(words.code.resend.cooldown(30))
+            .isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_resend_cooldown, 30))
+    }
+
+    @Test
+    fun `phone set-up - some set - replaces those, the others keep their defaults`() {
+        val words = MfaMessages {
+            phoneEnrollment {
+                edit = "Change"
+                number { title = "Your number" }
+                code {
+                    description = { number -> "Sent to $number" }
+                    resend { cooldown = { seconds -> "In $seconds s" } }
+                }
+            }
+        }.resolve(resources).phoneEnrollment
+
+        assertThat(words.edit).isEqualTo("Change")
+        assertThat(words.number.title).isEqualTo("Your number")
+        assertThat(words.number.label).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_number_label))
+        assertThat(words.code.description("+14155550123")).isEqualTo("Sent to +14155550123")
+        assertThat(words.code.resend.cooldown(9)).isEqualTo("In 9 s")
+        assertThat(words.code.resend.button)
+            .isEqualTo(default(R.string.auth0_mfa_phone_enrollment_code_resend_button))
+        assertThat(words.noConnection).isEqualTo(default(R.string.auth0_mfa_phone_enrollment_no_connection))
+    }
+
+    @Test
+    fun `too many authenticators - has words of its own, which can be replaced`() {
+        val default = MfaMessages().resolve(resources).errors.messageFor(MfaError.TooManyAuthenticators())
+        val replaced = MfaMessages { errors { tooManyAuthenticators { title = "No more" } } }
+            .resolve(resources).errors.messageFor(MfaError.TooManyAuthenticators())
+
+        assertThat(default.title).isEqualTo(default(R.string.auth0_mfa_errors_too_many_authenticators_title))
+        assertThat(default.description)
+            .isEqualTo(default(R.string.auth0_mfa_errors_too_many_authenticators_description))
+        assertThat(replaced.title).isEqualTo("No more")
+        assertThat(replaced.description)
+            .isEqualTo(default(R.string.auth0_mfa_errors_too_many_authenticators_description))
+    }
+
+    @Test
     fun `a word with a percent sign - is read as it is, never formatted`() {
         val sure = mockk<Resources>()
         every { sure.getString(any<Int>()) } returns "100% sure"

@@ -26,6 +26,7 @@ class MfaMessages private constructor(
     internal val emailChallenge: EmailChallenge,
     internal val totpChallenge: TotpChallenge,
     internal val recoveryCodeChallenge: RecoveryCodeChallenge,
+    internal val phoneEnrollment: PhoneEnrollment,
 ) {
 
     /** A title and a description, either of which can be changed. */
@@ -37,17 +38,24 @@ class MfaMessages private constructor(
     class AuthenticatorList internal constructor() {
         internal val headers = Headers()
 
+        /** The word at the end of each row of the list of things to set up, which says that tapping it starts the set-up. */
+        var setUpAction: String? = null
+
         fun headers(configure: Headers.() -> Unit) = headers.configure()
 
         class Headers internal constructor() {
             internal val challenge = Message()
             internal val challengeAdditional = Message()
+            internal val enroll = Message()
 
             /** Above the list in the first round. */
             fun challenge(configure: Message.() -> Unit) = challenge.configure()
 
             /** Above the list when the server asks for one more factor. */
             fun challengeAdditional(configure: Message.() -> Unit) = challengeAdditional.configure()
+
+            /** Above the list of things to set up. */
+            fun enroll(configure: Message.() -> Unit) = enroll.configure()
         }
     }
 
@@ -67,6 +75,7 @@ class MfaMessages private constructor(
         internal val rejected = Message()
         internal val tooManyAttempts = Message()
         internal val noEligibleFactors = Message()
+        internal val tooManyAuthenticators = Message()
         internal val network = Message()
         internal val unexpected = Message()
 
@@ -81,6 +90,8 @@ class MfaMessages private constructor(
         fun tooManyAttempts(configure: Message.() -> Unit) = tooManyAttempts.configure()
 
         fun noEligibleFactors(configure: Message.() -> Unit) = noEligibleFactors.configure()
+
+        fun tooManyAuthenticators(configure: Message.() -> Unit) = tooManyAuthenticators.configure()
 
         fun network(configure: Message.() -> Unit) = network.configure()
 
@@ -290,6 +301,78 @@ class MfaMessages private constructor(
         fun row(configure: Message.() -> Unit) = row.configure()
     }
 
+    /**
+     * Setting a phone up to be sent codes by text: how it looks in the list, the number sheet and the code sheet. The two
+     * sheets share [noConnection] and [edit].
+     */
+    class PhoneEnrollment internal constructor() {
+        internal val row = Message()
+        internal val number = Number()
+        internal val code = Code()
+
+        /** Under the number, or the code, when the last request got no answer. */
+        var noConnection: String? = null
+
+        /** The link after the number on the code sheet, which goes back to change it. */
+        var edit: String? = null
+
+        /** How the thing to set up looks in the list: its name, with what it does under it. */
+        fun row(configure: Message.() -> Unit) = row.configure()
+
+        fun number(configure: Number.() -> Unit) = number.configure()
+
+        fun code(configure: Code.() -> Unit) = code.configure()
+
+        /** The sheet that asks for the number. */
+        class Number internal constructor() {
+            var title: String? = null
+
+            /** The line under the title. */
+            var description: String? = null
+
+            /** The label above the number field. */
+            var label: String? = null
+            var continueButton: String? = null
+
+            /** Under the number field when the number can't work, or the server refused it. */
+            var invalid: String? = null
+
+            /** Under the number field when too many codes were asked for. */
+            var tooManyRequests: String? = null
+        }
+
+        /** The sheet that takes the code that was texted. */
+        class Code internal constructor() {
+            var title: String? = null
+
+            /** The line under the title; takes the number as the user typed it. */
+            var description: ((phoneNumber: String) -> String)? = null
+
+            /** The label above the code boxes. */
+            var codeLabel: String? = null
+            var verifyButton: String? = null
+
+            /** Under the code field after the server refused a code. */
+            var wrongCode: String? = null
+
+            /** Under the code field when the code on show has timed out and another can be sent. */
+            var expiredCode: String? = null
+
+            /** Under the code field when a resend was refused as too many. */
+            var tooManyRequests: String? = null
+            internal val resend = Resend()
+
+            fun resend(configure: Resend.() -> Unit) = resend.configure()
+
+            class Resend internal constructor() {
+                var button: String? = null
+
+                /** Takes the seconds left until Resend opens. */
+                var cooldown: ((seconds: Int) -> String)? = null
+            }
+        }
+    }
+
     companion object {
 
         /**
@@ -311,6 +394,7 @@ class MfaMessages private constructor(
         private val emailChallenge = EmailChallenge()
         private val totpChallenge = TotpChallenge()
         private val recoveryCodeChallenge = RecoveryCodeChallenge()
+        private val phoneEnrollment = PhoneEnrollment()
 
         fun authenticatorList(configure: AuthenticatorList.() -> Unit) = authenticatorList.configure()
 
@@ -328,6 +412,8 @@ class MfaMessages private constructor(
 
         fun recoveryCodeChallenge(configure: RecoveryCodeChallenge.() -> Unit) = recoveryCodeChallenge.configure()
 
+        fun phoneEnrollment(configure: PhoneEnrollment.() -> Unit) = phoneEnrollment.configure()
+
         internal fun build() = MfaMessages(
             authenticatorList,
             loading,
@@ -337,6 +423,7 @@ class MfaMessages private constructor(
             emailChallenge,
             totpChallenge,
             recoveryCodeChallenge,
+            phoneEnrollment,
         )
     }
 }

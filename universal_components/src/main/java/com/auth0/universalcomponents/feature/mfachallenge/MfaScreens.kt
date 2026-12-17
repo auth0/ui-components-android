@@ -22,6 +22,7 @@ internal typealias MfaScreen<Model> = @Composable (model: Model, messages: Resol
  */
 class MfaScreens private constructor(
     internal val authenticatorList: MfaScreen<AuthenticatorListModel>?,
+    internal val phoneEnrollment: MfaScreen<PhoneEnrollmentModel>?,
     internal val error: MfaScreen<ErrorModel>?,
     internal val factors: Map<MfaFactorId, MfaScreen<MfaFactorModel>>,
 ) {
@@ -34,12 +35,18 @@ class MfaScreens private constructor(
 
     class Builder internal constructor() {
         private var authenticatorList: MfaScreen<AuthenticatorListModel>? = null
+        private var phoneEnrollment: MfaScreen<PhoneEnrollmentModel>? = null
         private var error: MfaScreen<ErrorModel>? = null
         private val factors = mutableMapOf<MfaFactorId, MfaScreen<MfaFactorModel>>()
 
         /** The list of factors to pick from. */
         fun authenticatorList(content: @Composable (AuthenticatorListModel, ResolvedMfaMessages) -> Unit) {
             authenticatorList = content
+        }
+
+        /** The number to set a phone up with, drawn as a sheet over the list of things to set up. */
+        fun phoneEnrollment(content: @Composable (PhoneEnrollmentModel, ResolvedMfaMessages) -> Unit) {
+            phoneEnrollment = content
         }
 
         /** MFA ended in an error. */
@@ -65,6 +72,13 @@ class MfaScreens private constructor(
             replace(MfaFactorId.Phone) { model, messages -> if (model is PhoneChallengeModel) content(model, messages) }
         }
 
+        /** Typing the code that was texted to the phone being set up, drawn as a sheet over the list. */
+        fun phoneEnrollmentCode(content: @Composable (PhoneChallengeModel, ResolvedMfaMessages) -> Unit) {
+            replace(MfaFactorId.PhoneEnrollment) { model, messages ->
+                if (model is PhoneChallengeModel) content(model, messages)
+            }
+        }
+
         /** Typing the code that was sent to an email address. */
         fun emailChallenge(content: @Composable (EmailChallengeModel, ResolvedMfaMessages) -> Unit) {
             replace(MfaFactorId.Email) { model, messages -> if (model is EmailChallengeModel) content(model, messages) }
@@ -82,6 +96,6 @@ class MfaScreens private constructor(
             }
         }
 
-        internal fun build() = MfaScreens(authenticatorList, error, factors.toMap())
+        internal fun build() = MfaScreens(authenticatorList, phoneEnrollment, error, factors.toMap())
     }
 }

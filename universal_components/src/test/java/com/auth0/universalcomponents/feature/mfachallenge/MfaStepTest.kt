@@ -56,6 +56,44 @@ class MfaStepTest {
     }
 
     @Test
+    fun `factor id - phone enrollment - is named phone_enrollment, and is not the phone's challenge`() {
+        assertThat(MfaFactorId.PhoneEnrollment.value).isEqualTo("phone_enrollment")
+        assertThat(MfaFactorId("phone_enrollment")).isEqualTo(MfaFactorId.PhoneEnrollment)
+        assertThat(MfaFactorId.PhoneEnrollment).isNotEqualTo(MfaFactorId.Phone)
+    }
+
+    @Test
+    fun `phone enrollment model - built for a test - needs no data, and its actions are safe to call`() {
+        val number = PhoneEnrollmentModel()
+
+        assertThat(number.number).isEmpty()
+        assertThat(number.country).isNull()
+        assertThat(number.isSending).isFalse()
+        assertThat(number.error).isNull()
+        assertThat(number.requestError).isNull()
+        number.submit("+14155550123", "United States")
+        number.switchFactor()
+        number.cancel()
+    }
+
+    @Test
+    fun `phone enrollment model - never writes the number out, so logging or dumping it cannot leak it`() {
+        val number = PhoneEnrollmentModel(number = "+14155550123", country = "United States")
+
+        assertThat(number.toString()).doesNotContain("4155550123")
+        assertThat(MfaStep.PhoneEnrollment(number).toString()).doesNotContain("4155550123")
+    }
+
+    @Test
+    fun `phone challenge model - the shortest form - has no Edit, and never writes the number out`() {
+        val phone = PhoneChallengeModel(phoneNumber = "+14155550123", delivery = PhoneDelivery.Text)
+
+        assertThat(phone.edit).isNull()
+        assertThat(phone.toString()).doesNotContain("4155550123")
+        assertThat(MfaFactorStep(MfaFactorId.PhoneEnrollment, phone).toString()).doesNotContain("4155550123")
+    }
+
+    @Test
     fun `factor id - totp - is named totp, and compares by its value`() {
         assertThat(MfaFactorId.Totp.value).isEqualTo("totp")
         assertThat(MfaFactorId("totp")).isEqualTo(MfaFactorId.Totp)

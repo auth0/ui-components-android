@@ -33,6 +33,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,7 +45,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -206,8 +209,35 @@ private fun SheetBodyLayout(
     footer: (@Composable Auth0BottomSheetScope.() -> Unit)?,
     content: @Composable Auth0BottomSheetScope.() -> Unit,
 ) {
-    val dimensions = Auth0Theme.dimensions
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val focusManager = LocalFocusManager.current
+    // Once a close has begun the sheet is on its way out, so a tap or a key on it would act on a screen about to go.
+    LaunchedEffect(scope.isClosing) { if (scope.isClosing) focusManager.clearFocus() }
+    Box {
+        SheetBody(scope, screenHeight, scrollable, contentSpacing, header, footer, content)
+        if (scope.isClosing) {
+            Box(
+                modifier = Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetBody(
+    scope: Auth0BottomSheetScope,
+    screenHeight: Dp,
+    scrollable: Boolean,
+    contentSpacing: Dp,
+    header: (@Composable Auth0BottomSheetScope.() -> Unit)?,
+    footer: (@Composable Auth0BottomSheetScope.() -> Unit)?,
+    content: @Composable Auth0BottomSheetScope.() -> Unit,
+) {
+    val dimensions = Auth0Theme.dimensions
     Column(
         modifier = Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight(screenHeight)).imePadding(),
     ) {
@@ -280,6 +310,13 @@ internal class Auth0BottomSheetScope(
     private val closeState: Auth0BottomSheetCloseState,
     private val isDismissLocked: () -> Boolean,
 ) {
+    /**
+     * True from the moment a close begins by [dismiss], the close button or an option, until the sheet is open again. The
+     * body takes no taps and gives up the focus meanwhile, so nothing is started that the close would then drop.
+     */
+    val isClosing: Boolean
+        get() = closeState.isClosing
+
     /** True while the keyboard is up. */
     @OptIn(ExperimentalLayoutApi::class)
     @Composable

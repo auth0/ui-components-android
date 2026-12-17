@@ -26,11 +26,15 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auth0.universalcomponents.presentation.ui.components.sheet.sheetControlColors
 import com.auth0.universalcomponents.theme.Auth0Theme
 import com.auth0.universalcomponents.utils.toAsciiDigits
 
 private const val ERROR_FILL_ALPHA = 0.5f
 private const val ERROR_EDGE_ALPHA = 0.18f
+
+/** A box is this much as wide as it is tall: the challenge's. */
+internal const val DEFAULT_BOX_ASPECT_RATIO = 0.85f
 
 @Composable
 internal fun OTPInputField(
@@ -40,6 +44,7 @@ internal fun OTPInputField(
     onValueChange: (String) -> Unit,
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
+    boxAspectRatio: Float = DEFAULT_BOX_ASPECT_RATIO,
 ) {
     val dimensions = Auth0Theme.dimensions
 
@@ -63,7 +68,8 @@ internal fun OTPInputField(
                         value = value.getOrNull(index)?.toString() ?: "",
                         isError = isError,
                         isFocused = value.length == index,
-                        modifier = Modifier.weight(1f)
+                        aspectRatio = boxAspectRatio,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -80,29 +86,32 @@ private fun OTPBox(
     modifier: Modifier = Modifier,
     value: String,
     isError: Boolean,
-    isFocused: Boolean = false
+    aspectRatio: Float,
+    isFocused: Boolean = false,
 ) {
     val colors = Auth0Theme.colors
     val typography = Auth0Theme.typography
     val shapes = Auth0Theme.shapes
 
     val errorEdge = colors.textOnError.copy(alpha = ERROR_EDGE_ALPHA)
+    val onDarkSheet = sheetControlColors()
 
     val backgroundColor = when {
         isError -> colors.backgroundError.copy(alpha = ERROR_FILL_ALPHA).compositeOver(colors.backgroundLayerTop)
-        else -> colors.backgroundLayerMedium
+        else -> onDarkSheet?.fill ?: colors.backgroundLayerMedium
     }
 
     val borderColor = when {
         isError -> errorEdge
-        else -> colors.borderDefault
+        isFocused -> onDarkSheet?.focusedBorder ?: colors.borderDefault
+        else -> onDarkSheet?.border ?: colors.borderDefault
     }
 
     val borderWidth = if (isFocused) 3.dp else 1.dp
 
     Box(
         modifier = modifier
-            .aspectRatio(0.85f)
+            .aspectRatio(aspectRatio)
             .shadow(
                 elevation = if (isError) 1.dp else 0.dp,
                 shape = shapes.medium,
