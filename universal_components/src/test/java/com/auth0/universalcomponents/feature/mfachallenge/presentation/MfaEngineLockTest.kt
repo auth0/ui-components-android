@@ -12,6 +12,7 @@ import com.auth0.universalcomponents.data.embeddedauth.InFlightRequest
 import com.auth0.universalcomponents.data.embeddedauth.sdkException
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
 import com.auth0.universalcomponents.data.embeddedauth.step
+import com.auth0.universalcomponents.data.embeddedauth.verifyOob
 import com.auth0.universalcomponents.feature.mfachallenge.data.repository.MfaRepositoryImpl
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.google.common.truth.Truth.assertThat
@@ -45,8 +46,8 @@ class MfaEngineLockTest {
     @Before
     fun setup() {
         client = mockk()
-        every { client.challengePush(PHONE.index) } returns step(verifyOob())
-        every { client.challengePush(TABLET.index) } returns step(verifyOob())
+        every { client.challengePush(PHONE.index) } returns step(verifyOob(POLL_MS.toInt()))
+        every { client.challengePush(TABLET.index) } returns step(verifyOob(POLL_MS.toInt()))
     }
 
     @After
@@ -236,13 +237,11 @@ class MfaEngineLockTest {
         List::class.java to listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE),
     )
 
-    private fun verifyOob(): NextAction.VerifyOob = sdkInstance(Int::class.java to POLL_MS.toInt())
-
     private fun challengePush(factor: MfaFactor.Push): NextAction.ChallengePush =
         sdkInstance(Int::class.java to factor.index, String::class.java to factor.deviceName)
 
     private fun pending() = sdkException(
-        EmbeddedAuthError.InsufficientAuthorization(listOf(verifyOob()), Reason.AUTHORIZATION_PENDING),
+        EmbeddedAuthError.InsufficientAuthorization(listOf(verifyOob(POLL_MS.toInt())), Reason.AUTHORIZATION_PENDING),
         code = "insufficient_authorization",
     )
 

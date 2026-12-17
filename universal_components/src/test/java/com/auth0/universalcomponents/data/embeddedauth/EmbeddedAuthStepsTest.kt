@@ -123,7 +123,7 @@ class EmbeddedAuthStepsTest {
 
     private fun stillPending(): EmbeddedAuthError =
         EmbeddedAuthError.InsufficientAuthorization(
-            listOf(sdkInstance<NextAction.VerifyOob>(Int::class.java to POLL_MS)),
+            listOf(verifyOob(POLL_MS)),
             Reason.AUTHORIZATION_PENDING,
         )
 
