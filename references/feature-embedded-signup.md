@@ -1,6 +1,6 @@
 # Embedded sign-up guide
 
-Part of the root `AGENTS.md`: its hard rules and the rules for the layers you touch apply here too. This guide covers sign-up only.
+Read when you add or change the sign-up flow, an identifier kind, the password or passkey steps, or how sign-up errors and Back behave.
 
 **Entry.**
 

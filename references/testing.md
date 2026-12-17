@@ -1,0 +1,28 @@
+# Testing (TST)
+
+Read when you write or change a test, or need the exact way to run one.
+
+## Setup
+
+- **Framework:** JUnit 4, MockK, Truth and kotlinx-coroutines-test. Versions are in `gradle/libs.versions.toml`.
+- **Location:** `universal_components/src/test/java/com/auth0/universalcomponents/`, mirroring the main packages. Shared helpers: `TestData.kt`, `data/FakeRequestImpl.kt` and `data/embeddedauth/EmbeddedAuthFakes.kt`.
+- **Run:** the default `./gradlew :universal_components:test` suite is JVM unit tests and needs no credentials. One class: `./gradlew :universal_components:testDebugUnitTest --tests "<fully.qualified.TestClass>"`. CI defines no other test tier. UI and flow changes are also run on a device through the sample app ([commands.md](commands.md)).
+- **Coverage:** no coverage tool runs; the JaCoCo step in `test.yml` is commented out.
+
+## Rules
+
+- **TST-1. The test stack is plain JVM unit tests** in `universal_components/src/test/`, with JUnit 4, MockK, Truth (`assertThat`) and kotlinx-coroutines-test. There is no Robolectric, Compose UI test or `androidTest` source set; don't add them (`STY-3`). `unitTests.returnDefaultValues = true` makes Android stubs return defaults, so mock a static with `mockkStatic` when its behaviour matters (`Log`, `SystemClock`, `TextUtils`, `Base64`). Words are tested with a MockK `Resources` and real `R.string` ids (`MfaMessagesTest`), never by reading `strings.xml`.
+- **TST-2. What gets a test:** every new state, intent, branch, error mapping and retry path; ordering and race cases (a second tap, a late answer, leaving mid-request, cancellation, Back while busy); and a bug fix starts with a test that fails without the fix. There is no coverage gate: this list is the bar.
+- **TST-3. Reducers and step files are tested as plain functions** (`SignupReducerTest`, `SignupPasswordTest`, `SignupPasskeyTest`, `MfaReducerTest`, `MfaStepMapperTest`): no dispatcher and no mocked collaborator. The SDK's `Credentials` is the one `mockk`, because it can't be built by hand.
+- **TST-4. ViewModel and engine tests.**
+  - ViewModel tests set `Dispatchers.setMain(StandardTestDispatcher())` in `@Before`, and `resetMain()` plus `clearAllMocks()` in `@After`; each sets this up itself. Engine tests (`MfaEngineTest`, `MfaEngineLockTest`) don't touch Main: they pass a scope.
+  - Use `runTest` with `advanceUntilIdle`, `advanceTimeBy` and `runCurrent`. The repository interface is a MockK mock, and the reducer or engine is real. `CompletableDeferred` or `InFlightRequest` holds an answer "in flight". Collect effects and events in `backgroundScope` with `UnconfinedTestDispatcher(testScheduler)` when the first must be seen at once.
+  - Undo `mockkObject` and `mockkStatic` in `@After` (`unmockkAll()` or `unmockkStatic`): `clearAllMocks()` doesn't, and all tests share one JVM.
+  - Don't call `Auth0UniversalComponents.initialize` in a test: it can run once per process. Stub the object with `mockkObject` and `every`, and reset a process-wide singleton in `@After` through its `@VisibleForTesting` hook (`TokenManager.setInstance(null)`).
+- **TST-5. Repository tests use a real `EmbeddedAuthSteps` around a MockK `EmbeddedAuthClient`.** Build SDK objects with the helpers in `test/.../data/embeddedauth/EmbeddedAuthFakes.kt` (`step`, `failingWith`, `sdkException`, `InFlightRequest`, `sdkInstance` and the offer and policy builders), which sit on My Account's `data/FakeRequestImpl.kt`. `sdkInstance` finds SDK constructors by reflection, so an Auth0.Android bump can break it at run time, not compile time: a bump runs the whole suite and fixes `sdkInstance` calls in the same PR. Extend these helpers rather than writing new ones.
+- **TST-6. Test retries against a session that is really gone.** The SDK ends the session on every failure except a continuation (`InsufficientAuthorization`), a network error or a 5xx; on those it keeps its copy, though the server may have dropped its own. The last step is the exception: once the server issues the code, the SDK has already cleared its session, so a network error or 5xx on the token exchange ends the flow. A mocked `EmbeddedAuthClient` can't show this, so test the mapping and say so. A retry test shows the retry still works then: it opens a new session or ends the flow as designed. See `EmbeddedSignupRepositoryImplTest` ("a session that ended") and `EmbeddedLoginRepositoryImplTest` ("sessions", "retrying a step"). Each repository test builds the lost session by hand.
+- **TST-7. Never wait for real time.** Countdowns use a virtual clock (`kotlin.time.TestTimeSource`, or the private `VirtualTimeSource` in `SignupViewModelTest` and `LoginFlowViewModelTest`); coroutine delays use the test scheduler. No `Thread.sleep`, and no real `delay` without virtual time.
+- **TST-8. Every new secret or personal field gets a `toString` test** (`SEC-2`), named with "never prints", "never printed", "never written out" or "never writes … out", so `grep -rnE 'never (print|writ)' universal_components/src/test` finds them all.
+- **TST-9. Public growth gets a compatibility test** (`API-3`): older constructor forms still compile and keep their defaults.
+- **TST-10. Test names and layout.** Names are backticked: `subject - condition - outcome`, or `subject - outcome` when there is no condition, in plain words. Group with `// region` comments in a new test file with more than one theme. Separate arrange, act and assert with blank lines, and keep fixtures in a companion object or a private helper at the bottom. Test files mirror the main package.
+- **TST-11. Never delete or weaken a test to make a change pass.** If behaviour changes on purpose, change the test and say so in the PR.

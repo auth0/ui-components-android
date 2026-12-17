@@ -1,6 +1,6 @@
 # Embedded login (first factor) guide
 
-Part of the root `AGENTS.md`: its hard rules and the rules for the layers you touch apply here too. This guide covers the login's first factor only.
+Read when you add or change the login screens, a first-factor method, or how errors and Back behave in the login.
 
 **Entry.** `EmbeddedLoginScreen`:
 
@@ -78,7 +78,7 @@ fun EmbeddedLoginScreen(
 
 | Where | Back does |
 |---|---|
-| MFA, running | MFA's own Back (the MFA guide, `../mfachallenge/AGENTS.md`) |
+| MFA, running | MFA's own Back ([feature-mfa-challenge.md](feature-mfa-challenge.md)) |
 | MFA, ended on its error screen | Leaves MFA for the first screen |
 | Waiting for the app (`AwaitingApp`) | The first screen |
 | A request in flight on a screen (`isBusy`: Continue, Verify, Resend, a code or password button, the passkey button) | Nothing: it waits for the answer. The top-bar arrow is disabled |

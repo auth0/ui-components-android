@@ -1,6 +1,6 @@
 # Toast guide
 
-Part of the root `AGENTS.md`: its hard rules and the rules for the layers you touch apply here too. This guide covers the one toast only.
+Read when you show a toast or change the toast component.
 
 - **API:**
   - `Auth0Toast(message: String, modifier, style)` is the toast on its own.

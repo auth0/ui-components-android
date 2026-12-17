@@ -1,6 +1,6 @@
 # Theme and design tokens guide
 
-Part of the root `AGENTS.md`: its hard rules and the rules for the layers you touch apply here too. This guide covers the theme and its tokens only.
+Read when you read, add or change a theme token or how a screen applies `Auth0Theme`.
 
 - **Wrapping.** `Auth0Theme(configuration = Auth0ThemeConfiguration.Default, darkTheme: Boolean? = null) { … }` wraps every library screen. Each public screen applies it from its `themeConfiguration` parameter (`UI-8`).
 - **Reading.** Inside it, read tokens with `Auth0Theme.colors`, `.typography`, `.shapes`, `.dimensions`, `.sizes` and `.brand`. Outside it, `LocalAuth0Theme` throws.

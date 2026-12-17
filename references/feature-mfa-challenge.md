@@ -1,6 +1,6 @@
 # MFA challenge guide
 
-Part of the root `AGENTS.md`: its hard rules and the rules for the layers you touch apply here too. This guide covers the MFA challenge that runs inside the login only.
+Read when you add or change an MFA factor, an MFA screen, the MFA engine or reducer, or how MFA ends.
 
 **Ownership.** MFA runs inside embedded login, on the first factor's session.
 

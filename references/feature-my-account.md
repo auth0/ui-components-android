@@ -1,6 +1,6 @@
 # My Account guide
 
-Part of the root `AGENTS.md`: its hard rules and the rules for the layers you touch apply here too. This guide covers My Account (the older code at the package root: `domain/`, `data/`, `presentation/`, `di/`, `token/`) only.
+Read when you work on My Account (the older code at the package root: `domain/`, `data/`, `presentation/`, `di/`, `token/`), `initialize` or the `TokenProvider`.
 
 **Initialization.** The app calls this once, before any screen:
 
