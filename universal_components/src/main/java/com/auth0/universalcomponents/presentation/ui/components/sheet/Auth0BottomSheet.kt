@@ -123,6 +123,8 @@ internal data class Auth0BottomSheetOption(
  * @param scrollable True to scroll [content] when it is taller than the sheet. Pass false when the content scrolls by
  * itself, such as a `LazyColumn`.
  * @param contentSpacing The gap between the parts of [content]. A sheet of rows and a title sits closer than a form.
+ * @param header Pinned above [content], so a close button and a title stay in reach while [content] scrolls, at large text
+ * sizes or with tall content.
  * @param footer Pinned under the content, above the keyboard, so a button stays in view while the content scrolls.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,6 +136,7 @@ internal fun Auth0BottomSheet(
     isSecure: Boolean = false,
     scrollable: Boolean = true,
     contentSpacing: Dp = Auth0Theme.dimensions.spacingLg,
+    header: (@Composable Auth0BottomSheetScope.() -> Unit)? = null,
     footer: (@Composable Auth0BottomSheetScope.() -> Unit)? = null,
     content: @Composable Auth0BottomSheetScope.() -> Unit,
 ) {
@@ -182,6 +185,7 @@ internal fun Auth0BottomSheet(
             scope = scope,
             scrollable = scrollable,
             contentSpacing = contentSpacing,
+            header = header,
             footer = footer,
             content = content,
         )
@@ -198,6 +202,7 @@ private fun SheetBodyLayout(
     scope: Auth0BottomSheetScope,
     scrollable: Boolean,
     contentSpacing: Dp,
+    header: (@Composable Auth0BottomSheetScope.() -> Unit)?,
     footer: (@Composable Auth0BottomSheetScope.() -> Unit)?,
     content: @Composable Auth0BottomSheetScope.() -> Unit,
 ) {
@@ -206,6 +211,16 @@ private fun SheetBodyLayout(
     Column(
         modifier = Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight(screenHeight)).imePadding(),
     ) {
+        if (header != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = dimensions.spacingLg, end = dimensions.spacingLg),
+                verticalArrangement = Arrangement.spacedBy(contentSpacing),
+            ) {
+                scope.header()
+            }
+        }
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
@@ -214,6 +229,7 @@ private fun SheetBodyLayout(
                 .padding(
                     start = dimensions.spacingLg,
                     end = dimensions.spacingLg,
+                    top = if (header != null) contentSpacing else 0.dp,
                     bottom = if (footer == null) dimensions.spacingLg else 0.dp,
                 ),
             verticalArrangement = Arrangement.spacedBy(contentSpacing),
@@ -247,11 +263,12 @@ internal fun Auth0SheetBody(
     scope: Auth0BottomSheetScope,
     scrollable: Boolean,
     contentSpacing: Dp,
+    header: (@Composable Auth0BottomSheetScope.() -> Unit)? = null,
     footer: (@Composable Auth0BottomSheetScope.() -> Unit)?,
     content: @Composable Auth0BottomSheetScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalOnSheetSurface provides true) {
-        SheetBodyLayout(scope, scrollable, contentSpacing, footer, content)
+        SheetBodyLayout(scope, scrollable, contentSpacing, header, footer, content)
     }
 }
 
