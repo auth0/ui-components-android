@@ -78,6 +78,24 @@ class EnrollmentReducerTest {
     }
 
     @Test
+    fun `number - copied with other spaces, dashes, dots or direction marks - is sent cleaned all the same`() {
+        val noBreakSpace = Char(0x00A0)
+        val narrowNoBreakSpace = Char(0x202F)
+        val nonBreakingHyphen = Char(0x2011)
+        val leftToRightMark = Char(0x200E)
+        listOf(
+            "+1${noBreakSpace}415${noBreakSpace}555${noBreakSpace}0123",
+            "+1${narrowNoBreakSpace}415${narrowNoBreakSpace}555${narrowNoBreakSpace}0123",
+            "$leftToRightMark+1${nonBreakingHyphen}415${nonBreakingHyphen}555${nonBreakingHyphen}0123",
+            "+1.415.555.0123",
+        ).forEach { typed ->
+            val update = reducer.handleIntent(reducer.numberScreen(), MfaIntent.SubmitNumber(typed, COUNTRY))
+
+            assertThat(update.commands).containsExactly(MfaCommand.EnrollPhone(NUMBER))
+        }
+    }
+
+    @Test
     fun `number - a second Continue while it is sending - is ignored`() {
         val sending = reducer.submit(reducer.numberScreen()).state
 
@@ -88,7 +106,7 @@ class EnrollmentReducerTest {
     fun `sent - opens the code step on the server's masked number and sends nothing more`() {
         val sending = reducer.submit(reducer.numberScreen()).state
 
-        val update = reducer.handleOutcome(sending, MfaOutcome.EnrollSent(MASKED, canResend = true))
+        val update = reducer.handleOutcome(sending, MfaOutcome.EnrollSent(MASKED))
 
         val code = update.state as MfaState.CodeEntry
         assertThat(code.factor).isEqualTo(MfaFactor.EnrolledPhone(NUMBER, COUNTRY, MASKED))
@@ -102,7 +120,14 @@ class EnrollmentReducerTest {
     fun `sent - an answer when no number is on its way - is dropped`() {
         val list = reducer.start().state
 
-        assertThat(reducer.handleOutcome(list, MfaOutcome.EnrollSent(MASKED, canResend = true)).state).isEqualTo(list)
+        assertThat(reducer.handleOutcome(list, MfaOutcome.EnrollSent(MASKED)).state).isEqualTo(list)
+    }
+
+    @Test
+    fun `sent - an answer when the code step is not waiting for one - is dropped`() {
+        val code = reducer.codeScreen()
+
+        assertThat(reducer.handleOutcome(code, MfaOutcome.EnrollSent("+1415*****99")).state).isEqualTo(code)
     }
 
     @Test
@@ -264,6 +289,19 @@ class EnrollmentReducerTest {
     }
 
     @Test
+    fun `code - one that has run out - stays on the code step and opens Resend at once`() {
+        val checking = reducer.handleIntent(reducer.codeScreen(), MfaIntent.SubmitCode("123456")).state
+
+        val update = reducer.handleOutcome(checking, MfaOutcome.CodeFailed(MfaError.TokenExpired()))
+
+        val code = update.state as MfaState.CodeEntry
+        assertThat(code.isCodeExpired).isTrue()
+        assertThat(code.phase).isEqualTo(CodePhase.Ready)
+        assertThat(code.resend).isEqualTo(CodeResend(isOffered = true, secondsLeft = 0))
+        assertThat(update.effect).isNull()
+    }
+
+    @Test
     fun `code - not six digits - is not sent`() {
         val code = reducer.codeScreen()
 
@@ -302,7 +340,7 @@ class EnrollmentReducerTest {
         val shown = reducer.codeScreen() as MfaState.CodeEntry
         val resending = shown.copy(phase = CodePhase.Resending, isWrongCode = true)
 
-        val update = reducer.handleOutcome(resending, MfaOutcome.EnrollSent("+1415*****99", canResend = true))
+        val update = reducer.handleOutcome(resending, MfaOutcome.EnrollSent("+1415*****99"))
 
         val code = update.state as MfaState.CodeEntry
         assertThat(code.phase).isEqualTo(CodePhase.Ready)
@@ -385,7 +423,7 @@ class EnrollmentReducerTest {
     /** The code step, the user having come through the list and the number. */
     private fun MfaReducer.codeScreen(resendAfter: Int = MfaReducer.RESEND_COOLDOWN_SECONDS): MfaState {
         val sending = submit(numberScreen()).state
-        val code = handleOutcome(sending, MfaOutcome.EnrollSent(MASKED, canResend = true)).state as MfaState.CodeEntry
+        val code = handleOutcome(sending, MfaOutcome.EnrollSent(MASKED)).state as MfaState.CodeEntry
         return code.copy(resend = CodeResend(isOffered = true, secondsLeft = resendAfter))
     }
 

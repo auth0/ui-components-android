@@ -47,21 +47,18 @@ class MfaRepositoryEnrollmentTest {
     }
 
     @Test
-    fun `enrollPhone - sent by text - to the number the server hides, and another may follow while it offers the phone`() =
-        runTest {
-            every { client.enrollPhone(NUMBER, PhoneDeliveryMethod.TEXT) } returns
-                step(verifyOtp(OtpChannel.SMS), enrollPhone(PhoneDeliveryMethod.TEXT))
+    fun `enrollPhone - sent by text - to the number the server hides`() = runTest {
+        every { client.enrollPhone(NUMBER, PhoneDeliveryMethod.TEXT) } returns
+            step(verifyOtp(OtpChannel.SMS), enrollPhone(PhoneDeliveryMethod.TEXT))
 
-            assertThat(repository.enrollPhone(NUMBER))
-                .isEqualTo(Result.Success(EnrollmentSent.Sent(MASKED, canResend = true)))
-        }
+        assertThat(repository.enrollPhone(NUMBER)).isEqualTo(Result.Success(EnrollmentSent.Sent(MASKED)))
+    }
 
     @Test
-    fun `enrollPhone - sent, with the phone no longer offered - cannot be sent again`() = runTest {
+    fun `enrollPhone - sent, with the phone not offered again - is a send all the same`() = runTest {
         every { client.enrollPhone(NUMBER, PhoneDeliveryMethod.TEXT) } returns step(verifyOtp(OtpChannel.SMS))
 
-        assertThat(repository.enrollPhone(NUMBER))
-            .isEqualTo(Result.Success(EnrollmentSent.Sent(MASKED, canResend = false)))
+        assertThat(repository.enrollPhone(NUMBER)).isEqualTo(Result.Success(EnrollmentSent.Sent(MASKED)))
     }
 
     @Test
@@ -70,7 +67,7 @@ class MfaRepositoryEnrollmentTest {
             step(verifyOtp(OtpChannel.TOTP), verifyOtp(OtpChannel.SMS), enrollPhone(PhoneDeliveryMethod.TEXT))
 
         assertThat(repository.enrollPhone(NUMBER))
-            .isEqualTo(Result.Success(EnrollmentSent.Sent(MASKED, canResend = true)))
+            .isEqualTo(Result.Success(EnrollmentSent.Sent(MASKED)))
     }
 
     @Test
@@ -122,6 +119,13 @@ class MfaRepositoryEnrollmentTest {
 
         every { client.verifyOtp(CODE, OtpType.OOB) } returns step(NextAction.EnrollRecoveryCode)
         assertThat(repository.verifyCode(PHONE, CODE).mfaError()).isInstanceOf(MfaError.Unexpected::class.java)
+    }
+
+    @Test
+    fun `verifyCode - the new phone's code, once the set-up has expired - is an expired code`() = runTest {
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(reason = Reason.ENROLLMENT_EXPIRED)
+
+        assertThat(repository.verifyCode(PHONE, CODE).mfaError()).isInstanceOf(MfaError.TokenExpired::class.java)
     }
 
     @Test

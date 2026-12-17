@@ -9,18 +9,19 @@ Read when you add or change an MFA factor, an MFA screen, the MFA engine or redu
   - It shows `LoginState.Mfa` **before** `engine.start()`, so an ending reached while starting replaces it.
 - The factors come from `toMfaFactors()` (`MfaFactorMapper`), which the login repository calls when the first factor ends in `MfaRequired`.
 - `MfaHost` draws it. A headless app draws it from an `MfaStepStream` (see Customising).
-- Enrollment during login and step-up are not supported. Process death starts the sign-in again.
+- Step-up is not supported, and the sign-in never sets a factor up. Process death starts the sign-in again.
+- Setting a phone up runs on the same engine and reducer (`EnrollmentReducer`, see Setting up a phone). A flow turns it on by giving `MfaReducer` the options to offer; no screen draws it yet.
 
 **The loop** (`MfaContract.kt`):
 
 | Type | Its one job |
 |---|---|
 | `MfaRound` | One round's factors and its list rules: `canSwitch` (more than one factor) and `showsList` |
-| `MfaState` | What to draw: `ChooseFactor`, `SendingChallenge`, `PushWaiting`, `CodeEntry`, `SaveRecoveryCode`, `Failed` |
+| `MfaState` | What to draw: `ChooseFactor`, `SendingChallenge`, `PushWaiting`, `CodeEntry`, `SaveRecoveryCode`, `Failed`, and for a set-up `ChooseEnrollment`, `EnrollNumber` |
 | `PushPhase` / `CodePhase` | What is on its way on a push or code screen: `Waiting`, `Checking`, `Resending` / `Ready`, `Verifying`, `Resending`. Back, "Verify another way" and late answers are decided by phase |
-| `MfaIntent` | What the user did: `SelectFactor`, `ChooseAnotherFactor`, `Back`, `Cancel`, `SubmitCode`, `ConfirmRecoveryCode`, `Resend` |
-| `MfaOutcome` | What the server answered: `PushSent`, `PushPending`, `SignedIn`, `PushRejected`, `AnotherFactor`, `CodeSent`, `CodeRejected`, `CodeFailed`, `RecoveryCodeRotated`, `SendFailed`, `CheckFailed`. Only `MfaEngine` creates these |
-| `MfaCommand` | Work for the engine: `SendPush`, `SendPhoneCode`, `SendEmailCode`, `VerifyCode`, `ConfirmRecoveryCode`, `SchedulePushCheck`, `CheckPush`, `CancelChallengeWork`, `CountDownResend` |
+| `MfaIntent` | What the user did: `SelectFactor`, `ChooseAnotherFactor`, `Back`, `Cancel`, `SubmitCode`, `ConfirmRecoveryCode`, `Resend`, and for a set-up `SelectEnrollment`, `SubmitNumber`, `Edit`, `CloseSheet` |
+| `MfaOutcome` | What the server answered: `PushSent`, `PushPending`, `SignedIn`, `PushRejected`, `AnotherFactor`, `CodeSent`, `CodeRejected`, `CodeFailed`, `RecoveryCodeRotated`, `SendFailed`, `CheckFailed`, and for a set-up `EnrollSent`, `EnrollRefused`. Only `MfaEngine` creates these |
+| `MfaCommand` | Work for the engine: `SendPush`, `SendPhoneCode`, `SendEmailCode`, `VerifyCode`, `ConfirmRecoveryCode`, `SchedulePushCheck`, `CheckPush`, `CancelChallengeWork`, `CountDownResend`, `EnrollPhone` |
 | `MfaEffect` | How MFA ended, once: `Authenticated`, `Restart`, `Failed`. MFA never navigates |
 | `MfaUpdate` | The reducer's answer: the new state, the commands to run in order, and at most one effect |
 | `MfaReducer` | Every rule about what a state does with an intent, an outcome, a wait being over, or the app coming back, in one place, **pure** |
@@ -66,6 +67,15 @@ Read when you add or change an MFA factor, an MFA screen, the MFA engine or redu
 - The new code is the only copy. Back or Cancel on that screen loses it.
 - If the user Cancels while the typed code is being checked, that code is used up and its replacement is dropped.
 - `SEC-7` applies.
+
+**Setting up a phone** (`EnrollmentReducer`, which `MfaReducer` hands the set-up intents and outcomes to):
+
+- The list of what can be set up always comes first, even with one option. `MfaFactorId.PhoneEnrollment` names the set-up on the public side.
+- The reducer checks the number before anything is sent: spaces of any kind, dashes of any kind, dots, brackets and hidden direction marks are dropped, and what is left must be a `+` and 7 to 15 digits, the first not 0. The SDK sends the number as it is, so a number that can't work is never sent.
+- The code step is `CodeEntry` on an `EnrolledPhone`. Resend is always on offer, and an expired code (`enrollment_expired`, read as `TokenExpired`) opens it at once.
+- Back goes one step (the code to the number, the number to the list). Closing the sheet goes straight to the list. Both do nothing while a request is on its way.
+- A number the server refuses, or a limit on texts, keeps the set-up open on the number (on the code, for a resend). A resend whose number is now refused ends it.
+- A first send with no answer keeps the number, so the user may tap again; the send may have reached the server. Any other failure ends the set-up. `MfaError.TooManyAuthenticators` is the one for a user who is at the server's limit of second factors.
 
 **Back and Cancel:**
 

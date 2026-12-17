@@ -42,7 +42,7 @@ class MfaEnrollmentEngineTest {
 
     @Test
     fun `a number - is sent once, and the code step opens on the number the server hides`() = runTest {
-        coEvery { repository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED, canResend = true))
+        coEvery { repository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED))
         val engine = onTheNumber()
 
         engine.onIntent(MfaIntent.SubmitNumber(NUMBER, COUNTRY))
@@ -75,7 +75,7 @@ class MfaEnrollmentEngineTest {
         engine.onIntent(MfaIntent.SubmitNumber(NUMBER, COUNTRY))
         engine.onIntent(MfaIntent.SubmitNumber(NUMBER, COUNTRY))
         runCurrent()
-        answer.complete(Result.Success(EnrollmentSent.Sent(MASKED, canResend = true)))
+        answer.complete(Result.Success(EnrollmentSent.Sent(MASKED)))
         runCurrent()
 
         coVerify(exactly = 1) { repository.enrollPhone(NUMBER) }
@@ -110,7 +110,7 @@ class MfaEnrollmentEngineTest {
     @Test
     fun `the right code - signs in`() = runTest {
         val credentials = mockk<Credentials>()
-        coEvery { repository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED, canResend = true))
+        coEvery { repository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED))
         coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.Verified(credentials))
         val engine = onTheNumber()
         engine.onIntent(MfaIntent.SubmitNumber(NUMBER, COUNTRY))

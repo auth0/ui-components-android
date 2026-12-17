@@ -241,8 +241,8 @@ internal sealed interface MfaOutcome {
      */
     data class CheckFailed(val error: MfaError, val whileInBackground: Boolean = false) : MfaOutcome
 
-    /** The set-up code is out to [maskedNumber]; [canResend] says whether the server still offers it again. */
-    data class EnrollSent(val maskedNumber: String, val canResend: Boolean) : MfaOutcome
+    /** The set-up code is out to [maskedNumber]. */
+    data class EnrollSent(val maskedNumber: String) : MfaOutcome
 
     /** The server refused a send but left the set-up open. */
     data class EnrollRefused(val refusal: EnrollmentRefusal) : MfaOutcome

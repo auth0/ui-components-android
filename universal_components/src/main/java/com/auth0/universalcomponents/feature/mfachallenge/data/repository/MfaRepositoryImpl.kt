@@ -13,7 +13,6 @@ import com.auth0.universalcomponents.data.embeddedauth.StepAnswer
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.mfaError
-import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.toEnrollmentOptions
 import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.toMfaFactors
 import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.ways
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.CodeStatus
@@ -179,7 +178,7 @@ internal class MfaRepositoryImpl(private val steps: EmbeddedAuthSteps) : MfaRepo
                 Reason.INVALID_PHONE -> Result.Success(EnrollmentSent.Refused(EnrollmentRefusal.InvalidPhone))
                 Reason.TOO_MANY_REQUESTS -> Result.Success(EnrollmentSent.Refused(EnrollmentRefusal.TooManyRequests))
                 else -> sent.actions.filterIsInstance<NextAction.VerifyOtp>().firstOrNull { it.channel in PHONE_CHANNELS }
-                    ?.let { Result.Success(EnrollmentSent.Sent(it.identifier.orEmpty(), sent.actions.offersPhone())) }
+                    ?.let { Result.Success(EnrollmentSent.Sent(it.identifier.orEmpty())) }
                     ?: unexpected("A phone was set up without asking for its code")
             }
 
@@ -187,18 +186,17 @@ internal class MfaRepositoryImpl(private val steps: EmbeddedAuthSteps) : MfaRepo
             is StepAnswer.Done -> unexpected("Setting up a phone signed in")
         }
 
-    /** The server sends the enroll actions again after a send, so it still offers a phone while it will send another. */
-    private fun List<NextAction>.offersPhone(): Boolean = toEnrollmentOptions().isNotEmpty()
-
     /**
-     * The code that sets a phone up is checked like a challenge's: it signs the user in or is wrong. Once a first factor
-     * is set up the server can ask for a recovery code next; that answer is unexpected until the recovery code step exists.
+     * The code that sets a phone up is checked like a challenge's: it signs the user in, is wrong, or has run out (the
+     * server then says the set-up expired, and a new code asks for it again). Once a first factor is set up the server can
+     * ask for a recovery code next; that answer is unexpected until the recovery code step exists.
      */
     private suspend fun verifyEnrolledPhone(code: String): Result<CodeStatus, MfaError> =
         when (val verified = steps.run { verifyOtp(code, OtpType.OOB) }) {
             is StepAnswer.Done -> Result.Success(CodeStatus.Verified(verified.value))
             is StepAnswer.Next -> when {
                 verified.reason in INVALID_CODE_REASONS -> Result.Success(CodeStatus.WrongCode)
+                verified.reason == Reason.ENROLLMENT_EXPIRED -> Result.Error(MfaError.TokenExpired())
                 else -> unexpected("A set-up code was answered with ${verified.reason}")
             }
 

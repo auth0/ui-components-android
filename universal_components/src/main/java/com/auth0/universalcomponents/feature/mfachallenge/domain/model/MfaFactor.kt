@@ -111,8 +111,8 @@ internal sealed interface EnrollmentOption {
 /** Where a phone's set-up stands after the server answered a send. */
 internal sealed interface EnrollmentSent {
 
-    /** The code is out to [maskedNumber]; [canResend] says whether the server still offers to send it again. */
-    data class Sent(val maskedNumber: String, val canResend: Boolean) : EnrollmentSent
+    /** The code is out to [maskedNumber]. */
+    data class Sent(val maskedNumber: String) : EnrollmentSent
 
     /** The server refused the send, and the user may try again. */
     data class Refused(val refusal: EnrollmentRefusal) : EnrollmentSent

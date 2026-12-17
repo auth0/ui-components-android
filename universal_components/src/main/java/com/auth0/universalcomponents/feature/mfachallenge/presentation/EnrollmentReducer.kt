@@ -73,11 +73,18 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
             MfaUpdate(state)
         }
 
-    /** The sheet over the list was closed by the user: back to the list, unless a request is on its way. */
+    /**
+     * The sheet over the list was closed by the user. The number and the code are one set-up in one sheet, so closing it
+     * from either goes straight back to the list (two steps from the code, where Back goes one). With a request on its way
+     * it does nothing.
+     */
     private fun closeSheet(state: MfaState): MfaUpdate =
         if (state.isSheetOpen) MfaUpdate(MfaState.ChooseEnrollment(options)) else MfaUpdate(state)
 
-    /** Back never leaves a request half-sent: with one on its way it does nothing. */
+    /**
+     * Back goes one step: from the code to the number, from the number to the list. It never leaves a request half-sent:
+     * with one on its way it does nothing.
+     */
     private fun back(state: MfaState): MfaUpdate = when {
         state is MfaState.ChooseEnrollment -> MfaUpdate(state, effect = MfaEffect.Restart)
         state is MfaState.CodeEntry && state.factor is MfaFactor.EnrolledPhone && state.isSheetOpen ->
@@ -86,9 +93,12 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
         else -> MfaUpdate(state)
     }
 
-    /** The first send opens the code step; a resend replaces what the code step says. */
+    /**
+     * The first send opens the code step; a resend replaces what the code step says. Resend is always on offer: an expired
+     * code needs it, and a send the server won't take comes back as a refusal of its own.
+     */
     private fun enrollSent(state: MfaState, sent: MfaOutcome.EnrollSent): MfaUpdate {
-        val resend = CodeResend(isOffered = sent.canResend, secondsLeft = MfaReducer.RESEND_COOLDOWN_SECONDS)
+        val resend = CodeResend(isOffered = true, secondsLeft = MfaReducer.RESEND_COOLDOWN_SECONDS)
         val countdown = listOf(MfaCommand.CountDownResend)
         return when {
             state is MfaState.EnrollNumber && state.phase == EnrollPhase.Sending -> {
@@ -149,10 +159,16 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
 
     /**
      * A plus and 7 to 15 digits, the first not 0, once the usual separators are dropped; null for anything else. The SDK
-     * sends the number as it is, so this is the one place that decides whether it can work.
+     * sends the number as it is, so this is the one place that decides whether it can work. A number copied from Contacts
+     * or a message can carry spaces of any kind (a no-break space, say), dashes of any kind and hidden direction marks, so
+     * those go too.
      */
     private fun String.toInternationalFormat(): String? =
-        filterNot { it in NUMBER_SEPARATORS }.takeIf { INTERNATIONAL_NUMBER.matches(it) }
+        filterNot { it.isSeparator() }.takeIf { INTERNATIONAL_NUMBER.matches(it) }
+
+    private fun Char.isSeparator(): Boolean =
+        isWhitespace() || this in NUMBER_SEPARATORS || category == CharCategory.DASH_PUNCTUATION ||
+            category == CharCategory.FORMAT
 
     private fun fail(error: MfaError) = MfaUpdate(MfaState.Failed(error), effect = MfaEffect.Failed(error))
 
@@ -167,7 +183,7 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
         get() = this is MfaState.EnrollNumber && phase == EnrollPhase.Sending
 
     private companion object {
-        const val NUMBER_SEPARATORS = " ()-."
+        const val NUMBER_SEPARATORS = "()-."
         val INTERNATIONAL_NUMBER = Regex("^\\+[1-9][0-9]{6,14}\$")
     }
 }

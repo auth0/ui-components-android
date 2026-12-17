@@ -162,7 +162,7 @@ internal class MfaEngine(
                 onOutcome(
                     sent.toOutcome(MfaOutcome::SendFailed) { answer ->
                         when (answer) {
-                            is EnrollmentSent.Sent -> MfaOutcome.EnrollSent(answer.maskedNumber, answer.canResend)
+                            is EnrollmentSent.Sent -> MfaOutcome.EnrollSent(answer.maskedNumber)
                             is EnrollmentSent.Refused -> MfaOutcome.EnrollRefused(answer.refusal)
                         }
                     },
