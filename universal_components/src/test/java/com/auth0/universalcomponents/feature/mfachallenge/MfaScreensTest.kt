@@ -60,6 +60,17 @@ class MfaScreensTest {
     }
 
     @Test
+    fun `phone set-up - the number has its own slot, and the code is the factor of its own id`() {
+        val number = MfaScreens { phoneEnrollment { _, _ -> } }
+        val code = MfaScreens { phoneEnrollmentCode { _, _ -> } }
+
+        assertThat(number.phoneEnrollment).isNotNull()
+        assertThat(number.factors).isEmpty()
+        assertThat(code.phoneEnrollment).isNull()
+        assertThat(code.factors.keys).containsExactly(MfaFactorId.PhoneEnrollment)
+    }
+
+    @Test
     fun `replace - several screens - are all kept`() {
         val screens = MfaScreens {
             authenticatorList { _, _ -> }

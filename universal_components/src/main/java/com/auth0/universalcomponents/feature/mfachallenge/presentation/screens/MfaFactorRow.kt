@@ -30,7 +30,8 @@ private const val LABEL_MAX_LINES = 2
 /**
  * One second factor in the list: its icon, its name and a chevron, on a bordered card; the whole card is the tap
  * target. It grows with large text instead of cutting the name off. While [isBusy] its challenge is going out, so a
- * spinner takes the chevron's place; [enabled] is false while any row is busy.
+ * spinner takes the chevron's place; [enabled] is false while any row is busy. A [trailingText] takes the chevron's place
+ * too, as the "Set up" of the list of things to set up.
  */
 @Composable
 internal fun MfaFactorRow(
@@ -39,6 +40,7 @@ internal fun MfaFactorRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    trailingText: String? = null,
     isBusy: Boolean = false,
     enabled: Boolean = true,
 ) {
@@ -84,6 +86,8 @@ internal fun MfaFactorRow(
         }
         if (isBusy) {
             CircularLoader(modifier = Modifier.size(sizes.iconSmall))
+        } else if (trailingText != null) {
+            Text(text = trailingText, style = Auth0Theme.typography.label, color = colors.foregroundLinkPrimary)
         } else {
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),

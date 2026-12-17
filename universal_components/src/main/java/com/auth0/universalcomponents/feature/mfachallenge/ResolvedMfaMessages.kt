@@ -17,6 +17,7 @@ class ResolvedMfaMessages internal constructor(
     val emailChallenge: EmailChallenge,
     val totpChallenge: TotpChallenge,
     val recoveryCodeChallenge: RecoveryCodeChallenge,
+    val phoneEnrollment: PhoneEnrollment,
 ) {
 
     companion object {
@@ -33,8 +34,12 @@ class ResolvedMfaMessages internal constructor(
 
     class Message internal constructor(val title: String, val description: String)
 
-    class AuthenticatorList internal constructor(val headers: Headers) {
-        class Headers internal constructor(val challenge: Message, val challengeAdditional: Message)
+    class AuthenticatorList internal constructor(val headers: Headers, val setUpAction: String) {
+        class Headers internal constructor(
+            val challenge: Message,
+            val challengeAdditional: Message,
+            val enroll: Message,
+        )
     }
 
     class Loading internal constructor(val accessibilityLabel: String)
@@ -133,4 +138,36 @@ class ResolvedMfaMessages internal constructor(
         val copied: String,
         val copyCode: String,
     )
+
+    /** Setting a phone up, a sheet at a time; [noConnection] and [edit] are shared by both sheets. */
+    class PhoneEnrollment internal constructor(
+        val row: Message,
+        val number: Number,
+        val code: Code,
+        val noConnection: String,
+        val edit: String,
+    ) {
+
+        class Number internal constructor(
+            val title: String,
+            val description: String,
+            val label: String,
+            val continueButton: String,
+            val invalid: String,
+            val tooManyRequests: String,
+        )
+
+        class Code internal constructor(
+            val title: String,
+            val description: (phoneNumber: String) -> String,
+            val codeLabel: String,
+            val verifyButton: String,
+            val wrongCode: String,
+            val expiredCode: String,
+            val tooManyRequests: String,
+            val resend: Resend,
+        ) {
+            class Resend internal constructor(val button: String, val cooldown: (seconds: Int) -> String)
+        }
+    }
 }

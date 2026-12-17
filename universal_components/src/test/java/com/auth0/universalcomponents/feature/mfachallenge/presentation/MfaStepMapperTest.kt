@@ -12,6 +12,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.MfaFactorId
 import com.auth0.universalcomponents.feature.mfachallenge.MfaStep
 import com.auth0.universalcomponents.feature.mfachallenge.PhoneChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.PhoneDelivery
+import com.auth0.universalcomponents.feature.mfachallenge.PhoneEnrollmentError
 import com.auth0.universalcomponents.feature.mfachallenge.PushChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.RecoveryCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.SentCodeChallengeModel
@@ -67,24 +68,115 @@ class MfaStepMapperTest {
     }
 
     @Test
-    fun `set-up - the list and the number - are a loading step until their screens exist`() {
-        listOf(MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone)), MfaState.EnrollNumber()).forEach { state ->
-            assertThat(toStep(state)).isInstanceOf(MfaStep.Loading::class.java)
-        }
+    fun `set-up - the list - is headed Enroll, with a row for each thing to set up, even for one`() {
+        val step = toStep(MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone))) as MfaStep.AuthenticatorList
+
+        assertThat(step.model.header).isEqualTo(AuthenticatorListHeader.Enroll)
+        assertThat(step.model.pendingRowId).isNull()
+        assertThat(step.model.rows).containsExactly(
+            AuthenticatorListModel.Row(
+                id = "phone_enrollment",
+                factor = MfaFactorId.PhoneEnrollment,
+                title = "",
+                icon = R.drawable.ic_mfa_sms,
+            ),
+        )
     }
 
     @Test
-    fun `set-up - the code of the new phone - is a phone code by text under its own factor, with nothing to switch to`() {
-        val phone = MfaFactor.EnrolledPhone("+14155550123", "United States", "+1415*****23")
-        val state = MfaState.CodeEntry(MfaRound(1, listOf(phone)), phone, CodePhase.Ready, RESEND_WAITING)
+    fun `set-up - tapping the row - starts that set-up, and a row that is not on offer does nothing`() {
+        val step = toStep(MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone))) as MfaStep.AuthenticatorList
 
-        val step = toStep(state) as MfaStep.Factor
+        step.model.select("totp")
+        step.model.select("phone_enrollment")
+
+        assertThat(intents).containsExactly(MfaIntent.SelectEnrollment(EnrollmentOption.Phone))
+    }
+
+    @Test
+    fun `set-up - the number - carries what was typed and why it was refused, and Continue sends it`() {
+        val state = MfaState.EnrollNumber(
+            number = "+14155550123",
+            country = "United States",
+            phase = EnrollPhase.Sending,
+            error = NumberError.TooManyRequests,
+            requestError = MfaError.Network(),
+        )
+
+        val model = (toStep(state) as MfaStep.PhoneEnrollment).model
+        model.submit("+14155550123", "United States")
+
+        assertThat(model.number).isEqualTo("+14155550123")
+        assertThat(model.country).isEqualTo("United States")
+        assertThat(model.isSending).isTrue()
+        assertThat(model.error).isEqualTo(PhoneEnrollmentError.TooManyRequests)
+        assertThat(model.requestError).isInstanceOf(MfaError.Network::class.java)
+        assertThat(intents).containsExactly(MfaIntent.SubmitNumber("+14155550123", "United States"))
+    }
+
+    @Test
+    fun `set-up - the number - maps each refusal to its public reason, and none to none`() {
+        fun errorOf(error: NumberError?) =
+            ((toStep(MfaState.EnrollNumber(error = error)) as MfaStep.PhoneEnrollment).model).error
+
+        assertThat(errorOf(NumberError.Invalid)).isEqualTo(PhoneEnrollmentError.InvalidNumber)
+        assertThat(errorOf(NumberError.TooManyRequests)).isEqualTo(PhoneEnrollmentError.TooManyRequests)
+        assertThat(errorOf(null)).isNull()
+    }
+
+    @Test
+    fun `set-up - the number - closing the sheet goes back to the list and Cancel leaves`() {
+        val model = (toStep(MfaState.EnrollNumber()) as MfaStep.PhoneEnrollment).model
+
+        model.switchFactor()
+        model.cancel()
+
+        assertThat(intents).containsExactly(MfaIntent.CloseSheet, MfaIntent.Cancel).inOrder()
+    }
+
+    @Test
+    fun `set-up - the number - is personal data, so the description leaves it out`() {
+        val model = (toStep(MfaState.EnrollNumber(number = "+14155550123")) as MfaStep.PhoneEnrollment).model
+
+        assertThat(model.toString()).doesNotContain("4155550123")
+    }
+
+    @Test
+    fun `set-up - the code of the new phone - is a phone code by text under its own factor, named by the typed number`() {
+        val step = toStep(setUpCode()) as MfaStep.Factor
 
         val model = step.step.model as PhoneChallengeModel
         assertThat(step.step.factor).isEqualTo(MfaFactorId.PhoneEnrollment)
-        assertThat(model.phoneNumber).isEqualTo("+1415*****23")
+        assertThat(model.phoneNumber).isEqualTo("+14155550123")
         assertThat(model.delivery).isEqualTo(PhoneDelivery.Text)
-        assertThat(model.canSwitch).isFalse()
+        assertThat(model.canResend).isTrue()
+        assertThat(model.resendAvailableIn).isEqualTo(42)
+    }
+
+    @Test
+    fun `set-up - the code of the new phone - closing goes back to the list and Edit to the number`() {
+        val model = (toStep(setUpCode()) as MfaStep.Factor).step.model as PhoneChallengeModel
+
+        model.switchFactor()
+        model.edit?.invoke()
+
+        assertThat(model.canSwitch).isTrue()
+        assertThat(intents).containsExactly(MfaIntent.CloseSheet, MfaIntent.Edit).inOrder()
+    }
+
+    @Test
+    fun `set-up - the code of the new phone - is personal data, so the description leaves the number out`() {
+        val model = (toStep(setUpCode()) as MfaStep.Factor).step.model as PhoneChallengeModel
+
+        assertThat(model.toString()).doesNotContain("4155550123")
+    }
+
+    @Test
+    fun `a challenge's code - has no Edit, and still names the number as the server hides it`() {
+        val model = (toStep(codeReady(TWO_WITH_SMS)) as MfaStep.Factor).step.model as PhoneChallengeModel
+
+        assertThat(model.edit).isNull()
+        assertThat(model.phoneNumber).isEqualTo(SMS.maskedNumber)
     }
 
     @Test
@@ -561,6 +653,12 @@ class MfaStepMapperTest {
     }
 
     // endregion
+
+    /** The code of a phone being set up, with 42 seconds left to Resend. */
+    private fun setUpCode(): MfaState.CodeEntry {
+        val phone = MfaFactor.EnrolledPhone("+14155550123", "United States", "+1415*****23")
+        return MfaState.CodeEntry(MfaRound(1, listOf(phone)), phone, CodePhase.Ready, RESEND_WAITING)
+    }
 
     private fun codeReady(round: MfaRound) = MfaState.CodeEntry(
         round = round,

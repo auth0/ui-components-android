@@ -16,9 +16,12 @@ import com.auth0.universalcomponents.feature.mfachallenge.MfaStep
 import com.auth0.universalcomponents.feature.mfachallenge.MfaStepStream
 import com.auth0.universalcomponents.feature.mfachallenge.PhoneChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.PhoneDelivery
+import com.auth0.universalcomponents.feature.mfachallenge.PhoneEnrollmentError
+import com.auth0.universalcomponents.feature.mfachallenge.PhoneEnrollmentModel
 import com.auth0.universalcomponents.feature.mfachallenge.PushChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.RecoveryCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.TotpChallengeModel
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 
 /**
@@ -80,8 +83,20 @@ internal fun MfaState.toMfaStep(onIntent: (MfaIntent) -> Unit, onLeave: () -> Un
             ),
         )
 
-        // The screens of a set-up come with the step that draws them; nothing offers a set-up before that.
-        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> MfaStep.Loading(LoadingModel(cancel))
+        is MfaState.ChooseEnrollment -> MfaStep.AuthenticatorList(enrollmentListModel(state.options, cancel, onIntent))
+
+        is MfaState.EnrollNumber -> MfaStep.PhoneEnrollment(
+            PhoneEnrollmentModel(
+                number = state.number,
+                country = state.country,
+                isSending = state.phase == EnrollPhase.Sending,
+                error = state.error?.toPublic(),
+                requestError = state.requestError,
+                submit = { number, country -> onIntent(MfaIntent.SubmitNumber(number, country)) },
+                switchFactor = { onIntent(MfaIntent.CloseSheet) },
+                cancel = cancel,
+            ),
+        )
 
         is MfaState.Failed -> MfaStep.Error(ErrorModel(state.error, MfaExit.StartOver, leave = onLeave))
     }
@@ -113,7 +128,12 @@ private fun MfaState.CodeEntry.toModel(onIntent: (MfaIntent) -> Unit, cancel: ()
     )
     return when (val factor = factor) {
         is MfaFactor.Phone -> phone(factor.maskedNumber, factor.delivery.toDelivery())
-        is MfaFactor.EnrolledPhone -> phone(factor.maskedNumber, PhoneDelivery.Text)
+        // The code of a set-up names the number as it was typed, and closing its sheet goes back to the list to set up.
+        is MfaFactor.EnrolledPhone -> phone(factor.number, PhoneDelivery.Text).copy(
+            canSwitch = true,
+            switchFactor = { onIntent(MfaIntent.CloseSheet) },
+            edit = { onIntent(MfaIntent.Edit) },
+        )
 
         is MfaFactor.Email -> EmailChallengeModel(
             address = factor.address,
@@ -168,6 +188,43 @@ private fun listModel(
     },
     cancel = cancel,
 )
+
+/** One row per thing the server lets the user set up, with the list shown even for one. */
+internal fun enrollmentListModel(
+    options: List<EnrollmentOption>,
+    cancel: () -> Unit,
+    onIntent: (MfaIntent) -> Unit,
+) = AuthenticatorListModel(
+    header = AuthenticatorListHeader.Enroll,
+    rows = options.map { it.row() },
+    select = { rowId ->
+        options.firstOrNull { it.rowId == rowId }?.let { onIntent(MfaIntent.SelectEnrollment(it)) }
+    },
+    cancel = cancel,
+)
+
+/** The title is blank: the standard list words a row to set up from the messages, as it does the other factors. */
+private fun EnrollmentOption.row() = AuthenticatorListModel.Row(
+    id = rowId,
+    factor = factorId,
+    title = "",
+    icon = when (this) {
+        EnrollmentOption.Phone -> R.drawable.ic_mfa_sms
+    },
+)
+
+private val EnrollmentOption.factorId: MfaFactorId
+    get() = when (this) {
+        EnrollmentOption.Phone -> MfaFactorId.PhoneEnrollment
+    }
+
+private val EnrollmentOption.rowId: String
+    get() = factorId.value
+
+private fun NumberError.toPublic() = when (this) {
+    NumberError.Invalid -> PhoneEnrollmentError.InvalidNumber
+    NumberError.TooManyRequests -> PhoneEnrollmentError.TooManyRequests
+}
 
 private fun MfaFactor.row() = AuthenticatorListModel.Row(
     id = rowId,

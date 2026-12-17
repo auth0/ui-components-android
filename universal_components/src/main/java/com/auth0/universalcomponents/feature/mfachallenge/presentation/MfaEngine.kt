@@ -72,6 +72,20 @@ internal class MfaEngine(
     /** True while the app is in the background; only the main thread reads or sets it. */
     private var isInBackground = false
 
+    /** True while a set-up sheet is on screen: a sign-in then waits for it to close, as it is a sheet that slides away. */
+    private var isSheetShown = false
+
+    /**
+     * The sign-in held back until the sheet is closed. Plain memory: it lives as long as this engine, which the view model
+     * keeps, and is never written to a saved state or to the log.
+     */
+    private var pendingAuthenticated: MfaEffect.Authenticated? = null
+
+    private val _isFinishing = MutableStateFlow(false)
+
+    /** True from the moment the sign-in is held until it is handed on: the sheet closes, with its spinner still turning. */
+    val isFinishing: StateFlow<Boolean> = _isFinishing.asStateFlow()
+
     /** Set by the first [start]; the step alone can't tell, since the list looks the same before and after. */
     private var isStarted = false
 
@@ -82,7 +96,10 @@ internal class MfaEngine(
         applyUpdate(initialUpdate)
     }
 
-    fun onIntent(intent: MfaIntent) = applyUpdate(reducer.handleIntent(_state.value, intent))
+    fun onIntent(intent: MfaIntent) {
+        if (_isFinishing.value) return
+        applyUpdate(reducer.handleIntent(_state.value, intent))
+    }
 
     /** System back or the top-bar arrow; MFA decides what it means on the screen on show. */
     fun back() = onIntent(MfaIntent.Back)
@@ -105,6 +122,19 @@ internal class MfaEngine(
         applyUpdate(reducer.handleAppForegrounded(_state.value))
     }
 
+    /**
+     * Told by the screen that draws a set-up sheet when it comes and goes. While one is on screen, a sign-in is held until
+     * [onSheetClosed], so the sheet slides away first; with none (a screen of the app's own, or no screen at all) it is
+     * handed on at once. A sheet that goes while one is held, a rotation say, hands it on there and then.
+     */
+    fun onSheetShown(isShown: Boolean) {
+        isSheetShown = isShown
+        if (!isShown) deliverPending()
+    }
+
+    /** Told when the sheet has slid away: the held sign-in is handed on, once. */
+    fun onSheetClosed() = deliverPending()
+
     /** False once MFA has ended, one way or another; the host then owns what is left on screen. */
     val isRunning: Boolean
         get() = job.isActive
@@ -114,19 +144,43 @@ internal class MfaEngine(
      * for the next visit rather than starting this one again. Nothing is left to clean up: the waits and the countdown
      * are cancelled with the job, and a call already on its way can't be recalled but its answer is dropped.
      */
-    fun stop() = job.cancel()
+    fun stop() {
+        pendingAuthenticated = null
+        job.cancel()
+    }
 
     private fun onOutcome(outcome: MfaOutcome) = applyUpdate(reducer.handleOutcome(_state.value, outcome))
 
     /** An effect means MFA is over, so the engine stops itself once it has told the host; no timer outlives it. */
     private fun applyUpdate(update: MfaUpdate) {
-        if (!job.isActive) return
+        if (!job.isActive || pendingAuthenticated != null) return
         _state.value = update.state
         update.commands.forEach(::runCommand)
         update.effect?.let { effect ->
-            stop()
-            onEffect(effect)
+            if (effect is MfaEffect.Authenticated && isSheetShown) holdUntilSheetCloses(effect) else finish(effect)
         }
+    }
+
+    private fun finish(effect: MfaEffect) {
+        stop()
+        onEffect(effect)
+    }
+
+    /** The sheet closes first. If the screen never says it has, a moment later the sign-in goes on without it. */
+    private fun holdUntilSheetCloses(effect: MfaEffect.Authenticated) {
+        pendingAuthenticated = effect
+        _isFinishing.value = true
+        scope.launch {
+            delay(SHEET_CLOSE_TIMEOUT_MILLIS)
+            deliverPending()
+        }
+    }
+
+    /** Hands on the held sign-in, once, whichever of the sheet and the timeout comes first. */
+    private fun deliverPending() {
+        val effect = pendingAuthenticated ?: return
+        pendingAuthenticated = null
+        if (job.isActive) finish(effect)
     }
 
     private fun runCommand(command: MfaCommand) {
@@ -267,5 +321,6 @@ internal class MfaEngine(
         const val TAG = "MfaEngine"
         const val ONE_SECOND_MILLIS = 1_000L
         const val HALF_SECOND_MILLIS = 500L
+        const val SHEET_CLOSE_TIMEOUT_MILLIS = 1_000L
     }
 }

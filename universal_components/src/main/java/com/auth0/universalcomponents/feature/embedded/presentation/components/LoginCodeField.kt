@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import com.auth0.universalcomponents.presentation.ui.components.DEFAULT_BOX_ASPECT_RATIO
 import com.auth0.universalcomponents.presentation.ui.components.OTPInputField
 import com.auth0.universalcomponents.theme.Auth0Theme
 
@@ -14,8 +15,9 @@ internal const val CODE_LENGTH = 6
 
 /**
  * The library's boxed code input; keeps digits only (the boxes turn other scripts' digits into 0-9) and takes focus when
- * it first appears. Its boxes grow with the width, so it's held to [length] phone-sized boxes; otherwise they balloon in
- * landscape. [modifier] goes to the boxes, for the semantics a screen adds.
+ * it first appears, unless [requestFocusOnAppear] is false. Its boxes grow with the width, so it's held to [length]
+ * phone-sized boxes; otherwise they balloon in landscape. [boxAspectRatio] is a box's width over its height. [modifier]
+ * goes to the boxes, for the semantics a screen adds.
  */
 @Composable
 internal fun LoginCodeField(
@@ -24,9 +26,11 @@ internal fun LoginCodeField(
     isError: Boolean = false,
     length: Int = CODE_LENGTH,
     modifier: Modifier = Modifier,
+    requestFocusOnAppear: Boolean = true,
+    boxAspectRatio: Float = DEFAULT_BOX_ASPECT_RATIO,
 ) {
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) { if (requestFocusOnAppear) focusRequester.requestFocus() }
     val maxWidth = Auth0Theme.sizes.otpFieldWidth * length + Auth0Theme.dimensions.spacingXs * (length - 1)
 
     Box(modifier = Modifier.widthIn(max = maxWidth)) {
@@ -37,6 +41,7 @@ internal fun LoginCodeField(
             onValueChange = { onCodeChange(it.take(length)) },
             focusRequester = focusRequester,
             modifier = modifier,
+            boxAspectRatio = boxAspectRatio,
         )
     }
 }
