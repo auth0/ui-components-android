@@ -70,7 +70,9 @@ internal fun SignupError.text(): String = stringResource(
             SignupKind.Phone -> R.string.embedded_signup_error_identifier_rejected_phone
         }
         // The account may exist when the tenant asked for more, but the words say the same as for a sign-up that ended.
-        SignupError.Ended, SignupError.MoreStepsRequired -> R.string.embedded_signup_error_ended
+        // A set-up with no MFA to run it on (a repository that has none) ends like a sign-up that wanted more.
+        SignupError.Ended, SignupError.MoreStepsRequired, is SignupError.SetUpRequired ->
+            R.string.embedded_signup_error_ended
         SignupError.ConnectionMissing -> R.string.embedded_login_error_connection_missing
         SignupError.Unavailable -> R.string.embedded_signup_unavailable_message
         SignupError.Network -> R.string.embedded_login_error_network

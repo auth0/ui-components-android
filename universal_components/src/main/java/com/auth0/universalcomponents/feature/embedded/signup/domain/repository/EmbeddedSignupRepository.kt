@@ -10,6 +10,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupOpened
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
+import com.auth0.universalcomponents.feature.mfachallenge.domain.repository.MfaRepository
 
 /**
  * The only way a sign-up talks to Auth0. One instance per sign-up, because the SDK keeps a session of its own, which
@@ -51,13 +52,18 @@ internal interface EmbeddedSignupRepository {
         delivery: PhoneDeliveryMethod?,
     ): Result<SignupChallenge, SignupFailure>
 
-    /** Checks a code the user received. A wrong one fails with [SignupError.InvalidCode] and keeps the session. */
+    /**
+     * Checks a code the user received. A wrong one fails with [SignupError.InvalidCode] and keeps the session. Fails with
+     * [SignupError.SetUpRequired] when the identifier already has an account that the tenant will not sign in until it
+     * has a second factor, and the answer asks for one to be set up.
+     */
     suspend fun verify(code: String): Result<SignupProgress, SignupFailure>
 
     /**
      * Creates the account once every required identifier is verified, with [password] when the server takes one; null
      * sends none. A password the connection's policy refuses fails with [SignupError.InvalidPassword] and keeps the
-     * session. Fails with [SignupError.MoreStepsRequired] when the tenant wants more than a sign-up gives.
+     * session. Fails with [SignupError.SetUpRequired] when the tenant asks for a second factor to be set up, and with
+     * [SignupError.MoreStepsRequired] when it wants anything else a sign-up doesn't give.
      */
     suspend fun createAccount(password: String? = null): Result<Credentials, SignupFailure>
 
@@ -65,9 +71,15 @@ internal interface EmbeddedSignupRepository {
      * Creates the account with the passkey the system sheet returned for the offer ([registrationJson]); a passkey
      * replaces the password, so none is sent. The server refusing it fails with [SignupError.PasskeyRejected], which
      * carries its new offer; the SDK refusing it before sending anything fails with [SignupError.PasskeyNotCreated].
-     * Both keep the session. Fails with [SignupError.MoreStepsRequired] when the tenant wants more than a sign-up gives.
+     * Both keep the session. Fails with [SignupError.SetUpRequired] or [SignupError.MoreStepsRequired] as [createAccount] does.
      * A lost connection ([SignupError.Network]) is not to be sent again: the server may have used the offer's challenge,
      * and the SDK clears its session before it asks for the tokens.
      */
     suspend fun createAccountWithPasskey(registrationJson: String): Result<Credentials, SignupFailure>
+
+    /**
+     * The second factor on this sign-up's own session, for a new account that [SignupError.SetUpRequired] says must set
+     * one up. Null when there is none to hand over.
+     */
+    fun mfaRepository(): MfaRepository? = null
 }

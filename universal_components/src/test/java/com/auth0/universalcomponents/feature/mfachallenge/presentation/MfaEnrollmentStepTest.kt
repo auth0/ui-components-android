@@ -5,6 +5,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.MfaFactorId
 import com.auth0.universalcomponents.feature.mfachallenge.MfaScreens
 import com.auth0.universalcomponents.feature.mfachallenge.MfaStep
+import com.auth0.universalcomponents.feature.mfachallenge.RecoveryCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.SetUpSheet
@@ -23,6 +24,7 @@ class MfaEnrollmentStepTest {
     private val list = MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone))
     private val number = MfaState.EnrollNumber()
     private val code = MfaState.CodeEntry(MfaRound(1, listOf(phone)), phone, CodePhase.Ready, CodeResend(true, 30))
+    private val save = MfaState.SaveRecoveryCode(code.round, NEW_CODE, isSetUp = true)
 
     @Test
     fun `standard screens - the list, the number and the code - are one list, with the sheet over it from the number on`() {
@@ -74,7 +76,7 @@ class MfaEnrollmentStepTest {
     }
 
     @Test
-    fun `the sheet - closing it - is the step's own switch to the list, and it is busy only while a request is on its way`() {
+    fun `the sheet - closing it - is the step's own switch to the list, and it is locked only while a number is sent or a code is checked`() {
         val screens = MfaScreens()
 
         val sending = MfaState.EnrollNumber(phase = EnrollPhase.Sending).step().onSetUpList(screens)?.sheet
@@ -84,15 +86,55 @@ class MfaEnrollmentStepTest {
         idle?.close?.invoke()
         code.step().onSetUpList(screens)?.sheet?.close?.invoke()
 
-        assertThat(sending?.isBusy).isTrue()
-        assertThat(idle?.isBusy).isFalse()
-        assertThat(verifying?.isBusy).isTrue()
-        assertThat(resending?.isBusy).isTrue()
+        assertThat(sending?.isLocked).isTrue()
+        assertThat(idle?.isLocked).isFalse()
+        assertThat(verifying?.isLocked).isTrue()
+        // A code that is sent again can still be left: its answer is dropped when it comes.
+        assertThat(resending?.isLocked).isFalse()
         assertThat(intents).containsExactly(MfaIntent.CloseSheet, MfaIntent.CloseSheet)
+    }
+
+    @Test
+    fun `the recovery code of a set-up - is a factor of its own, with its code to save and the sheet locked`() {
+        val step = save.step()
+
+        val factor = (step as MfaStep.Factor).step
+        val model = factor.model as RecoveryCodeChallengeModel
+        val onSheet = step.onSetUpList(MfaScreens())
+
+        assertThat(factor.factor).isEqualTo(MfaFactorId.RecoveryCodeEnrollment)
+        assertThat(model.newCode).isEqualTo(NEW_CODE)
+        assertThat(onSheet?.sheet).isInstanceOf(SetUpSheet.Recovery::class.java)
+        assertThat(onSheet?.sheet?.isLocked).isTrue()
+        assertThat(onSheet?.list?.header).isEqualTo(AuthenticatorListHeader.Enroll)
+        onSheet?.sheet?.close?.invoke()
+        assertThat(intents).isEmpty()
+    }
+
+    @Test
+    fun `the recovery code of a set-up - drawn by the app - is left to it, and a sign-in's own recovery code is not a set-up`() {
+        val drawn = MfaScreens { recoveryCodeEnrollment { _, _ -> } }
+        val challenge = MfaState.SaveRecoveryCode(MfaRound(2, listOf(PUSH_A)), NEW_CODE).step()
+
+        assertThat(save.step().onSetUpList(drawn)).isNull()
+        assertThat((challenge as MfaStep.Factor).step.factor).isEqualTo(MfaFactorId.RecoveryCode)
+        assertThat(challenge.onSetUpList(MfaScreens())).isNull()
+    }
+
+    @Test
+    fun `the recovery code of a set-up - Continue - tells the server, and nothing prints the code`() {
+        val model = (save.step() as MfaStep.Factor).step.model as RecoveryCodeChallengeModel
+
+        model.confirm()
+
+        assertThat(intents).containsExactly(MfaIntent.ConfirmRecoveryCode)
+        assertThat(model.toString()).doesNotContain(NEW_CODE)
+        assertThat(save.toString()).doesNotContain(NEW_CODE)
     }
 
     private companion object {
         val PUSH_A = MfaFactor.Push(0, "Jane's phone")
         val PUSH_B = MfaFactor.Push(1, "Jane's tablet")
+        const val NEW_CODE = "ABCD-EFGH-IJKL"
     }
 }

@@ -28,7 +28,8 @@ internal interface MfaRepository {
     /**
      * Sends the code the user typed for [factor]: the one that went out to its phone or email, or the one its app shows,
      * which needs no sending. A right recovery code is used up, so it is answered with [CodeStatus.Rotated], never a
-     * sign-in.
+     * sign-in. A right code for a phone being set up may be answered with [CodeStatus.RecoveryCodeNext] instead of a
+     * sign-in: [enrollRecoveryCode] then asks for the code to save.
      */
     suspend fun verifyCode(factor: MfaFactor.Code, code: String): Result<CodeStatus, MfaError>
 
@@ -43,4 +44,10 @@ internal interface MfaRepository {
      * take, too many requests) is an answer, not an error.
      */
     suspend fun enrollPhone(number: String): Result<EnrollmentSent, MfaError>
+
+    /**
+     * Asks for the recovery code the server wants saved once a first factor is set up; the answer is the code, shown once.
+     * A live secret, so it is never logged.
+     */
+    suspend fun enrollRecoveryCode(): Result<String, MfaError>
 }

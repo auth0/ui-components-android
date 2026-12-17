@@ -229,6 +229,13 @@ class EnrollmentReducerTest {
     }
 
     @Test
+    fun `back - while a code is being checked - does nothing`() {
+        val verifying = reducer.verifyingCode()
+
+        assertThat(reducer.handleIntent(verifying, MfaIntent.Back)).isEqualTo(MfaUpdate(verifying))
+    }
+
+    @Test
     fun `edit - from the code - returns to the number as it was typed`() {
         assertThat(reducer.handleIntent(reducer.codeScreen(), MfaIntent.Edit).state)
             .isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY))
@@ -254,17 +261,32 @@ class EnrollmentReducerTest {
     }
 
     @Test
-    fun `close - while a request is on its way, or with no sheet open - does nothing`() {
+    fun `close - while a number or a code is being checked, or with no sheet open - does nothing`() {
         val code = reducer.codeScreen() as MfaState.CodeEntry
         val busy = listOf(
             reducer.submit(reducer.numberScreen()).state,
             code.copy(phase = CodePhase.Verifying),
-            code.copy(phase = CodePhase.Resending),
             reducer.start().state,
         )
 
         busy.forEach { state ->
             assertThat(reducer.handleIntent(state, MfaIntent.CloseSheet)).isEqualTo(MfaUpdate(state))
+        }
+    }
+
+    @Test
+    fun `close - while a code is being sent again - returns to the list, and the answer that comes later is dropped`() {
+        val resending = (reducer.codeScreen() as MfaState.CodeEntry).copy(phase = CodePhase.Resending)
+
+        val list = reducer.handleIntent(resending, MfaIntent.CloseSheet).state
+
+        assertThat(list).isEqualTo(MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone)))
+        listOf(
+            MfaOutcome.EnrollSent(MASKED, canResend = true),
+            MfaOutcome.EnrollRefused(EnrollmentRefusal.TooManyRequests),
+            MfaOutcome.SendFailed(MfaError.Network()),
+        ).forEach { late ->
+            assertThat(reducer.handleOutcome(list, late)).isEqualTo(MfaUpdate(list))
         }
     }
 
@@ -393,6 +415,93 @@ class EnrollmentReducerTest {
 
     // endregion
 
+    // region the recovery code
+
+    @Test
+    fun `recovery code next - while the code is being checked - asks for it and keeps verifying`() {
+        val verifying = (reducer.codeScreen() as MfaState.CodeEntry).copy(phase = CodePhase.Verifying)
+
+        val update = reducer.handleOutcome(verifying, MfaOutcome.RecoveryCodeRequired)
+
+        assertThat(update.state).isEqualTo(verifying)
+        assertThat(update.commands).containsExactly(MfaCommand.StartRecoveryCode)
+    }
+
+    @Test
+    fun `recovery code next - for a screen the user has left - asks for nothing`() {
+        listOf(reducer.codeScreen(), reducer.numberScreen(), reducer.start().state).forEach { state ->
+            assertThat(reducer.handleOutcome(state, MfaOutcome.RecoveryCodeRequired)).isEqualTo(MfaUpdate(state))
+        }
+    }
+
+    @Test
+    fun `recovery code - fetched - is shown to save, in the set-up's sheet`() {
+        val verifying = reducer.verifyingCode()
+
+        val update = reducer.handleOutcome(verifying, MfaOutcome.RecoveryCodeFetched(NEW_CODE))
+
+        assertThat(update.state).isEqualTo(MfaState.SaveRecoveryCode(verifying.round, NEW_CODE, isSetUp = true))
+        assertThat(update.commands).isEmpty()
+        assertThat(update.effect).isNull()
+    }
+
+    @Test
+    fun `recovery code - fetched for a screen the user has left - is dropped`() {
+        listOf(reducer.codeScreen(), reducer.numberScreen()).forEach { state ->
+            val update = reducer.handleOutcome(state, MfaOutcome.RecoveryCodeFetched(NEW_CODE))
+
+            assertThat(update).isEqualTo(MfaUpdate(state))
+        }
+    }
+
+    @Test
+    fun `recovery code - not fetched - ends the set-up, whatever the reason`() {
+        listOf(MfaError.Network(), MfaError.TokenInvalid(), MfaError.Unexpected()).forEach { error ->
+            val update = reducer.handleOutcome(reducer.verifyingCode(), MfaOutcome.RecoveryCodeFetchFailed(error))
+
+            assertThat(update.state).isEqualTo(MfaState.Failed(error))
+            assertThat(update.effect).isEqualTo(MfaEffect.Failed(error))
+        }
+    }
+
+    @Test
+    fun `recovery code - not fetched, for a screen the user has left - is dropped`() {
+        val state = reducer.codeScreen()
+
+        assertThat(reducer.handleOutcome(state, MfaOutcome.RecoveryCodeFetchFailed(MfaError.Network())))
+            .isEqualTo(MfaUpdate(state))
+    }
+
+    @Test
+    fun `recovery code - Back, close and Edit - do nothing, as the code is not gone back from`() {
+        val save = reducer.savingCode()
+
+        listOf(MfaIntent.Back, MfaIntent.CloseSheet, MfaIntent.Edit).forEach { intent ->
+            assertThat(reducer.handleIntent(save, intent)).isEqualTo(MfaUpdate(save))
+        }
+    }
+
+    @Test
+    fun `recovery code - Cancel - leaves, and the code is lost`() {
+        val update = reducer.handleIntent(reducer.savingCode(), MfaIntent.Cancel)
+
+        assertThat(update.effect).isEqualTo(MfaEffect.Restart)
+    }
+
+    @Test
+    fun `recovery code - Continue - tells the server once`() {
+        val save = reducer.savingCode()
+
+        val update = reducer.handleIntent(save, MfaIntent.ConfirmRecoveryCode)
+        val again = reducer.handleIntent(update.state, MfaIntent.ConfirmRecoveryCode)
+
+        assertThat(update.state).isEqualTo(save.copy(isConfirming = true))
+        assertThat(update.commands).containsExactly(MfaCommand.ConfirmRecoveryCode)
+        assertThat(again.commands).isEmpty()
+    }
+
+    // endregion
+
     // region secrets
 
     @Test
@@ -407,6 +516,17 @@ class EnrollmentReducerTest {
         ).joinToString { it.toString() }
 
         assertThat(printed).doesNotContain("4155550123")
+    }
+
+    @Test
+    fun `the new recovery code - is never printed`() {
+        val printed = listOf(
+            reducer.savingCode(),
+            MfaOutcome.RecoveryCodeFetched(NEW_CODE),
+            MfaCommand.StartRecoveryCode,
+        ).joinToString { it.toString() }
+
+        assertThat(printed).doesNotContain(NEW_CODE)
     }
 
     // endregion
@@ -427,9 +547,18 @@ class EnrollmentReducerTest {
         return code.copy(resend = CodeResend(isOffered = true, secondsLeft = resendAfter))
     }
 
+    /** The code step, the typed code on its way to be checked. */
+    private fun MfaReducer.verifyingCode(): MfaState.CodeEntry =
+        (codeScreen() as MfaState.CodeEntry).copy(phase = CodePhase.Verifying)
+
+    /** The recovery code of a set-up, on show to be saved. */
+    private fun MfaReducer.savingCode(): MfaState.SaveRecoveryCode =
+        handleOutcome(verifyingCode(), MfaOutcome.RecoveryCodeFetched(NEW_CODE)).state as MfaState.SaveRecoveryCode
+
     private companion object {
         const val NUMBER = "+14155550123"
         const val COUNTRY = "United States"
         const val MASKED = "+1415*****23"
+        const val NEW_CODE = "ABCD-EFGH-IJKL"
     }
 }

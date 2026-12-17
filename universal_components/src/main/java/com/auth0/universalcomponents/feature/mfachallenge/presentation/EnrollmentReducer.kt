@@ -32,6 +32,11 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
     fun handleOutcome(state: MfaState, outcome: MfaOutcome): MfaUpdate? = when (outcome) {
         is MfaOutcome.EnrollSent -> enrollSent(state, outcome)
         is MfaOutcome.EnrollRefused -> enrollRefused(state, outcome.refusal)
+        MfaOutcome.RecoveryCodeRequired -> recoveryCodeRequired(state)
+        is MfaOutcome.RecoveryCodeFetched -> recoveryCodeFetched(state, outcome.newCode)
+        // Nothing is left to try again on, so any failure ends the set-up, a dropped connection too.
+        is MfaOutcome.RecoveryCodeFetchFailed ->
+            if (state.isVerifyingNewPhone) fail(outcome.error) else MfaUpdate(state)
         // A resend that fails is the challenge's rule; only the first send of a set-up is ours.
         is MfaOutcome.SendFailed -> if (state.isSending) sendFailed(state, outcome.error) else null
         else -> null
@@ -83,7 +88,7 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
 
     /**
      * Back goes one step: from the code to the number, from the number to the list. It never leaves a request half-sent:
-     * with one on its way it does nothing.
+     * with one on its way it does nothing, and the recovery code is not gone back from.
      */
     private fun back(state: MfaState): MfaUpdate = when {
         state is MfaState.ChooseEnrollment -> MfaUpdate(state, effect = MfaEffect.Restart)
@@ -157,6 +162,17 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
         else -> MfaUpdate(state)
     }
 
+    /** The code was accepted, so Continue keeps spinning until the recovery code is here: no screen comes between. */
+    private fun recoveryCodeRequired(state: MfaState): MfaUpdate =
+        if (state.isVerifyingNewPhone) MfaUpdate(state, listOf(MfaCommand.StartRecoveryCode)) else MfaUpdate(state)
+
+    private fun recoveryCodeFetched(state: MfaState, newCode: String): MfaUpdate =
+        if (state is MfaState.CodeEntry && state.isVerifyingNewPhone) {
+            MfaUpdate(MfaState.SaveRecoveryCode(state.round, newCode, isSetUp = true))
+        } else {
+            MfaUpdate(state)
+        }
+
     /**
      * A plus and 7 to 15 digits, the first not 0, once the usual separators are dropped; null for anything else. The SDK
      * sends the number as it is, so this is the one place that decides whether it can work. A number copied from Contacts
@@ -182,21 +198,24 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
     private val MfaState.isSending: Boolean
         get() = this is MfaState.EnrollNumber && phase == EnrollPhase.Sending
 
+    private val MfaState.isVerifyingNewPhone: Boolean
+        get() = this is MfaState.CodeEntry && factor is MfaFactor.EnrolledPhone && phase == CodePhase.Verifying
+
     private companion object {
         const val NUMBER_SEPARATORS = "()-."
         val INTERNATIONAL_NUMBER = Regex("^\\+[1-9][0-9]{6,14}\$")
     }
 }
 
-/** The state belongs to a set-up: its list, its number, or the code of the phone being set up. */
+/** The state belongs to a set-up: its list, its number, the code of the phone being set up, or the recovery code after it. */
 private val MfaState.belongsToSetUp: Boolean
     get() = this is MfaState.ChooseEnrollment || this is MfaState.EnrollNumber ||
-        (this is MfaState.CodeEntry && factor is MfaFactor.EnrolledPhone)
+        (this is MfaState.CodeEntry && factor is MfaFactor.EnrolledPhone) || (this is MfaState.SaveRecoveryCode && isSetUp)
 
-/** A set-up sheet is open and idle: nothing is on its way, so it may be closed or stepped back from. */
+/** A set-up sheet is open and idle: no number or code is being checked, so it may be closed or stepped back from. */
 private val MfaState.isSheetOpen: Boolean
     get() = when (this) {
         is MfaState.EnrollNumber -> phase == EnrollPhase.Ready
-        is MfaState.CodeEntry -> phase == CodePhase.Ready && factor is MfaFactor.EnrolledPhone
+        is MfaState.CodeEntry -> phase != CodePhase.Verifying && factor is MfaFactor.EnrolledPhone
         else -> false
     }

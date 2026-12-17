@@ -147,6 +147,103 @@ class MfaEnrollmentEngineTest {
             assertThat(effects).isEmpty()
         }
 
+    @Test
+    fun `the code, with a recovery code next - keeps verifying, asks for the code once, and shows it to save`() = runTest {
+        val answer = CompletableDeferred<Result<String, MfaError>>()
+        coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.RecoveryCodeNext)
+        coEvery { repository.enrollRecoveryCode() } coAnswers { answer.await() }
+        val engine = onTheCode()
+
+        engine.onIntent(MfaIntent.SubmitCode("123456"))
+        runCurrent()
+
+        // No screen comes between: Continue keeps spinning while the code is fetched, and Back does nothing.
+        assertThat((engine.state.value as MfaState.CodeEntry).phase).isEqualTo(CodePhase.Verifying)
+        engine.onIntent(MfaIntent.Back)
+        answer.complete(Result.Success(NEW_CODE))
+        runCurrent()
+
+        coVerify(exactly = 1) { repository.enrollRecoveryCode() }
+        val save = engine.state.value as MfaState.SaveRecoveryCode
+        assertThat(save.newCode).isEqualTo(NEW_CODE)
+        assertThat(save.isSetUp).isTrue()
+        assertThat(effects).isEmpty()
+    }
+
+    @Test
+    fun `the saved recovery code - signs in once the server is told`() = runTest {
+        val credentials = mockk<Credentials>()
+        coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.RecoveryCodeNext)
+        coEvery { repository.enrollRecoveryCode() } returns Result.Success(NEW_CODE)
+        coEvery { repository.confirmRecoveryCode() } returns Result.Success(CodeStatus.Verified(credentials))
+        val engine = onTheCode()
+        engine.onIntent(MfaIntent.SubmitCode("123456"))
+        runCurrent()
+
+        engine.onIntent(MfaIntent.Back)
+        assertThat(engine.state.value).isInstanceOf(MfaState.SaveRecoveryCode::class.java)
+        assertThat(effects).isEmpty()
+
+        engine.onIntent(MfaIntent.ConfirmRecoveryCode)
+        runCurrent()
+
+        assertThat(effects).containsExactly(MfaEffect.Authenticated(credentials))
+    }
+
+    @Test
+    fun `a lost connection while telling the server - keeps the code on show, to tell it again`() = runTest {
+        val credentials = mockk<Credentials>()
+        coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.RecoveryCodeNext)
+        coEvery { repository.enrollRecoveryCode() } returns Result.Success(NEW_CODE)
+        coEvery { repository.confirmRecoveryCode() } returnsMany listOf(
+            Result.Error(MfaError.Network()),
+            Result.Success(CodeStatus.Verified(credentials)),
+        )
+        val engine = onTheCode()
+        engine.onIntent(MfaIntent.SubmitCode("123456"))
+        runCurrent()
+
+        engine.onIntent(MfaIntent.ConfirmRecoveryCode)
+        runCurrent()
+        val save = engine.state.value as MfaState.SaveRecoveryCode
+        assertThat(save.newCode).isEqualTo(NEW_CODE)
+        assertThat(save.requestError).isInstanceOf(MfaError.Network::class.java)
+
+        engine.onIntent(MfaIntent.ConfirmRecoveryCode)
+        runCurrent()
+
+        assertThat(effects).containsExactly(MfaEffect.Authenticated(credentials))
+    }
+
+    @Test
+    fun `any failure asking for the recovery code - ends the set-up, a lost connection too`() = runTest {
+        listOf(MfaError.Network(), MfaError.TokenInvalid(), MfaError.Unexpected()).forEach { error ->
+            effects.clear()
+            coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.RecoveryCodeNext)
+            coEvery { repository.enrollRecoveryCode() } returns Result.Error(error)
+            val engine = onTheCode()
+
+            engine.onIntent(MfaIntent.SubmitCode("123456"))
+            runCurrent()
+
+            assertThat(engine.state.value).isInstanceOf(MfaState.Failed::class.java)
+            assertThat(effects.single()).isEqualTo(MfaEffect.Failed(error))
+            assertThat(engine.isRunning).isFalse()
+        }
+    }
+
+    @Test
+    fun `the new recovery code - is never written out by the state, the answer or the log line`() = runTest {
+        coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.RecoveryCodeNext)
+        coEvery { repository.enrollRecoveryCode() } returns Result.Success(NEW_CODE)
+        val engine = onTheCode()
+        engine.onIntent(MfaIntent.SubmitCode("123456"))
+        runCurrent()
+
+        val written = listOf(engine.state.value, MfaOutcome.RecoveryCodeFetched(NEW_CODE), MfaCommand.StartRecoveryCode)
+        assertThat(written.joinToString { it.toString() }).doesNotContain(NEW_CODE)
+    }
+
     /** MFA started with a phone to set up, and the phone chosen on the list. */
     private fun TestScope.onTheNumber(): MfaEngine {
         val engine = MfaEngine(
@@ -161,10 +258,20 @@ class MfaEnrollmentEngineTest {
         return engine
     }
 
+    /** The number was sent, so the code step is on show. */
+    private fun TestScope.onTheCode(): MfaEngine {
+        coEvery { repository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED, canResend = true))
+        val engine = onTheNumber()
+        engine.onIntent(MfaIntent.SubmitNumber(NUMBER, COUNTRY))
+        runCurrent()
+        return engine
+    }
+
     private companion object {
         const val NUMBER = "+14155550123"
         const val COUNTRY = "United States"
         const val MASKED = "+1415*****23"
+        const val NEW_CODE = "ABCD-EFGH-IJKL"
         val PHONE = MfaFactor.EnrolledPhone(NUMBER, COUNTRY, MASKED)
     }
 }

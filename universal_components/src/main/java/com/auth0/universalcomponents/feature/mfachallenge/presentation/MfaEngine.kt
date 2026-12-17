@@ -227,6 +227,11 @@ internal class MfaEngine(
                 )
             }
 
+            MfaCommand.StartRecoveryCode -> request {
+                val fetched = repository.enrollRecoveryCode()
+                onOutcome(fetched.toOutcome(MfaOutcome::RecoveryCodeFetchFailed) { MfaOutcome.RecoveryCodeFetched(it) })
+            }
+
             is MfaCommand.SchedulePushCheck -> {
                 pushCheckTimer?.cancel()
                 pushCheckTimer = scope.launch {
@@ -307,6 +312,7 @@ internal class MfaEngine(
         CodeStatus.WrongCode -> MfaOutcome.CodeRejected
         is CodeStatus.AnotherFactor -> MfaOutcome.AnotherFactor(factors)
         is CodeStatus.Rotated -> MfaOutcome.RecoveryCodeRotated(newCode)
+        CodeStatus.RecoveryCodeNext -> MfaOutcome.RecoveryCodeRequired
     }
 
     /** A failure is logged once here, with its cause, so it can be traced in a live app. */

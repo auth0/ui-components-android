@@ -188,8 +188,8 @@ internal class MfaRepositoryImpl(private val steps: EmbeddedAuthSteps) : MfaRepo
 
     /**
      * The code that sets a phone up is checked like a challenge's: it signs the user in, is wrong, or has run out (the
-     * server then says the set-up expired, and a new code asks for it again). Once a first factor is set up the server can
-     * ask for a recovery code next; that answer is unexpected until the recovery code step exists.
+     * server then says the set-up expired, and a new code asks for it again). Once it is right, the server asks for a
+     * recovery code when the user has none, and that is then the only step; otherwise it signs in.
      */
     private suspend fun verifyEnrolledPhone(code: String): Result<CodeStatus, MfaError> =
         when (val verified = steps.run { verifyOtp(code, OtpType.OOB) }) {
@@ -197,10 +197,23 @@ internal class MfaRepositoryImpl(private val steps: EmbeddedAuthSteps) : MfaRepo
             is StepAnswer.Next -> when {
                 verified.reason in INVALID_CODE_REASONS -> Result.Success(CodeStatus.WrongCode)
                 verified.reason == Reason.ENROLLMENT_EXPIRED -> Result.Error(MfaError.TokenExpired())
+                verified.actions.any { it is NextAction.EnrollRecoveryCode } ->
+                    Result.Success(CodeStatus.RecoveryCodeNext)
                 else -> unexpected("A set-up code was answered with ${verified.reason}")
             }
 
             is StepAnswer.Failed -> Result.Error(verified.mfaError)
+        }
+
+    override suspend fun enrollRecoveryCode(): Result<String, MfaError> =
+        when (val fetched = steps.run { enrollRecoveryCode() }) {
+            is StepAnswer.Next ->
+                fetched.actions.firstNotNullOfOrNull { it as? NextAction.ConfirmRecoveryCode }
+                    ?.let { Result.Success(it.newCode) }
+                    ?: unexpected("A recovery code was asked for and none came")
+
+            is StepAnswer.Failed -> Result.Error(fetched.mfaError)
+            is StepAnswer.Done -> unexpected("Asking for a recovery code signed in")
         }
 
     /** The "check the push" step the server offered, with the wait it wants before the next check. */

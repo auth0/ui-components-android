@@ -26,10 +26,14 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupOpened
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.auth0.universalcomponents.feature.embedded.signup.domain.repository.EmbeddedSignupRepository
+import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.toEnrollmentOptions
+import com.auth0.universalcomponents.feature.mfachallenge.data.repository.MfaRepositoryImpl
+import com.auth0.universalcomponents.feature.mfachallenge.domain.repository.MfaRepository
 import com.auth0.universalcomponents.utils.logging.Logger
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -99,6 +103,7 @@ internal class EmbeddedSignupRepositoryImpl(
             // Credentials here mean the identifier already had an account: the server signed that user in.
             is StepAnswer.Done -> Result.Success(SignupProgress.SignedIn(answer.value))
             is StepAnswer.Next -> answer.toSignupFailure()?.let(::failed)
+                ?: answer.setUpFailure()?.let(::failed)
                 ?: Result.Success(
                     SignupProgress.Continue(answer.actions.toSignupMenu(roles.required, offersPasskey).next),
                 )
@@ -112,7 +117,7 @@ internal class EmbeddedSignupRepositoryImpl(
             is StepAnswer.Done -> Result.Success(answer.value)
             // Anything but a failure of its own means the tenant wants more than a sign-up gives (a second factor,
             // say). Sending the confirmation again would get the same answer.
-            is StepAnswer.Next -> failed(answer.toSignupFailure() ?: SignupFailure(SignupError.MoreStepsRequired))
+            is StepAnswer.Next -> failed(answer.toSignupFailure() ?: answer.moreStepsFailure())
             is StepAnswer.Failed -> failed(answer.toSignupFailure())
         }
     }
@@ -131,7 +136,31 @@ internal class EmbeddedSignupRepositoryImpl(
             }
         }
 
+    override fun mfaRepository(): MfaRepository = MfaRepositoryImpl(steps)
+
     // The steps below run under [oneAtATime], held by the public function that called them.
+
+    /**
+     * What an answer with no failure of its own asks for once the account is made: a factor to set up, which MFA runs on
+     * this session, or else more than a sign-up gives.
+     */
+    private fun StepAnswer.Next.moreStepsFailure(): SignupFailure {
+        val options = actions.toEnrollmentOptions()
+        return SignupFailure(
+            if (options.isEmpty()) SignupError.MoreStepsRequired else SignupError.SetUpRequired(options),
+        )
+    }
+
+    /**
+     * A code that is accepted for an account that already exists, and that the tenant will not sign in until it has a second
+     * factor: the answer asks for one to be set up and for nothing a sign-up gives. Null for any other answer, so a
+     * sign-up that goes on never hands over before its account exists.
+     */
+    private fun StepAnswer.Next.setUpFailure(): SignupFailure? {
+        val options = actions.toEnrollmentOptions()
+        val hasNothingElseToDo = actions.toSignupMenu(roles.required, offersPasskey).next is SignupNext.NothingToDo
+        return SignupFailure(SignupError.SetUpRequired(options)).takeIf { options.isNotEmpty() && hasNothingElseToDo }
+    }
 
     /**
      * What the server's "not finished yet" says about a passkey. A refusal comes with the new offer, if it made one;
@@ -139,7 +168,7 @@ internal class EmbeddedSignupRepositoryImpl(
      */
     private fun StepAnswer.Next.toPasskeyFailure(): SignupFailure {
         if (reason != Reason.PASSKEY_REGISTRATION_FAILED) {
-            return toSignupFailure() ?: SignupFailure(SignupError.MoreStepsRequired)
+            return toSignupFailure() ?: moreStepsFailure()
         }
         return SignupFailure(SignupError.PasskeyRejected(actions.toSignupPasskeyOffer(offersPasskey)))
     }
@@ -217,8 +246,15 @@ internal class EmbeddedSignupRepositoryImpl(
         is StepAnswer.Done -> failed(SignupFailure(SignupError.Unknown("A sign-up step ended without a next step")))
     }
 
-    /** Every failure is logged with its cause, and with a [hint] on what to check when there is one, then handed on. */
+    /**
+     * Every failure is logged with its cause, and with a [hint] on what to check when there is one, then handed on. A set-up
+     * to run is no failure: the session carries on in MFA, so it is only noted, and the session is not marked ended.
+     */
     private fun failed(failure: SignupFailure, hint: String? = null): Result.Error<SignupFailure> {
+        if (failure.error is SignupError.SetUpRequired) {
+            Logger.d(TAG, "The account is made; the tenant asks for a second factor to be set up")
+            return Result.Error(failure)
+        }
         Logger.w(TAG, listOfNotNull("Sign-up step failed: ${failure.error}", hint).joinToString(" "), failure.cause)
         // A failure that ends the sign-up took the SDK's session with it; one the user can fix, or retry, did not.
         if (failure.error is SignupError.Fatal) sessionEnded = true
@@ -241,6 +277,10 @@ internal class EmbeddedSignupRepositoryImpl(
         val CAPABILITIES: Set<EmbeddedCapability> = buildSet {
             add(EmbeddedCapability.SIGNUP)
             add(EmbeddedCapability.CONFIRM_SIGNUP)
+            // What a new account may be asked for once it exists: a phone to set up, then a recovery code to save.
+            add(EmbeddedCapability.ENROLL_PHONE)
+            add(EmbeddedCapability.ENROLL_RECOVERY_CODE)
+            add(EmbeddedCapability.CONFIRM_RECOVERY_CODE)
             SignupKind.entries.forEach { addAll(it.capabilities) }
         }
     }

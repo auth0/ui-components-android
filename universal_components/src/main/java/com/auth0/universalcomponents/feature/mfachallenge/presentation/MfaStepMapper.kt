@@ -71,7 +71,7 @@ internal fun MfaState.toMfaStep(onIntent: (MfaIntent) -> Unit, onLeave: () -> Un
         // The new code on show: nothing to switch to, so that tap does nothing; Cancel leaves, and the code is lost.
         is MfaState.SaveRecoveryCode -> MfaStep.Factor(
             MfaFactorStep(
-                factor = MfaFactorId.RecoveryCode,
+                factor = if (state.isSetUp) MfaFactorId.RecoveryCodeEnrollment else MfaFactorId.RecoveryCode,
                 round = state.round.number,
                 model = RecoveryCodeChallengeModel(
                     newCode = state.newCode,

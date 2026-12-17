@@ -3,7 +3,9 @@ package com.auth0.universalcomponents.feature.mfachallenge.presentation.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +36,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.MfaStep
 import com.auth0.universalcomponents.feature.mfachallenge.PhoneChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.PhoneEnrollmentError
 import com.auth0.universalcomponents.feature.mfachallenge.PhoneEnrollmentModel
+import com.auth0.universalcomponents.feature.mfachallenge.RecoveryCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.ResolvedMfaMessages
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.enrollmentListModel
@@ -54,23 +57,29 @@ import com.auth0.universalcomponents.utils.toAsciiDigits
 /** What the standard screens draw for a step of setting up: the [list], and over it the [sheet] when it is open. */
 internal class SetUpOnList(val list: AuthenticatorListModel, val sheet: SetUpSheet?)
 
-/** The step in the sheet: the number, or the code that was texted to it. */
+/** The step in the sheet: the number, the code that was texted to it, or the recovery code to save. */
 internal sealed interface SetUpSheet {
 
     /** What the sheet's close button, a swipe down, a tap outside and Back do: back to the list. */
     val close: () -> Unit
 
-    /** A request is on its way, so the sheet can't be closed. */
-    val isBusy: Boolean
+    /** The sheet can't be closed: a request is on its way, or the step can't be left. */
+    val isLocked: Boolean
 
     class Number(val model: PhoneEnrollmentModel) : SetUpSheet {
         override val close: () -> Unit get() = model.switchFactor
-        override val isBusy: Boolean get() = model.isSending
+        override val isLocked: Boolean get() = model.isSending
     }
 
     class Code(val model: PhoneChallengeModel) : SetUpSheet {
         override val close: () -> Unit get() = model.switchFactor
-        override val isBusy: Boolean get() = model.isVerifying || model.isResending
+        override val isLocked: Boolean get() = model.isVerifying
+    }
+
+    /** The only copy of the code is on show, so nothing here leaves the step: the user saves it and continues. */
+    class Recovery(val model: RecoveryCodeChallengeModel) : SetUpSheet {
+        override val close: () -> Unit get() = {}
+        override val isLocked: Boolean get() = true
     }
 }
 
@@ -90,13 +99,14 @@ internal fun MfaStep.onSetUpList(screens: MfaScreens): SetUpOnList? = when (this
         }
 
     is MfaStep.Factor -> {
-        val code = step.model
-        if (step.factor == MfaFactorId.PhoneEnrollment && screens.factors[step.factor] == null &&
-            code is PhoneChallengeModel
-        ) {
-            SetUpOnList(listBehindSheet(code.cancel), SetUpSheet.Code(code))
-        } else {
-            null
+        val model = step.model
+        when {
+            screens.factors[step.factor] != null -> null
+            step.factor == MfaFactorId.PhoneEnrollment && model is PhoneChallengeModel ->
+                SetUpOnList(listBehindSheet(model.cancel), SetUpSheet.Code(model))
+            step.factor == MfaFactorId.RecoveryCodeEnrollment && model is RecoveryCodeChallengeModel ->
+                SetUpOnList(listBehindSheet(model.cancel), SetUpSheet.Recovery(model))
+            else -> null
         }
     }
 
@@ -135,8 +145,9 @@ internal fun MfaSetUpOnList(
 }
 
 /**
- * The number, then the code, in the same sheet. The close button, a swipe down, a tap outside and Back go back to the
- * list, and wait while a request is on its way. The sheet closes with its animation once the step is [isLeaving].
+ * The number, then the code, then the recovery code, in the same sheet. The close button, a swipe down, a tap outside and
+ * Back go back to the list, and wait while a request is on its way. The recovery code can't be left: the sheet has no close
+ * button, is locked and hides from screenshots. The sheet closes with its animation once the step is [isLeaving].
  */
 @Composable
 private fun MfaSetUpSheet(
@@ -147,22 +158,25 @@ private fun MfaSetUpSheet(
 ) {
     var isPickingCountry by rememberSaveable { mutableStateOf(false) }
     val showsCountries = isPickingCountry && sheet is SetUpSheet.Number
+    val isRecovery = sheet is SetUpSheet.Recovery
+    val closeButton: @Composable Auth0BottomSheetScope.() -> Unit = {
+        // Over the list of countries the button goes back to the number, which the lock does not stop.
+        CloseButton(
+            contentDescription = if (showsCountries) {
+                stringResource(R.string.embedded_login_back)
+            } else {
+                messages.errors.close
+            },
+            onClick = if (showsCountries) ({ isPickingCountry = false }) else null,
+        )
+    }
     Auth0BottomSheet(
         onDismissRequest = sheet.close,
-        isDismissLocked = sheet.isBusy || showsCountries,
+        isDismissLocked = sheet.isLocked || showsCountries,
+        isSecure = isRecovery,
         // The list of countries scrolls by itself.
         scrollable = !showsCountries,
-        header = {
-            // Over the list of countries the button goes back to the number, which the lock does not stop.
-            CloseButton(
-                contentDescription = if (showsCountries) {
-                    stringResource(R.string.embedded_login_back)
-                } else {
-                    messages.errors.close
-                },
-                onClick = if (showsCountries) ({ isPickingCountry = false }) else null,
-            )
-        },
+        header = if (isRecovery) null else closeButton,
     ) {
         DisposableEffect(Unit) {
             signals.onShown(true)
@@ -182,6 +196,8 @@ private fun MfaSetUpSheet(
                 }
 
                 is SetUpSheet.Code -> CodeContent(sheet.model, messages.phoneEnrollment)
+
+                is SetUpSheet.Recovery -> RecoveryContent(sheet.model, messages.recoveryCodeChallenge)
             }
         }
     }
@@ -311,6 +327,27 @@ private fun Auth0BottomSheetScope.CodeContent(
         onEdit = model.edit,
         requestFocusOnAppear = false,
     )
+}
+
+/**
+ * The recovery code to save, in the body the challenge uses to save a new one. With no close button above it, it sits a
+ * little below the grabber.
+ */
+@Composable
+private fun Auth0BottomSheetScope.RecoveryContent(
+    model: RecoveryCodeChallengeModel,
+    words: ResolvedMfaMessages.RecoveryCodeChallenge,
+) {
+    Box(modifier = Modifier.padding(top = Auth0Theme.dimensions.spacingXs)) {
+        MfaRecoveryCodeSave(
+            newCode = model.newCode.orEmpty(),
+            isConfirming = model.isVerifying,
+            requestError = model.requestError,
+            onConfirm = model.confirm,
+            words = words,
+            sheet = this@RecoveryContent,
+        )
+    }
 }
 
 /** The line under the number: what the server refused, or that a send got no answer. */

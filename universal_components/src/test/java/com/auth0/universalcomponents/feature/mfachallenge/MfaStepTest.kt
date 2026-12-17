@@ -63,6 +63,12 @@ class MfaStepTest {
     }
 
     @Test
+    fun `factor id - recovery code enrollment - is named recovery_code_enrollment, and is not the sign-in's recovery code`() {
+        assertThat(MfaFactorId.RecoveryCodeEnrollment.value).isEqualTo("recovery_code_enrollment")
+        assertThat(MfaFactorId.RecoveryCodeEnrollment).isNotEqualTo(MfaFactorId.RecoveryCode)
+    }
+
+    @Test
     fun `phone enrollment model - built for a test - needs no data, and its actions are safe to call`() {
         val number = PhoneEnrollmentModel()
 

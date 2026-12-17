@@ -511,7 +511,7 @@ When the connection offers a passkey (it needs passkeys enabled on the connectio
 - **A passkey the server refuses** shows the first words when the server made a new offer, which **Try again** answers, and the second when it made none. After the third refused passkey no new one is offered either, so a refusal that keeps coming (usually the app's passkey setup) doesn't leave a passkey behind on every try. A sheet the user closes is never counted.
 - **A lost connection** while the passkey is sent ends the sign-up with "We couldn't finish creating your account" and **Start over**. The request may have reached the server, so the account may already exist, with that passkey, and there is no telling: the library can't go on without a passkey either, as the SDK may have no session left. Signing up again with the same email or phone number signs that user in.
 - **A server that wants a password after all,** after the passkey or after **Continue without a passkey**, shows the password screen, required, with "A password is required to create your account."
-- **A tenant that wants more** after the account (a second factor, say) ends the sign-up with "We couldn't finish creating your account", as it does after a password. Any other answer that ends it (denied, expired) goes full screen with **Start over**.
+- **A tenant that wants more** after the account than a text-message code to set up (an authenticator app, say) ends the sign-up with "We couldn't finish creating your account", as it does after a password; a phone to be texted is [set up](#set-up-a-text-message-code-at-the-end-of-sign-up) instead. Any other answer that ends it (denied, expired) goes full screen with **Start over**.
 - **A lost connection on Continue without a passkey** goes full screen, and **Try again** creates the account.
 - **Turning the phone while the sheet is open** closes it, and the screen is as it was, with no message: **Create a passkey** opens the sheet again. Leaving the screen while the sheet is open sends nothing. Leaving it while the passkey is sent drops the answer: the request may still have created the account, and signing up again with the same email or phone number signs that user in. Either way the next visit starts a new sign-up.
 - **Passkeys the server didn't take** stay with the user's credential provider, since this library can't remove them yet: the passkey a server refused, one for each **Try again** after a refusal, and one made while the sign-up was left or the connection was lost (that one may belong to an account that exists, so it is not to be deleted blindly). They can pile up there, and the user can delete the ones for your app's domain in the provider's settings (Google Password Manager lists them under Passkeys).
@@ -559,6 +559,36 @@ fun App(credentialsManager: CredentialsManager) {
 - With `signup = EmbeddedLoginSignup.Hidden` the login never calls it.
 - It applies to every way an account is created: one identifier or two.
 - If your `onAuthenticated` throws, the exception is yours to handle and `onAccountCreated` isn't called.
+
+### Set up a text-message code at the end of sign-up
+
+When the tenant's MFA policy asks for a second factor and the new account has none, the account is created and the sign-up goes on to set one up before it signs the user in. Nothing is turned on in your app: the server decides, and the sign-in's own steps never set anything up. It works in `EmbeddedSignupScreen`, and in `EmbeddedLoginScreen` for the account its "Sign up" link creates. The tenant needs `andromeda` and `embedded_authorize_mfa_enrollment`, an MFA policy of **Always**, and `5.0.0-beta.6`.
+
+The sign-up screens give way to the list of what can be set up, and the rest happens in one bottom sheet over it:
+
+1. **The list** names what the server lets the account set up, even when it is one thing. Tap **Set up**.
+2. **The number.** The user picks a country and types the number, which is checked on the device before anything is sent. The server texts a code to it.
+3. **The code.** The user types the six digits, or taps **Edit** to change the number. **Resend code** opens after 60 seconds.
+4. **The recovery code.** The server then gives a recovery code, which is shown once, with a copy button. The user ticks **I have saved this recovery code** and taps **Continue**, which signs them in. This sheet can't be closed: no close button, swipe, tap outside or Back, and it is kept out of screenshots and the recent-apps preview. A lost connection on **Continue** keeps the code on show, to tap again.
+
+The sheet then slides away, the sign-up shows its success screen, and your `onAuthenticated` gets the credentials, once, followed by `onAccountCreated`, as for any new account. A user who already had an account with no second factor, and who signs up again with the same email, sets one up the same way after the code, and is signed in: `onAccountCreated` is not called for them. Back on the list, and **Start over** on an error screen, leave the sign-up: the account exists, so there is no form to return to.
+
+To change the words or draw a step yourself, pass `mfa` to `EmbeddedSignupScreen` (or to `EmbeddedLoginScreen`). The same [`MfaConfiguration`](#multi-factor-authentication) as for sign-in is used: `phoneEnrollment`, `phoneEnrollmentCode` and `recoveryCodeEnrollment` replace the three steps, and the words are under `phoneEnrollment` and `recoveryCodeChallenge`. A headless configuration is drawn as the standard screens here, with your words and screens kept.
+
+```kotlin
+EmbeddedSignupScreen(
+    connection = "Username-Password-Authentication",
+    onAuthenticated = { credentials -> credentialsManager.saveCredentials(credentials) },
+    onExit = { navController.popBackStack() },
+    mfa = MfaConfiguration(
+        messages = MfaMessages {
+            phoneEnrollment {
+                number { title = "Add your phone" }
+            }
+        },
+    ),
+)
+```
 
 ### Sign in with a Phone Number
 
@@ -788,7 +818,7 @@ mfa = MfaConfiguration(
 - **The recovery code screen** (`recoveryCodeChallenge`) has one model for both of its steps. It is not a `CodeChallengeModel`, because a recovery code is text of any length, not six digits. While `newCode` is null, it takes a code through `submit(code)` (the code is cleaned before it is sent, and a blank one is ignored). When the server accepts it, `newCode` is set: show it so the user can save it, and call `confirm()` when they have, which signs them in.
 - **On the recovery code step,** the standard screen holds Continue back until its "I have saved this recovery code" box is ticked, and a replacement decides that for itself. `switchFactor()` does nothing, and `cancel()` leaves, which loses the new code. `isWrongCode` and `requestError` (`MfaError.Network`, when the last request got no answer and the same step can be tried again) say what to show. The words are under `recoveryCodeChallenge`.
 - **Keep `newCode` private.** It is the live recovery code: never log it, and don't print or dump the model or the step (their descriptions leave it out). The SDK client's request logging would write the typed code and the new one to the log, so keep it off in release builds.
-- **Setting a phone up for texted codes** is drawn as a sheet over the list of things to set up. The list is the factor list with `header` set to `AuthenticatorListHeader.Enroll`: every row is one thing to set up, and `select(rowId)` starts it. A row to set up (`MfaFactorId.PhoneEnrollment`) always has a blank `title`: show `messages.phoneEnrollment.row` for it, and `messages.authenticatorList.setUpAction` at the end of the row. The sheet holds two steps. The number is `phoneEnrollment` (a `PhoneEnrollmentModel`): `submit(number, country)` sends the number, which is checked on the device first, and `isSending`, `error` (`PhoneEnrollmentError`) and `requestError` say what to show. The code that is texted to it is `phoneEnrollmentCode` (a `PhoneChallengeModel`, as for a sign-in code): `edit()` goes back to change the number, and `phoneNumber` is the number as the user typed it, so personal data that no description prints. On both, `switchFactor()` goes back to the list, which the sheet's close button does, and `cancel()` leaves. A screen of your own for either one draws all of it, with no list behind. The words are under `phoneEnrollment`, and `authenticatorList { headers { enroll { ... } } }` for the list.
+- **Setting a phone up for texted codes** is drawn as a sheet over the list of things to set up. The list is the factor list with `header` set to `AuthenticatorListHeader.Enroll`: every row is one thing to set up, and `select(rowId)` starts it. A row to set up (`MfaFactorId.PhoneEnrollment`) always has a blank `title`: show `messages.phoneEnrollment.row` for it, and `messages.authenticatorList.setUpAction` at the end of the row. The sheet holds three steps. The number is `phoneEnrollment` (a `PhoneEnrollmentModel`): `submit(number, country)` sends the number, which is checked on the device first, and `isSending`, `error` (`PhoneEnrollmentError`) and `requestError` say what to show. The code that is texted to it is `phoneEnrollmentCode` (a `PhoneChallengeModel`, as for a sign-in code): `edit()` goes back to change the number, and `phoneNumber` is the number as the user typed it, so personal data that no description prints. On both, `switchFactor()` goes back to the list, which the sheet's close button does, and `cancel()` leaves. When the code is right and the user has no recovery code yet, the server asks for one: it is `recoveryCodeEnrollment` (a `RecoveryCodeChallengeModel` whose `newCode` is set from the start, nothing is typed), in the same sheet. That sheet can't be left: it has no close button, a swipe, a tap outside and Back do nothing, and it is kept out of screenshots and the recent-apps preview. `confirm()` tells the server the code is saved, which signs the user in, and `cancel()` leaves, losing the code. Its words are the sign-in's `recoveryCodeChallenge` ones. A screen of your own for any of the three draws all of it, with no list behind. The words are under `phoneEnrollment`, and `authenticatorList { headers { enroll { ... } } }` for the list.
 
 The factor list (`authenticatorList`), the phone code screen (`phoneChallenge`), the email code screen (`emailChallenge`), the authenticator app screen (`totpChallenge`), the recovery code screen (`recoveryCodeChallenge`) and the error screen (`error`) are replaced the same way. There is no screen to replace for loading. Models hold data only, and every action defaults to doing nothing, so they are easy to build for a preview or a test of your own screen. To build the words, use `ResolvedMfaMessages.from(context)`, and pass `MfaMessages { ... }` as the second argument to include your own.
 

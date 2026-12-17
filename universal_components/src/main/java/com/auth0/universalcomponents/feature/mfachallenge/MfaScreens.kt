@@ -101,6 +101,13 @@ class MfaScreens private constructor(
             }
         }
 
+        /** Saving the recovery code that comes with the first factor set up, drawn as a sheet over the list. */
+        fun recoveryCodeEnrollment(content: @Composable (RecoveryCodeChallengeModel, ResolvedMfaMessages) -> Unit) {
+            replace(MfaFactorId.RecoveryCodeEnrollment) { model, messages ->
+                if (model is RecoveryCodeChallengeModel) content(model, messages)
+            }
+        }
+
         internal fun build() = MfaScreens(authenticatorList, phoneEnrollment, error, factors.toMap())
     }
 }

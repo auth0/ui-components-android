@@ -10,6 +10,7 @@ import com.auth0.universalcomponents.di.UniversalComponentsModule
 import com.auth0.universalcomponents.feature.embedded.presentation.LocalEmbeddedEntry
 import com.auth0.universalcomponents.feature.embedded.signup.presentation.SignupHost
 import com.auth0.universalcomponents.feature.embedded.signup.presentation.SignupViewModel
+import com.auth0.universalcomponents.feature.mfachallenge.MfaConfiguration
 import com.auth0.universalcomponents.theme.Auth0Theme
 import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
 
@@ -37,6 +38,10 @@ import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
  * requires a passkey shows "Sign-up isn't available" unless it is turned on. Turn it on once the app is set up for
  * passkeys. Changing it starts the sign-up again.
  *
+ * [mfa] customizes the second-factor set-up that follows when the tenant asks a new account for one (a phone, then the
+ * recovery code to save): the words and the screens. It is the same [MfaConfiguration] as the login's, but a headless one is
+ * drawn as the standard screens here, since this screen has no way to hand a set-up to the app.
+ *
  * [onAccountCreated] lets the app say an account was created on its next screen, for example with an
  * "Account created" toast (`Auth0ToastHost`). It is called on the main thread, once, right after [onAuthenticated]
  * returned with the credentials of an account the user just created, by every way one is created. It is not called
@@ -52,6 +57,7 @@ fun EmbeddedSignupScreen(
     themeConfiguration: Auth0ThemeConfiguration = Auth0ThemeConfiguration.Default,
     entry: EmbeddedEntryConfiguration = EmbeddedEntryConfiguration.Default,
     passkey: EmbeddedLoginPasskey = EmbeddedLoginPasskey.Hidden,
+    mfa: MfaConfiguration = MfaConfiguration(),
     onAccountCreated: () -> Unit = {},
 ) {
     Auth0Theme(configuration = themeConfiguration) {
@@ -71,6 +77,7 @@ fun EmbeddedSignupScreen(
                 onExit = onExit,
                 modifier = modifier,
                 onAccountCreated = onAccountCreated,
+                mfa = mfa,
             )
         }
     }

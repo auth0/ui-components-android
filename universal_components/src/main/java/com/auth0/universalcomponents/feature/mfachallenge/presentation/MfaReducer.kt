@@ -95,7 +95,8 @@ internal class MfaReducer(
             is MfaOutcome.CheckFailed -> checkFailed(state, outcome)
 
             // The set-up's own answers: its rules above have taken them.
-            is MfaOutcome.EnrollSent, is MfaOutcome.EnrollRefused -> MfaUpdate(state)
+            is MfaOutcome.EnrollSent, is MfaOutcome.EnrollRefused, MfaOutcome.RecoveryCodeRequired,
+            is MfaOutcome.RecoveryCodeFetched, is MfaOutcome.RecoveryCodeFetchFailed -> MfaUpdate(state)
         }
     }
 

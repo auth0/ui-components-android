@@ -1,6 +1,7 @@
 package com.auth0.universalcomponents.feature.embedded.signup.domain.model
 
 import com.auth0.universalcomponents.domain.error.ResultError
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
 
 /**
  * Why a sign-up step didn't go through. It only names the problem; the presentation layer picks the words. The groups
@@ -74,8 +75,15 @@ internal sealed interface SignupError {
     /** Anything else that closed the session, or an answer this flow has no screen for. */
     data object Ended : Fatal
 
-    /** The account was created, but the tenant wants more (a second factor, say), which this flow doesn't run yet. */
+    /** The account was created, but the tenant wants more than this flow runs. */
     data object MoreStepsRequired : Fatal
+
+    /**
+     * The account was created, or already existed without a second factor, and the tenant asks for one of [options] to be
+     * set up before the user is signed in. It does not end the sign-up: the session carries on in MFA, so the view model
+     * takes it before the reducer sees it.
+     */
+    data class SetUpRequired(val options: List<EnrollmentOption>) : Fatal
 
     /** No connection was given, so opening again can't change that. */
     data object ConnectionMissing : Fatal
