@@ -26,7 +26,7 @@ This file is for AI coding tools that read `AGENTS.md` at the repository root (C
 - `SEC-2`: a type that holds a secret or personal data overrides `toString`, with a test.
 - `SEC-3`: **NEVER** reveal whether an account exists.
 - `SEC-5`: **NEVER** show server words except where `SEC-5` lists.
-- `SEC-6`, `SEC-7`: passwords and recovery codes are secrets: in memory only, and behind `SecureWindow` while shown.
+- `SEC-6`, `SEC-7`: passwords and recovery codes are secrets: in memory only. A password shown as text, and a new recovery code, are behind `SecureWindow`.
 - `SEC-8`: the library stores no credentials.
 - `SEC-9`: **NEVER** commit tenant values, secrets, `local.properties`, or a switch of the sample app to the published AAR.
 - `UI-2`: **NEVER** change an existing theme token's default.
@@ -85,7 +85,7 @@ Every screen entry point (`AuthenticatorSettingsComponent`, `EmbeddedLoginScreen
 | Kotlin | 2.2.20 | `gradle/libs.versions.toml` |
 | Android Gradle Plugin / Gradle | 8.11.2 / 8.13 | `libs.versions.toml`, `gradle/wrapper/gradle-wrapper.properties` |
 | Compose BOM | 2024.09.00. Material 3 takes its version from it; other dependencies can pull Compose libraries higher, so read resolved versions in the generated POM | `libs.versions.toml` |
-| Auth0.Android (`com.auth0.android:auth0`) | 5.0.0-beta.5 | `libs.versions.toml` |
+| Auth0.Android (`com.auth0.android:auth0`) | read the catalog | `libs.versions.toml` |
 | androidx.credentials (passkeys) | 1.5.0 | `libs.versions.toml` |
 | detekt (+ formatting) / Dokka | 1.23.8 / 2.0.0 | `libs.versions.toml`, root `build.gradle` |
 | Nexus publish plugin | 2.0.0 | root `build.gradle` (outside the catalog) |
@@ -360,11 +360,11 @@ New embedded flow logic follows the sign-up/MFA shape: a pure reducer, and a sto
 ## 5. Rules: layering (LAY)
 
 - **LAY-1. `domain/` holds no UI.** That means no Compose, `R`, `@StringRes`, `Context` or presentation types. Errors name the problem; the presentation layer picks the words (`EmbeddedLoginError.text()`, `SignupError.text()`, `MfaMessagesResolver`).
-- **LAY-2. Only `data/` reads the SDK's answers.**
+- **LAY-2. In the embedded flows, only `data/` reads the SDK's answers (`NextAction`, its exceptions, `error_description`).** SDK value types may reach presentation (§3.1): for example My Account's `AuthenticationMethod`, read in `presentation/ui/utils/Extensions.kt`.
   - Shared entry point: `data/embeddedauth/` (`EmbeddedAuthSteps`, `StepAnswer`, `ServerDescription.kt`) turns SDK results into `StepAnswer`.
   - Login: `EmbeddedLoginRepositoryImpl`, `EmbeddedLoginErrorMapper`, `NextActionMapper`.
   - Sign-up:
-    - `SignupMenu.kt` is the only file that looks inside a sign-up `NextAction`;
+    - `SignupMenu.kt` is the only file that looks inside a sign-up `NextAction` to build the menu (`EmbeddedSignupRepositoryImpl` also imports the type);
     - `SignupErrorMapper.kt` is the only sign-up file that interprets `error_description`;
     - `EmbeddedSignupRepositoryImpl` reads SDK reasons and error types.
   - MFA: `MfaRepositoryImpl`, `MfaFactorMapper`, `MfaErrorMapper`.
@@ -445,7 +445,7 @@ Enforcement: no architecture test covers these rules (the iOS repo has `Architec
 - **CON-8. In embedded login and sign-up, the passkey system sheet must be started through `answerSheet`, in a coroutine launched with `CoroutineStart.UNDISPATCHED`, so it always answers, even when the screen leaves first.**
   - The ViewModel never holds an `Activity`; the host passes the current one.
   - The sheet must not hold the event collector, so it is launched and not awaited.
-  - Known gap: the login's launch does not use `UNDISPATCHED` ([§17.1](#171-behaviour-and-correctness)).
+  - Sign-up does this (`SignupHost.kt`). The login does not yet (`LoginRenderingHost.kt` uses a plain `launch`) ([§17.1](#171-behaviour-and-correctness)).
   - My Account's passkey enrollment (`createCredential`) does not go through `answerSheet`.
 
 ---
@@ -480,7 +480,7 @@ Enforcement: no architecture test covers these rules (the iOS repo has `Architec
     - My Account: `Auth0Error`, `Result`, `safeCall` and `withErrorMapping`.
 - **ERR-2. Keep the cause.**
   - `Auth0Error.cause` is never null. `LoginFailure.cause` and `SignupFailure.cause` are null when no exception is behind them: a check the library makes itself, or a server answer that came as a continuation (a wrong code or password, a refused passkey).
-  - A failure's cause is logged at the place its feature names: `LoginFlowViewModel.failed` and `passkeyFailed` (a system passkey exception by its class name only, `SEC-1`), `EmbeddedSignupRepositoryImpl.failed` and `openSignup`, and the `MfaEngine` failure log.
+  - A failure's cause is logged at the place its feature names: `LoginFlowViewModel.failed` and `passkeyFailed` (a system passkey exception follows `SEC-1`), `EmbeddedSignupRepositoryImpl.failed` and `openSignup`, and the `MfaEngine` failure log.
   - What gets logged: the login doesn't log inline errors the user can fix (a wrong code or password, a rate limit). Sign-up logs every failed step, fixable ones too. MFA logs every failed request.
   - A few repository warnings add context to a failure (`EmbeddedLoginRepositoryImpl`, `MfaRepositoryImpl.unexpected`). Don't add another log of the same failure.
   - Everything logged follows `SEC-1`.
@@ -540,7 +540,7 @@ Enforcement: no architecture test covers these rules (the iOS repo has `Architec
   - The window is secured (`SecureWindow`, `FLAG_SECURE`) while the password shows as text.
   - `SecureWindow` secures the Activity's window only. A Dialog or bottom sheet that hosts the screen has its own window, which the app must secure.
 - **SEC-7. Recovery codes are secrets:**
-  - A typed recovery code lives only in `remember`, and is secured while shown as text.
+  - A typed recovery code lives only in `remember`.
   - While MFA shows a new recovery code, the window is secured, headless apps included.
   - Copying it uses a sensitive clip that is taken back after 2 minutes, while the app's process is alive.
   - Typed one-time codes (email, phone, authenticator app) are kept with `rememberSaveable`, so they survive a rotation; they are short-lived and not treated as secrets here.
@@ -889,7 +889,7 @@ The rows are checked in this order, and the first that matches wins (`LoginFlowV
 - A server that stops offering passkeys removes the button until the next discovery. A device that can't show the sheet removes it for the life of the ViewModel.
 - A lost connection during verify is never resent: the next tap gets a new challenge.
 - A rate limit while a passkey is checked shows under the field, not under the button.
-- A passkey the server rejects (`INVALID_PASSKEY`) logs the app-registration hint once, at `w`, in the repository: the app may not be registered, so check its package name and SHA-256 certificate fingerprint. The ViewModel also logs a short `w` for any failed passkey. A network failure or an answer the SDK refused logs no hint. Sign-up's hint also names the custom domain.
+- A passkey the server rejects (`INVALID_PASSKEY`) logs the app-registration hint once, at `w`, in the repository: the app may not be registered, so check its package name and SHA-256 certificate fingerprint. `LoginFlowViewModel` logs a `w` only for a failed passkey and for a passkey button that goes away; no passkey on the device, a lost connection and a rate limit log nothing at `w`. A network failure or an answer the SDK refused logs no hint. The hint is not shared: each repository has its own `PASSKEY_REJECTED_HINT`, and sign-up's also names the custom domain.
 
 **Not supported:** password reset (a leaked password only tells the user to reset), password-manager autofill (it needs a newer Compose than the pinned BOM; a BOM bump is a maintainer's call), and codes for anything but email and phone.
 
@@ -1480,7 +1480,7 @@ Authors run it before asking for review; reviewers use it while reviewing.
 - [ ] **Errors.** The cause is kept, and logged once at its feature's place; no SDK or developer text on screen (`ERR-2`, `ERR-3`).
 - [ ] **Server values clamped,** and server text never shown except per `SEC-5` (`CON-7`).
 - [ ] **Secrets.** Nothing sensitive in logs or `toString`, with tests (`SEC-1`, `SEC-2`, `TST-8`).
-- [ ] **Data on screen and at rest.** Masked identifiers only; passwords and recovery codes in memory only, behind `SecureWindow`; nothing stored (`SEC-4`, `SEC-6`…`SEC-8`).
+- [ ] **Data on screen and at rest.** Masked identifiers only; passwords and recovery codes in memory only; a shown password and a new recovery code behind `SecureWindow`; nothing stored (`SEC-4`, `SEC-6`…`SEC-8`).
 - [ ] **No enumeration** (`SEC-3`).
 - [ ] **Late answers** for a screen the user left are dropped (`STA-2`, `CON-4`).
 - [ ] **Back** behaves per the tables, and waits while busy (`UI-4`).
@@ -1582,6 +1582,7 @@ Facts found when this file was last checked in full against the code (the line a
 
 - **Don't copy these patterns, and don't fix them in passing (`STY-2`).** Each fix is its own PR, and `PAR-3` applies to anything a user sees.
 - When one is fixed, remove it from this list in the same PR.
+- This list describes the code today. A rule in §4–§11 always wins over an entry here.
 - Items marked *(to check)* were found by reading code, not by running it.
 - **Security and privacy gaps are never listed here** ([§17.2](#172-privacy)).
 
@@ -1592,7 +1593,7 @@ Facts found when this file was last checked in full against the code (the line a
   - The login then stays "using a passkey", which counts as busy, so Back and taps are blocked.
 - When the app's `onAuthenticated` throws, the library doesn't catch it. It ends the library's own event collector, so the exception goes up through Compose, and the state is already `Authenticated`. The iOS app ends the sign-in as "couldn't be saved" (`CredentialsNotSavedError`; `MfaError.credentialsNotSaved` for MFA); this one has no such case. Raise it for both platforms (`PAR-3`).
 - *(to check)* After the last step of a sign-in or sign-up, the server issues a code and the SDK clears its session before it asks for the tokens. A lost connection or 5xx on that token request is mapped as retryable (the login's `canRetryStep`; sign-up's "Try again" when no passkey was sent), but the retry finds no session and ends.
-- *(to check)* An Auth0 Action that denies a login may arrive as `AccessDenied` with a bare token as its description (`denied`), and `serverDescription` would show that token. The SDK carries the Action's own message in `customErrorMessage` from 5.0.0-beta.6; this library compiles against beta.5, which has no such field.
+- *(to check)* An Auth0 Action that denies a login may arrive as `AccessDenied` with a bare token as its description (`denied`), and `serverDescription` would show that token. The SDK carries the Action's own message in `customErrorMessage` (beta.6 and later), but the library does not read it yet.
 - *(to check)* MFA's Resend shows no progress on its control (`UI-3`): the push Resend button disappears while it goes out, and the code Resend is only disabled.
 - Passkeys the server didn't take at sign-up (refused, or made while the sign-up was left or lost its connection) stay in the user's credential provider. The library never removes them (EXAMPLES.md says so). Fixing it is a user-visible change (`PAR-3`).
 - My Account:
@@ -1620,7 +1621,6 @@ Not listed in this file. This repository is public, and `SEC-11` sends security 
 **EXAMPLES.md:**
 
 - Its `CustomTokenProvider` repeats `scope: String? = null` on an `override`, which doesn't compile (a default belongs on the interface only).
-- "Embedded Login" says it needs Auth0.Android `5.0.0-beta.3`; the library compiles against beta.5, and other sections already say beta.5.
 - "Dark Mode" Option 1, `Auth0Theme(darkTheme = true) { … }` around a library screen, does nothing: the screen applies its own theme. Option 2 (`Auth0Color.dark()`) works.
 - "Sign up with a Password" says Create account "is on once every rule is met"; it also needs a non-empty password.
 - The "Say Account created" and Toast snippets show `Auth0ToastHost` with no `Auth0Theme` around it, and don't say it needs one.
@@ -1681,7 +1681,7 @@ Not listed in this file. This repository is public, and `SEC-11` sends security 
 **Build and release files:**
 
 - `gradle.properties` publishes `POM_LICENCE_NAME=The MIT License (MIT)` and a `…/master/LICENSE` URL that returns 404. `LICENSE` is Apache 2.0, and the default branch is `main`.
-- `NOTICE.md` hasn't been updated since May 2026: it lists `com.auth0.android:auth0` 3.10.0 (the catalog has 5.0.0-beta.5) and `androidx.credentials` 1.3.0 (the catalog has 1.5.0).
+- `NOTICE.md` hasn't been updated since May 2026: it lists `com.auth0.android:auth0` 3.10.0 (the catalog has a 5.0.0 beta) and `androidx.credentials` 1.3.0 (the catalog has 1.5.0).
 - `release.yml`'s last step echoes "Tagged as v$VERSION", but the tag has no `v`.
 
 ### 17.4 Public by accident
@@ -1766,4 +1766,4 @@ Reviewers check this as part of the checklist ([§15.2](#152-review-checklist)).
 
 When someone checks the whole file against the code again, they update the line below with the date and the commit of `main` they checked. Don't write a version number here: read `.version`.
 
-*Last checked in full against `main` at `4905fa7` on 2026-12-15.*
+*Last checked in full against `main` on 2026-12-15, then updated for the move to Auth0.Android beta.6.*
