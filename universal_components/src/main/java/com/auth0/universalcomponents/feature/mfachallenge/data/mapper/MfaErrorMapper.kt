@@ -17,6 +17,7 @@ internal fun EmbeddedAuthException.toMfaError(): MfaError = when (error) {
     // The session ended, or a late approval already finished it: never the SDK's developer text.
     EmbeddedAuthError.SessionExpired, EmbeddedAuthError.NoActiveSession -> MfaError.TokenInvalid(this)
     EmbeddedAuthError.NoEligibleFactors -> MfaError.NoEligibleFactors(this)
+    EmbeddedAuthError.TooManyAuthenticators -> MfaError.TooManyAuthenticators(this)
     EmbeddedAuthError.TooManyWrongOtpAttempts,
     EmbeddedAuthError.TooManyAttempts,
     EmbeddedAuthError.TooManyLogins -> MfaError.TooManyAttempts(this)

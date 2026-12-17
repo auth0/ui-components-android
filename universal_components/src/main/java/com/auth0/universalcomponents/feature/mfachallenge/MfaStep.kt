@@ -299,5 +299,8 @@ value class MfaFactorId(val value: String) {
 
         /** Type a recovery code, then save the new one that replaces it. */
         val RecoveryCode = MfaFactorId("recovery_code")
+
+        /** Set up a phone for texted codes, by typing the code that was texted to it. */
+        val PhoneEnrollment = MfaFactorId("phone_enrollment")
     }
 }
