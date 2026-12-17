@@ -14,6 +14,7 @@ import com.auth0.universalcomponents.data.embeddedauth.EmbeddedAuthSteps
 import com.auth0.universalcomponents.data.embeddedauth.failingWith
 import com.auth0.universalcomponents.data.embeddedauth.sdkInstance
 import com.auth0.universalcomponents.data.embeddedauth.step
+import com.auth0.universalcomponents.data.embeddedauth.verifyOob
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.CodeStatus
@@ -611,8 +612,6 @@ class MfaRepositoryImplTest {
 
     private fun confirmRecoveryCode(newCode: String): NextAction.ConfirmRecoveryCode =
         sdkInstance(String::class.java to newCode)
-
-    private fun verifyOob(pollInMs: Int): NextAction.VerifyOob = sdkInstance(Int::class.java to pollInMs)
 
     private fun challengePush(index: Int = PHONE.index, name: String = PHONE.deviceName): NextAction.ChallengePush =
         sdkInstance(Int::class.java to index, String::class.java to name)

@@ -10,10 +10,9 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
 
-// The server's own words, which the SDK has no reason of its own for. `error_description` is the only thing that tells
-// them apart, and it is read here and nowhere else. The server's text is never shown in sign-up.
+// The server's own word for a wrong email, which the SDK has no reason of its own for. `error_description` is the only
+// thing that tells it apart, and it is read here and nowhere else. The server's text is never shown in sign-up.
 private const val INVALID_EMAIL = "invalid_email"
-private const val INVALID_PHONE = "invalid_phone"
 
 /**
  * The kind the server calls wrong in a sentence of its own ("Invalid phone format."), or null. Only these phrases count:
@@ -30,12 +29,13 @@ private fun String?.rejectedKind(): SignupKind? {
 
 /**
  * What a "not finished yet" answer says about what the user typed, or null when it is just the next menu. A wrong
- * email or phone number arrives as a plain continuation with no reason, so only its description tells it apart.
+ * phone number has a reason of its own. A wrong email arrives as a plain continuation with no reason, so only its
+ * description tells it apart; either may also come with no reason and a sentence that names it.
  */
 internal fun StepAnswer.Next.toSignupFailure(): SignupFailure? = when {
     reason == Reason.NONE && (description == INVALID_EMAIL || description.rejectedKind() == SignupKind.Email) ->
         SignupFailure(SignupError.InvalidEmail)
-    reason == Reason.NONE && (description == INVALID_PHONE || description.rejectedKind() == SignupKind.Phone) ->
+    reason == Reason.INVALID_PHONE || (reason == Reason.NONE && description.rejectedKind() == SignupKind.Phone) ->
         SignupFailure(SignupError.InvalidPhone)
     reason in INVALID_CODE_REASONS -> SignupFailure(SignupError.InvalidCode)
     reason == Reason.INVALID_PASSWORD -> SignupFailure(SignupError.InvalidPassword)
