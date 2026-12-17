@@ -245,7 +245,7 @@ class MfaStepStreamMirrorTest {
     @Test
     fun `set-up - the stream shows the list, then the number, then the code, and each tap reaches the engine`() = runTest {
         coEvery { repository.enrollPhone("+14155550123") } returns
-            Result.Success(EnrollmentSent.Sent("+1415*****23", canResend = true))
+            Result.Success(EnrollmentSent.Sent("+1415*****23"))
         val engine = MfaEngine(
             reducer = MfaReducer(emptyList(), listOf(EnrollmentOption.Phone)),
             repository = repository,

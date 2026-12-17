@@ -9,7 +9,7 @@ import com.auth0.universalcomponents.presentation.ui.flow.FlowStepLayout
 import com.auth0.universalcomponents.theme.Auth0Theme
 
 /** The code boxes of the sheet are 49 by 53 pt in the design: a little less tall than the challenge's. */
-internal const val SHEET_BOX_ASPECT_RATIO = 0.935f
+internal const val SHEET_BOX_ASPECT_RATIO = 49f / 53f
 
 /**
  * The slots of a step: the screen's own layout, or, given a [sheet], that sheet's content. In a sheet the slots follow one

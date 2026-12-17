@@ -16,10 +16,14 @@ import androidx.compose.runtime.Immutable
  * recompile if you use them.
  *
  * A model can change often (the push model every second, while the resend wait counts down), so draw from the latest
- * one. A later release may add steps, factors and error cases: give every `when` over these types an `else` branch.
+ * one. A later release may add steps, factors, error cases and list headings: give every `when` over these types an
+ * `else` branch.
  */
 
-/** The screen MFA is on. A new factor adds no case here: its screen is a [Factor]. */
+/**
+ * The screen MFA is on. A new factor adds no case here: its screen is a [Factor]. Setting a phone up is the exception for
+ * its number, which no factor owns yet: that is [PhoneEnrollment].
+ */
 sealed interface MfaStep {
 
     /** Something is going out or coming in, and there is nothing to ask the user. */
@@ -47,7 +51,10 @@ sealed interface MfaStep {
 @Immutable
 data class LoadingModel @JvmOverloads constructor(val cancel: (() -> Unit)? = null)
 
-/** Which words head the list. */
+/**
+ * Which words head the list. A later release may add cases: give every `when` over it an `else` branch. The compiler may
+ * call that branch redundant today; it is what keeps your app working once a case is added.
+ */
 enum class AuthenticatorListHeader {
 
     /** The first factor. */
@@ -198,7 +205,11 @@ data class PhoneChallengeModel @JvmOverloads constructor(
             "canSwitch=$canSwitch, requestError=$requestError, isCodeExpired=$isCodeExpired)"
 }
 
-/** Why the server refused the number, or the send, and the user may try again. */
+/**
+ * Why the server refused the number, or the send, and the user may try again. A later release may add cases: give every
+ * `when` over it an `else` branch. The compiler may call that branch redundant today; it is what keeps your app working
+ * once a case is added.
+ */
 enum class PhoneEnrollmentError {
 
     /** The number is not one the server takes. */

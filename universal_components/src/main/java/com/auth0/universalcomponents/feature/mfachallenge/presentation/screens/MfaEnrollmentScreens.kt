@@ -1,5 +1,6 @@
 package com.auth0.universalcomponents.feature.mfachallenge.presentation.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import com.auth0.universalcomponents.presentation.ui.flow.FlowPrimaryButton
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
 import com.auth0.universalcomponents.theme.Auth0Theme
 import com.auth0.universalcomponents.utils.ValidationUtil
+import com.auth0.universalcomponents.utils.toAsciiDigits
 
 /*
  * The standard screens of setting a phone up. Like the challenge screens they draw a public model with the resolved
@@ -101,7 +103,10 @@ internal fun MfaStep.onSetUpList(screens: MfaScreens): SetUpOnList? = when (this
     else -> null
 }
 
-/** The list behind an open sheet: the same one, whose row does nothing under it. */
+/**
+ * The list behind an open sheet: the same one, whose row does nothing under it. The phone is the only thing to set up
+ * today, so it is the only row; a second option needs the list's own options passed here.
+ */
 private fun listBehindSheet(cancel: () -> Unit) =
     enrollmentListModel(listOf(EnrollmentOption.Phone), cancel, onIntent = {})
 
@@ -145,6 +150,8 @@ private fun MfaSetUpSheet(
     Auth0BottomSheet(
         onDismissRequest = sheet.close,
         isDismissLocked = sheet.isBusy || showsCountries,
+        // The list of countries scrolls by itself.
+        scrollable = !showsCountries,
         header = {
             // Over the list of countries the button goes back to the number, which the lock does not stop.
             CloseButton(
@@ -162,6 +169,8 @@ private fun MfaSetUpSheet(
             onDispose { signals.onShown(false) }
         }
         LaunchedEffect(isLeaving) { if (isLeaving) dismiss(then = signals.onClosed) }
+        // The sheet is locked over the list of countries, which would leave Back doing nothing: it goes back to the number.
+        BackHandler(enabled = showsCountries) { isPickingCountry = false }
         // A step's size change is animated, so the sheet grows and shrinks with it instead of jumping.
         Column(
             modifier = Modifier.animateContentSize(),
@@ -176,6 +185,21 @@ private fun MfaSetUpSheet(
             }
         }
     }
+}
+
+/**
+ * Dial codes (digits only) of the countries whose numbers really start with 0: Italy and San Marino, and the plans of
+ * Côte d'Ivoire, Benin and Gabon. Anywhere else a leading 0 is the trunk prefix, which is not dialled from abroad.
+ */
+private val DIAL_CODES_KEEPING_ZERO = setOf("39", "378", "225", "229", "241")
+
+/**
+ * [national] as it is dialled from abroad from this country: `07700900123` is `+44 7700900123`. Null for a number that
+ * starts `00`, which is an international prefix and not a number.
+ */
+internal fun Country.dialledFrom(national: String): String? {
+    if (!national.startsWith("0") || phoneCode.removePrefix("+") in DIAL_CODES_KEEPING_ZERO) return national
+    return national.drop(1).takeUnless { it.startsWith("0") }
 }
 
 /** The number, in the field and the country picker the first factor uses. It is checked on the device before it is sent. */
@@ -203,8 +227,9 @@ private fun Auth0BottomSheetScope.NumberContent(
     val activeError = if (isInvalidPhone) words.number.invalid else serverError.message
     val submit = {
         if (!model.isSending) {
-            if (ValidationUtil.isValidPhoneNumber(number)) {
-                model.submit(selected.phoneCode + number, selected.name)
+            val dialled = selected.dialledFrom(number)
+            if (dialled != null && ValidationUtil.isValidPhoneNumber(dialled)) {
+                model.submit(selected.phoneCode + dialled, selected.name)
             } else {
                 isInvalidPhone = true
             }
@@ -228,7 +253,7 @@ private fun Auth0BottomSheetScope.NumberContent(
                 LoginInputField(
                     value = number,
                     onValueChange = {
-                        number = it.filter(Char::isDigit).take(selected.maxNumberDigits())
+                        number = it.toAsciiDigits().take(selected.maxNumberDigits())
                         isInvalidPhone = false
                         serverError.dismiss()
                     },

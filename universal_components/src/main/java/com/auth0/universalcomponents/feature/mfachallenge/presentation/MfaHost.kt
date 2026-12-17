@@ -154,7 +154,7 @@ private fun MfaOtherStepContent(step: MfaStep, screens: MfaScreens, messages: Re
  * Names the screen and ignores its data, so a data-only change doesn't animate. A challenge going out keeps the list
  * it was picked from, and each round's list is a new screen. Null is the wait for the app.
  */
-private val MfaState?.transitionIdentity: String
+internal val MfaState?.transitionIdentity: String
     get() = when (this) {
         null -> "awaitingApp"
         is MfaState.ChooseFactor -> "list:${round.number}"
@@ -170,7 +170,7 @@ private val MfaState?.transitionIdentity: String
  * Compared across a change: deeper pushes, shallower pops. Each round goes deeper than the one before, and the wait
  * for the app comes after MFA's last screen.
  */
-private val MfaState?.navigationDepth: Int
+internal val MfaState?.navigationDepth: Int
     get() = when (this) {
         null -> Int.MAX_VALUE
         is MfaState.ChooseFactor -> round.depth

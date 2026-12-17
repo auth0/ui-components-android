@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -23,7 +25,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.sp
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginInputField
 import com.auth0.universalcomponents.presentation.ui.components.sheet.Auth0BottomSheetScope
@@ -32,15 +33,19 @@ import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
 import com.auth0.universalcomponents.theme.Auth0Theme
 import com.auth0.universalcomponents.theme.HAIRLINE
 
+/** Every country by name, sorted once: the list never changes, so a search only filters it. */
+private val COUNTRIES_BY_NAME = Country.countries.sortedBy { it.name }
+
 /**
  * The list of countries to take the dial code from, as a step of the sheet in place of the number: the title and the search
  * field sit where the other steps have theirs, and a tap on a country calls [onSelect]. The close button of the sheet,
- * which the caller turns into a way back, goes with it. The search never opens the keyboard by itself.
+ * which the caller turns into a way back, goes with it. The search never opens the keyboard by itself. The list scrolls by
+ * itself, so the sheet must not scroll it a second time (`scrollable = false`).
  */
 @Composable
 internal fun Auth0BottomSheetScope.CountryStep(onSelect: (Country) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    val countries = remember(query) { Country.countries.sortedBy { it.name }.matching(query) }
+    val countries = remember(query) { COUNTRIES_BY_NAME.matching(query) }
     Header(title = stringResource(R.string.select_country_code))
     Column(verticalArrangement = Arrangement.spacedBy(Auth0Theme.dimensions.spacingSm)) {
         LoginInputField(
@@ -60,8 +65,8 @@ internal fun Auth0BottomSheetScope.CountryStep(onSelect: (Country) -> Unit) {
             },
             requestFocusOnAppear = false,
         )
-        Column {
-            countries.forEachIndexed { index, country ->
+        LazyColumn {
+            itemsIndexed(countries, key = { _, country -> country.name }) { index, country ->
                 if (index > 0) HorizontalDivider(thickness = HAIRLINE, color = sheetDividerColor())
                 CountryRow(country) { onSelect(country) }
             }
@@ -69,13 +74,15 @@ internal fun Auth0BottomSheetScope.CountryStep(onSelect: (Country) -> Unit) {
     }
 }
 
-/** The countries whose name or dial code begins with [query], all of them when it is empty. */
-internal fun List<Country>.matching(query: String): List<Country> =
-    if (query.isEmpty()) {
-        this
-    } else {
-        filter { it.name.startsWith(query, ignoreCase = true) || it.phoneCode.startsWith(query) }
-    }
+/**
+ * The countries whose name or dial code begins with [query], all of them when it is empty. The `+` of a dial code is
+ * optional, so `44` and `+44` both find the United Kingdom.
+ */
+internal fun List<Country>.matching(query: String): List<Country> {
+    if (query.isEmpty()) return this
+    val dialCode = query.removePrefix("+")
+    return filter { it.name.startsWith(query, ignoreCase = true) || it.phoneCode.removePrefix("+").startsWith(dialCode) }
+}
 
 @Composable
 private fun CountryRow(country: Country, onClick: () -> Unit) {
@@ -89,7 +96,7 @@ private fun CountryRow(country: Country, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMd),
     ) {
-        Text(text = country.flagEmoji, fontSize = 20.sp)
+        Text(text = country.flagEmoji, fontSize = Auth0Theme.typography.titleLarge.fontSize)
         Text(
             text = "${country.name} (${country.phoneCode})",
             style = Auth0Theme.typography.body,

@@ -30,6 +30,19 @@ class MfaCountryStepTest {
     }
 
     @Test
+    fun `search - a dial code without the plus - finds the same countries as with it`() {
+        val withPlus = countries.matching("+44")
+
+        assertThat(withPlus).isNotEmpty()
+        assertThat(countries.matching("44")).isEqualTo(withPlus)
+    }
+
+    @Test
+    fun `search - only the plus - keeps every country`() {
+        assertThat(countries.matching("+")).isEqualTo(countries)
+    }
+
+    @Test
     fun `search - nothing matches - the list is empty`() {
         assertThat(countries.matching("zzzz")).isEmpty()
     }

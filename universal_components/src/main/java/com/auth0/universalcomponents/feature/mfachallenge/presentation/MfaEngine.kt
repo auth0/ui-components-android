@@ -83,7 +83,11 @@ internal class MfaEngine(
 
     private val _isFinishing = MutableStateFlow(false)
 
-    /** True from the moment the sign-in is held until it is handed on: the sheet closes, with its spinner still turning. */
+    /**
+     * True from the moment the sign-in is held until it is handed on: the sheet closes, with its spinner still turning. It
+     * never goes back to false: the engine stops when it hands the sign-in on and is not used again, as the host builds a
+     * new one for each visit.
+     */
     val isFinishing: StateFlow<Boolean> = _isFinishing.asStateFlow()
 
     /** Set by the first [start]; the step alone can't tell, since the list looks the same before and after. */
