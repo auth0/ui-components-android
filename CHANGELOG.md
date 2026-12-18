@@ -1,5 +1,16 @@
 # Change Log
 
+## [1.0.0-beta.8](https://github.com/auth0/ui-components-android/tree/1.0.0-beta.8) (2026-12-18)
+[Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.7...1.0.0-beta.8)
+
+**Added**
+- Feature/mfa enrollment signup handoff [\#102](https://github.com/auth0/ui-components-android/pull/102) ([pacific-ring](https://github.com/pacific-ring))
+- Add the screens for setting up a phone as a second factor [\#100](https://github.com/auth0/ui-components-android/pull/100) ([pacific-ring](https://github.com/pacific-ring))
+- Add the logic for setting up a phone as a second factor [\#97](https://github.com/auth0/ui-components-android/pull/97) ([pacific-ring](https://github.com/pacific-ring))
+- Added Agents.md file for UIC Components Android [\#94](https://github.com/auth0/ui-components-android/pull/94) ([pacific-ring](https://github.com/pacific-ring))
+- Add the bottom sheet component [\#96](https://github.com/auth0/ui-components-android/pull/96) ([pacific-ring](https://github.com/pacific-ring))
+- Move to Auth0.Android 5.0.0-beta.6 [\#95](https://github.com/auth0/ui-components-android/pull/95) ([pacific-ring](https://github.com/pacific-ring))
+
 ## [1.0.0-beta.7](https://github.com/auth0/ui-components-android/tree/1.0.0-beta.7) (2026-12-14)
 [Full Changelog](https://github.com/auth0/ui-components-android/compare/1.0.0-beta.6...1.0.0-beta.7)
 
