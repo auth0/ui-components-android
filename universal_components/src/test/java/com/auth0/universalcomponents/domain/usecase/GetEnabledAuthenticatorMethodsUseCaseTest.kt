@@ -481,4 +481,38 @@ class GetEnabledAuthenticatorMethodsUseCaseTest {
             coVerify(exactly = 1) { repository.getFactors(requiredScopesFactor) }
             coVerify(exactly = 1) { repository.getAuthenticatorMethods(requiredScopesAuthentication) }
         }
+
+    @Test
+    fun `invoke - factors call needs a step-up - asks for both scopes in one step-up`() =
+        runTest {
+            val cause = Exception("mfa_required")
+            coEvery { repository.getFactors(any<String>()) } throws Auth0Error.MfaRequired(
+                cause = cause,
+                mfaScope = requiredScopesFactor
+            )
+            coEvery { repository.getAuthenticatorMethods(any<String>()) } returns emptyList()
+
+            val result = useCase.invoke()
+
+            val error = (result as Result.Error).error as Auth0Error.MfaRequired
+            Truth.assertThat(error.mfaScope).isEqualTo("$requiredScopesFactor $requiredScopesAuthentication")
+            Truth.assertThat(error.cause).isSameInstanceAs(cause)
+        }
+
+    @Test
+    fun `invoke - authentication methods call needs a step-up - asks for both scopes in one step-up`() =
+        runTest {
+            val cause = Exception("mfa_required")
+            coEvery { repository.getFactors(any<String>()) } returns listOf(TestData.totpFactor)
+            coEvery { repository.getAuthenticatorMethods(any<String>()) } throws Auth0Error.MfaRequired(
+                cause = cause,
+                mfaScope = requiredScopesAuthentication
+            )
+
+            val result = useCase.invoke()
+
+            val error = (result as Result.Error).error as Auth0Error.MfaRequired
+            Truth.assertThat(error.mfaScope).isEqualTo("$requiredScopesFactor $requiredScopesAuthentication")
+            Truth.assertThat(error.cause).isSameInstanceAs(cause)
+        }
 }

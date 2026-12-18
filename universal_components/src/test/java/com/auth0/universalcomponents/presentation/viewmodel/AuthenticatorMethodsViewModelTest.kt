@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -411,4 +412,45 @@ class AuthenticatorMethodsViewModelTest {
 
             job.cancel()
         }
+
+    @Test
+    fun `uiState - screen comes back from the browser while a step-up runs - does not reload`() =
+        runTest {
+            val mfaRequired = Auth0Error.MfaRequired(cause = Exception("mfa_required"), mfaScope = "read:me:factors")
+            coEvery { getEnabledAuthenticatorMethodsUseCase() } returns Result.Error(mfaRequired)
+
+            leaveAndComeBackAfterStopTimeout()
+
+            coVerify(exactly = 1) { getEnabledAuthenticatorMethodsUseCase() }
+            val state = viewModel.uiState.value as AuthenticatorUiState.Error
+            assertThat(state.error.error).isEqualTo(mfaRequired)
+        }
+
+    @Test
+    fun `uiState - screen comes back after another error - reloads`() =
+        runTest {
+            val networkError = Auth0Error.NetworkError(cause = Exception("Network timeout"))
+            coEvery { getEnabledAuthenticatorMethodsUseCase() } returns Result.Error(networkError)
+
+            leaveAndComeBackAfterStopTimeout()
+
+            coVerify(exactly = 2) { getEnabledAuthenticatorMethodsUseCase() }
+        }
+
+    /** The screen stops collecting for longer than the 5 s stop timeout, as it does while the browser is open. */
+    private fun TestScope.leaveAndComeBackAfterStopTimeout() {
+        val first = launch { viewModel.uiState.collect { } }
+        testDispatcher.scheduler.advanceUntilIdle()
+        first.cancel()
+        testDispatcher.scheduler.advanceTimeBy(STOP_TIMEOUT_PASSED_MS)
+        testDispatcher.scheduler.runCurrent()
+
+        val second = launch { viewModel.uiState.collect { } }
+        testDispatcher.scheduler.advanceUntilIdle()
+        second.cancel()
+    }
+
+    private companion object {
+        const val STOP_TIMEOUT_PASSED_MS = 6_000L
+    }
 }

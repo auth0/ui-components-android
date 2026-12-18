@@ -23,23 +23,31 @@ class GetEnabledAuthenticatorMethodsUseCase(
     private companion object {
         private const val REQUIRED_SCOPES_FACTORS = "read:me:factors"
         private const val REQUIRED_SCOPES_AUTHENTICATION = "read:me:authentication_methods"
+        private const val STEP_UP_SCOPES = "$REQUIRED_SCOPES_FACTORS $REQUIRED_SCOPES_AUTHENTICATION"
     }
 
+    /**
+     * A step-up asked for by either call covers both scopes, so the user signs in once for this screen.
+     */
     suspend operator fun invoke(): Result<AuthenticatorMethod, Auth0Error> =
         safeCall {
-            coroutineScope {
-                val factorsDeferred = async {
-                    repository.getFactors(REQUIRED_SCOPES_FACTORS)
-                }
-                val authMethodsDeferred = async {
-                    repository.getAuthenticatorMethods(REQUIRED_SCOPES_AUTHENTICATION)
-                }
+            try {
+                coroutineScope {
+                    val factorsDeferred = async {
+                        repository.getFactors(REQUIRED_SCOPES_FACTORS)
+                    }
+                    val authMethodsDeferred = async {
+                        repository.getAuthenticatorMethods(REQUIRED_SCOPES_AUTHENTICATION)
+                    }
 
-                val (factors, authMethods) = Pair(
-                    factorsDeferred.await(),
-                    authMethodsDeferred.await()
-                )
-                mapAuthenticatorMethods(factors, authMethods)
+                    val (factors, authMethods) = Pair(
+                        factorsDeferred.await(),
+                        authMethodsDeferred.await()
+                    )
+                    mapAuthenticatorMethods(factors, authMethods)
+                }
+            } catch (e: Auth0Error.MfaRequired) {
+                throw e.copy(mfaScope = STEP_UP_SCOPES)
             }
         }
 

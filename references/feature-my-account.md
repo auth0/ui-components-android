@@ -58,6 +58,9 @@ interface TokenProvider {
 - **Step-up.** An `Auth0Error.MfaRequired` from a My Account call makes `ErrorHandler` run `mfaRecoveryHandler`. That is Universal Login (`WebAuthProvider`) with the scheme, the scope and the My Account audience.
   - The new API credentials go into `TokenManager`, and the failed call is retried.
   - Nothing is written to the app's storage.
+  - The methods list asks for one step-up covering both its scopes (`read:me:factors read:me:authentication_methods`), so the user signs in once.
+  - A list screen doesn't reload when it comes back from the browser while a step-up runs (`UiError.waitsForStepUp`). The reload would cancel the step-up before it saves its token.
+  - A closed or failed browser comes back from `mfaRecoveryHandler` as an `Auth0Error`, and `ErrorHandler` shows the error screen with Retry.
 
 **Conventions to keep in this area:**
 

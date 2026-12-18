@@ -9,6 +9,7 @@ import com.auth0.universalcomponents.domain.network.onSuccess
 import com.auth0.universalcomponents.domain.usecase.DeleteAuthenticationMethodUseCase
 import com.auth0.universalcomponents.domain.usecase.GetEnrolledAuthenticatorsUseCase
 import com.auth0.universalcomponents.presentation.ui.UiError
+import com.auth0.universalcomponents.presentation.ui.waitsForStepUp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +39,9 @@ class EnrolledAuthenticatorViewModel(
 
     val uiState: StateFlow<EnrolledUiState> = _uiState
         .onStart {
-            fetchEnrolledAuthenticators(authenticatorType)
+            if (_uiState.value.uiError?.waitsForStepUp != true) {
+                fetchEnrolledAuthenticators(authenticatorType)
+            }
         }
         .stateIn(
             scope = viewModelScope,

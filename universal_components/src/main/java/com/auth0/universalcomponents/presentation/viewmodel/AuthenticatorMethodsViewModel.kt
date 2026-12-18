@@ -9,6 +9,7 @@ import com.auth0.universalcomponents.domain.usecase.GetEnabledAuthenticatorMetho
 import com.auth0.universalcomponents.presentation.ui.UiError
 import com.auth0.universalcomponents.presentation.ui.utils.toAuthenticatorUiModel
 import com.auth0.universalcomponents.presentation.ui.utils.toPrimaryAuthenticatorUiModel
+import com.auth0.universalcomponents.presentation.ui.waitsForStepUp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,7 +63,10 @@ class AuthenticatorMethodsViewModel(
 
     val uiState: StateFlow<AuthenticatorUiState> = _uiState
         .onStart {
-            fetchAuthenticatorMethods()
+            val state = _uiState.value
+            if (state !is AuthenticatorUiState.Error || !state.error.waitsForStepUp) {
+                fetchAuthenticatorMethods()
+            }
         }
         .stateIn(
             scope = viewModelScope,
