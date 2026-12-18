@@ -44,7 +44,9 @@ class MfaScreens private constructor(
             authenticatorList = content
         }
 
-        /** The number to set a phone up with, drawn as a sheet over the list of things to set up. */
+        /**
+         * Replaces the number step of setting a phone up. Your screen draws all of it: no list or sheet is drawn around it.
+         */
         fun phoneEnrollment(content: @Composable (PhoneEnrollmentModel, ResolvedMfaMessages) -> Unit) {
             phoneEnrollment = content
         }
@@ -72,7 +74,10 @@ class MfaScreens private constructor(
             replace(MfaFactorId.Phone) { model, messages -> if (model is PhoneChallengeModel) content(model, messages) }
         }
 
-        /** Typing the code that was texted to the phone being set up, drawn as a sheet over the list. */
+        /**
+         * Replaces the step where the code that was texted to the phone being set up is typed. Your screen draws all of it:
+         * no list or sheet is drawn around it.
+         */
         fun phoneEnrollmentCode(content: @Composable (PhoneChallengeModel, ResolvedMfaMessages) -> Unit) {
             replace(MfaFactorId.PhoneEnrollment) { model, messages ->
                 if (model is PhoneChallengeModel) content(model, messages)

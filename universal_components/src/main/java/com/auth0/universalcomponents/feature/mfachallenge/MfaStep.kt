@@ -91,6 +91,9 @@ data class AuthenticatorListModel @JvmOverloads constructor(
      * [delivery] says how its code is sent (the standard list words the row from both); for an email it is the address
      * as the server hides it, and blank when the server gave none (`messages.emailChallenge.row`); for an authenticator
      * app (`messages.totpChallenge.row`) and a recovery code (`messages.recoveryCodeChallenge.row`) it is always blank.
+     * On a list of things to set up ([AuthenticatorListHeader.Enroll]) every row is one to set up, and its title is always
+     * blank too: for [MfaFactorId.PhoneEnrollment] show `messages.phoneEnrollment.row`, and
+     * `messages.authenticatorList.setUpAction` at the end of the row.
      * [subtitle] is null from this library: the standard list words its second line from the messages too. [icon] is a
      * drawable of this library; null draws none.
      */

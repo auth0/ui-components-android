@@ -77,7 +77,7 @@ Read when you add or change an MFA factor, an MFA screen, the MFA engine or redu
 - A number the server refuses, or a limit on texts, keeps the set-up open on the number (on the code, for a resend). A resend whose number is now refused ends it.
 - On screen (`MfaEnrollmentScreens.kt`), the list, the number and the code are one step for the transition (`MfaHost.transitionIdentity` and `navigationDepth`), so nothing slides between them.
   - The number field takes the digits of any script and sends them as 0-9. A leading 0 is the trunk prefix and is dropped, except for the dial codes 39, 378, 225, 229 and 241 (`dialledFrom`); a number that starts `00` is refused on the device.
-  - The country list (`MfaCountryStep.kt`) is a step of the same sheet. The sheet is locked over it, so its own Back handler returns to the number. A search matches a dial code with or without the `+`.
+  - The country list (`MfaCountryStep.kt`) is a step of the same sheet. The sheet is locked over it, so its own Back handler returns to the number. A search matches a dial code with or without the `+`, and a name with or without its spaces. A row shows the name with its words apart (`displayName`), while the state keeps the identifier (`Country.name`).
 - A first send with no answer keeps the number, so the user may tap again; the send may have reached the server. Any other failure ends the set-up. `MfaError.TooManyAuthenticators` is the one for a user who is at the server's limit of second factors.
 
 **Back and Cancel:**

@@ -76,13 +76,25 @@ internal fun Auth0BottomSheetScope.CountryStep(onSelect: (Country) -> Unit) {
 
 /**
  * The countries whose name or dial code begins with [query], all of them when it is empty. The `+` of a dial code is
- * optional, so `44` and `+44` both find the United Kingdom.
+ * optional, so `44` and `+44` both find the United Kingdom. Spaces are ignored, as a country's name has none: "united k"
+ * finds the United Kingdom, and a space left at the end of what was typed changes nothing.
  */
 internal fun List<Country>.matching(query: String): List<Country> {
-    if (query.isEmpty()) return this
-    val dialCode = query.removePrefix("+")
-    return filter { it.name.startsWith(query, ignoreCase = true) || it.phoneCode.removePrefix("+").startsWith(dialCode) }
+    val typed = query.filterNot(Char::isWhitespace)
+    if (typed.isEmpty()) return this
+    val dialCode = typed.removePrefix("+")
+    return filter { it.name.startsWith(typed, ignoreCase = true) || it.phoneCode.removePrefix("+").startsWith(dialCode) }
 }
+
+/**
+ * The name as a person writes it. [Country.name] is the identifier of the country (`UnitedKingdom`), which is what the
+ * state keeps and the list is sorted by; this puts a space between its words (`United Kingdom`, `US Virgin Islands`).
+ */
+internal val Country.displayName: String
+    get() = name.replace(WORD_BOUNDARY, " ")
+
+/** Between a lower-case letter and a capital, and between a run of capitals and the word that follows (`USVirgin`). */
+private val WORD_BOUNDARY = Regex("(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 @Composable
 private fun CountryRow(country: Country, onClick: () -> Unit) {
@@ -98,7 +110,7 @@ private fun CountryRow(country: Country, onClick: () -> Unit) {
     ) {
         Text(text = country.flagEmoji, fontSize = Auth0Theme.typography.titleLarge.fontSize)
         Text(
-            text = "${country.name} (${country.phoneCode})",
+            text = "${country.displayName} (${country.phoneCode})",
             style = Auth0Theme.typography.body,
             color = Auth0Theme.colors.textBold,
         )
