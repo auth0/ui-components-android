@@ -80,10 +80,11 @@ internal sealed interface SignupError {
 
     /**
      * The account was created, or already existed without a second factor, and the tenant asks for one of [options] to be
-     * set up before the user is signed in. It does not end the sign-up: the session carries on in MFA, so the view model
-     * takes it before the reducer sees it.
+     * set up before the user is signed in. It is no ending, so it is none of [Fixable], [Fatal] or [Transient], and the
+     * SDK's session stays open: the session carries on in MFA, so the view model takes it before the reducer sees it.
+     * This is the sign-up's one coupling to MFA's domain (the view model and the host are the others).
      */
-    data class SetUpRequired(val options: List<EnrollmentOption>) : Fatal
+    data class SetUpRequired(val options: List<EnrollmentOption>) : SignupError
 
     /** No connection was given, so opening again can't change that. */
     data object ConnectionMissing : Fatal

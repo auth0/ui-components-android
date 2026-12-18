@@ -83,6 +83,20 @@ internal fun MfaState.toMfaStep(onIntent: (MfaIntent) -> Unit, onLeave: () -> Un
             ),
         )
 
+        // The connection dropped before the code came: no code yet, and the line says so until "Try again" is on its way.
+        is MfaState.RecoveryCodeMissing -> MfaStep.Factor(
+            MfaFactorStep(
+                factor = MfaFactorId.RecoveryCodeEnrollment,
+                round = state.round.number,
+                model = RecoveryCodeChallengeModel(
+                    isVerifying = state.isRetrying,
+                    requestError = if (state.isRetrying) null else MfaError.Network(),
+                    retry = { onIntent(MfaIntent.RetryRecoveryCode) },
+                    cancel = cancel,
+                ),
+            ),
+        )
+
         is MfaState.ChooseEnrollment -> MfaStep.AuthenticatorList(enrollmentListModel(state.options, cancel, onIntent))
 
         is MfaState.EnrollNumber -> MfaStep.PhoneEnrollment(

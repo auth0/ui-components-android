@@ -161,7 +161,7 @@ internal val MfaState?.transitionIdentity: String
         is MfaState.SendingChallenge -> if (round.showsList) "list:${round.number}" else "sending:${round.number}"
         is MfaState.PushWaiting -> "push:${round.number}"
         is MfaState.CodeEntry -> if (factor is MfaFactor.EnrolledPhone) "setUp" else "code:${round.number}"
-        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> "setUp"
+        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber, is MfaState.RecoveryCodeMissing -> "setUp"
         is MfaState.SaveRecoveryCode -> if (isSetUp) "setUp" else "saveRecoveryCode:${round.number}"
         is MfaState.Failed -> "failed"
     }
@@ -174,7 +174,7 @@ internal val MfaState?.navigationDepth: Int
     get() = when (this) {
         null -> Int.MAX_VALUE
         is MfaState.ChooseFactor -> round.depth
-        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> SET_UP_DEPTH
+        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber, is MfaState.RecoveryCodeMissing -> SET_UP_DEPTH
         is MfaState.SendingChallenge -> round.depth
         is MfaState.PushWaiting -> round.depth + 1
         is MfaState.CodeEntry -> if (factor is MfaFactor.EnrolledPhone) SET_UP_DEPTH else round.depth + 1

@@ -25,6 +25,7 @@ class MfaEnrollmentStepTest {
     private val number = MfaState.EnrollNumber()
     private val code = MfaState.CodeEntry(MfaRound(1, listOf(phone)), phone, CodePhase.Ready, CodeResend(true, 30))
     private val save = MfaState.SaveRecoveryCode(code.round, NEW_CODE, isSetUp = true)
+    private val missing = MfaState.RecoveryCodeMissing(code.round)
 
     @Test
     fun `standard screens - the list, the number and the code - are one list, with the sheet over it from the number on`() {
@@ -76,7 +77,7 @@ class MfaEnrollmentStepTest {
     }
 
     @Test
-    fun `the sheet - closing it - is the step's own switch to the list, and it is locked only while a number is sent or a code is checked`() {
+    fun `the sheet - closing it - is the step's own switch to the list, and it is locked while a number is sent or a code is checked or sent again`() {
         val screens = MfaScreens()
 
         val sending = MfaState.EnrollNumber(phase = EnrollPhase.Sending).step().onSetUpList(screens)?.sheet
@@ -89,8 +90,8 @@ class MfaEnrollmentStepTest {
         assertThat(sending?.isLocked).isTrue()
         assertThat(idle?.isLocked).isFalse()
         assertThat(verifying?.isLocked).isTrue()
-        // A code that is sent again can still be left: its answer is dropped when it comes.
-        assertThat(resending?.isLocked).isFalse()
+        // Closing while a code goes out again could lead to a second text, so the sheet stays until it is out.
+        assertThat(resending?.isLocked).isTrue()
         assertThat(intents).containsExactly(MfaIntent.CloseSheet, MfaIntent.CloseSheet)
     }
 
@@ -109,6 +110,35 @@ class MfaEnrollmentStepTest {
         assertThat(onSheet?.list?.header).isEqualTo(AuthenticatorListHeader.Enroll)
         onSheet?.sheet?.close?.invoke()
         assertThat(intents).isEmpty()
+    }
+
+    @Test
+    fun `the recovery code of a set-up - not come, the connection lost - is the same factor with no code, the line and Try again`() {
+        val step = missing.step()
+
+        val factor = (step as MfaStep.Factor).step
+        val model = factor.model as RecoveryCodeChallengeModel
+        val onSheet = step.onSetUpList(MfaScreens())
+        model.retry()
+        onSheet?.sheet?.close?.invoke()
+
+        assertThat(factor.factor).isEqualTo(MfaFactorId.RecoveryCodeEnrollment)
+        assertThat(model.newCode).isNull()
+        assertThat(model.requestError).isInstanceOf(MfaError.Network::class.java)
+        assertThat(model.isVerifying).isFalse()
+        assertThat(onSheet?.sheet).isInstanceOf(SetUpSheet.Recovery::class.java)
+        assertThat(onSheet?.sheet?.isLocked).isTrue()
+        // Try again asks again; closing the sheet does nothing.
+        assertThat(intents).containsExactly(MfaIntent.RetryRecoveryCode)
+    }
+
+    @Test
+    fun `the recovery code of a set-up - Try again on its way - drops the line and shows progress on the button`() {
+        val model = (missing.copy(isRetrying = true).step() as MfaStep.Factor).step.model as RecoveryCodeChallengeModel
+
+        assertThat(model.requestError).isNull()
+        assertThat(model.isVerifying).isTrue()
+        assertThat(model.newCode).isNull()
     }
 
     @Test

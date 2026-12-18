@@ -72,7 +72,8 @@ internal class MfaReducer(
             MfaIntent.ConfirmRecoveryCode -> confirmRecoveryCode(state)
 
             // The set-up's own inputs: its rules above have answered them.
-            is MfaIntent.SubmitNumber, MfaIntent.Edit, MfaIntent.CloseSheet, is MfaIntent.SelectEnrollment -> unchanged
+            is MfaIntent.SubmitNumber, MfaIntent.Edit, MfaIntent.CloseSheet, is MfaIntent.SelectEnrollment,
+            MfaIntent.RetryRecoveryCode -> unchanged
         }
     }
 
@@ -395,7 +396,7 @@ internal class MfaReducer(
             else -> restart(state)
         }
         is MfaState.ChooseFactor, is MfaState.SendingChallenge -> restart(state)
-        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> MfaUpdate(state)
+        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber, is MfaState.RecoveryCodeMissing -> MfaUpdate(state)
         // The new recovery code is not picked up again: leaving starts the sign-in over, and the code is lost. Not while
         // it is being confirmed, like a typed code being checked: that answer would sign the user in.
         is MfaState.SaveRecoveryCode -> if (state.isConfirming) MfaUpdate(state) else restart(state)
@@ -433,6 +434,7 @@ internal class MfaReducer(
             is MfaState.PushWaiting -> round
             is MfaState.CodeEntry -> round
             is MfaState.SaveRecoveryCode -> round
+            is MfaState.RecoveryCodeMissing -> round
             is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> null
             is MfaState.Failed -> null
         }

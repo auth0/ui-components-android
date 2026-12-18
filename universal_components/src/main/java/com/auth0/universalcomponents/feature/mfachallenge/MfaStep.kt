@@ -315,7 +315,9 @@ data class TotpChallengeModel @JvmOverloads constructor(
  *
  * It is also the recovery code saved after a factor is set up, a [MfaStep.Factor] of [MfaFactorId.RecoveryCodeEnrollment]:
  * [newCode] is set from the start and nothing is typed. That sheet can't be left, so Back does nothing there; [confirm]
- * signs the user in, and [cancel] leaves.
+ * signs the user in, and [cancel] leaves. When the connection dropped before the code came, [newCode] is null and
+ * [requestError] is [MfaError.Network]: nothing was lost, so show that and call [retry], which asks for the code again
+ * ([isVerifying] while it is on its way). [retry] does nothing anywhere else.
  */
 @Immutable
 data class RecoveryCodeChallengeModel @JvmOverloads constructor(
@@ -328,6 +330,7 @@ data class RecoveryCodeChallengeModel @JvmOverloads constructor(
     val confirm: () -> Unit = {},
     val switchFactor: () -> Unit = {},
     val cancel: () -> Unit = {},
+    val retry: () -> Unit = {},
 ) : MfaFactorModel {
 
     override fun toString(): String =

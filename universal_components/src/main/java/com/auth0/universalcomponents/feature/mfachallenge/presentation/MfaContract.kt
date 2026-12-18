@@ -120,6 +120,13 @@ internal sealed interface MfaState {
         override fun toString(): String = "SaveRecoveryCode(round=$round, isConfirming=$isConfirming)"
     }
 
+    /**
+     * The set-up's code was right and the server's recovery code to save did not come: the connection dropped. The phone
+     * is already set up, so the sheet stays on, says so and asks again ("Try again"); [isRetrying] is true while that
+     * ask is on its way. Any other failure of the ask ends the set-up. Like [SaveRecoveryCode] it can't be left.
+     */
+    data class RecoveryCodeMissing(val round: MfaRound, val isRetrying: Boolean = false) : MfaState
+
     /** MFA ended without signing in, and this screen says why. Leaving it is up to the host. */
     data class Failed(val error: MfaError) : MfaState
 }
@@ -200,6 +207,9 @@ internal sealed interface MfaIntent {
 
     /** A row of the list of things to set up. */
     data class SelectEnrollment(val option: EnrollmentOption) : MfaIntent
+
+    /** "Try again" on the recovery code sheet, when the connection dropped before the code came: asks for it again. */
+    data object RetryRecoveryCode : MfaIntent
 }
 
 /**
@@ -259,7 +269,7 @@ internal sealed interface MfaOutcome {
         override fun toString(): String = "RecoveryCodeFetched"
     }
 
-    /** The recovery code could not be fetched, and there is no screen to try again on. */
+    /** The recovery code could not be fetched: a lost connection may be tried again, anything else ends the set-up. */
     data class RecoveryCodeFetchFailed(val error: MfaError) : MfaOutcome
 }
 

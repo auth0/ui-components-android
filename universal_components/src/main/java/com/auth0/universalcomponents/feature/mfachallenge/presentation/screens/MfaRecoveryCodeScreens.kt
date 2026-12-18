@@ -246,6 +246,33 @@ internal fun MfaRecoveryCodeSave(
     )
 }
 
+/**
+ * The recovery sheet while its code has not come: the connection dropped, so it says so, and "Try again" asks for the code
+ * again. Nothing was shown yet, so nothing is lost. The sheet is as tall as the one that shows the code, so it does not
+ * jump when the code arrives. The line is there unless [requestError] is null, as it is while the ask is on its way.
+ */
+@Composable
+internal fun MfaRecoveryCodeMissing(
+    isRetrying: Boolean,
+    requestError: MfaError?,
+    onRetry: () -> Unit,
+    words: ResolvedMfaMessages.RecoveryCodeChallenge,
+    sheet: Auth0BottomSheetScope,
+) {
+    StepSlotsLayout(
+        sheet = sheet,
+        modifier = Modifier,
+        sheetMinFraction = RECOVERY_SHEET_FRACTION,
+        pinsAction = true,
+        pageDescription = { sheet.Header(title = words.saveTitle, subtitle = words.saveDescription) },
+        content = { if (requestError != null) MfaProblemLine(words.noConnection) },
+        primaryAction = {
+            FlowPrimaryButton(title = words.tryAgain, onClick = onRetry, isLoading = isRetrying, enabled = !isRetrying)
+        },
+        secondaryAction = null,
+    )
+}
+
 /** The line under a field or a code about the last request, announced to screen readers when it appears. */
 @Composable
 private fun MfaProblemLine(text: String) {

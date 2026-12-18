@@ -2,26 +2,30 @@
 
 Read when you add or change an MFA factor, an MFA screen, the MFA engine or reducer, or how MFA ends.
 
-**Ownership.** MFA runs inside embedded login, on the first factor's session.
+**Ownership.** MFA's challenge runs inside embedded login, on the first factor's session. Its set-up of a factor runs inside embedded sign-up, on the new account's session.
 
-- `LoginFlowViewModel` starts it on `EmbeddedLoginError.MfaRequired(factors)`, which a code, password or passkey check can return.
+- `LoginFlowViewModel` starts a challenge on `EmbeddedLoginError.MfaRequired(factors)`, which a code, password or passkey check can return.
   - Each visit gets a new `MfaEngine(MfaReducer(factors), mfaRepository, hostScope = viewModelScope, onEffect = …)`.
   - It shows `LoginState.Mfa` **before** `engine.start()`, so an ending reached while starting replaces it.
+- `SignupViewModel` starts a set-up on `SignupError.SetUpRequired(options)`, which `verify` (an existing account with no second factor), `createAccount` and `createAccountWithPasskey` can return. It builds `MfaEngine(MfaReducer(emptyList(), options), repository.mfaRepository(), …)` and keeps it in `mfa`, so a rotation does not lose it.
+  - `UniversalComponentsModule` builds the `MfaRepositoryImpl` on the sign-up's own `EmbeddedAuthSteps`, like the login's, and hands it to the sign-up repository: the sign-up and its set-up carry on one SDK session.
+  - `SignupHost` draws the engine with `MfaHost`, cross-faded from the sign-up's screens (a headless configuration is drawn as the standard screens, `forSignup()`). The Back arrow follows `MfaState.isBackAvailable`.
+  - Its ending: `Authenticated` stops the engine and the sign-up goes on to its success screen (`AccountCreated` for a new account, `SignedIn` for one that existed); `Restart` (Back from the list, or a replaced screen's Cancel) is `leaveSetUp`, an `Exit`; `Failed` leaves the error screen on show until the user leaves.
 - The factors come from `toMfaFactors()` (`MfaFactorMapper`), which the login repository calls when the first factor ends in `MfaRequired`.
 - `MfaHost` draws it. A headless app draws it from an `MfaStepStream` (see Customising).
-- Step-up is not supported, and the sign-in never sets a factor up. Process death starts the sign-in again.
-- Setting a phone up runs on the same engine and reducer (`EnrollmentReducer`, see Setting up a phone). A flow turns it on by giving `MfaReducer` the options to offer. `MfaHost` draws it as the list of what can be set up (`AuthenticatorListHeader.Enroll`) with one sheet over it that changes from the number to the code; nothing offers it until a flow does.
+- Step-up is not supported, and the sign-in never sets a factor up: only sign-up tells the server it can run a set-up (its `CAPABILITIES`). Process death starts the sign-in again.
+- Setting a phone up runs on the same engine and reducer (`EnrollmentReducer`, see Setting up a phone). A flow turns it on by giving `MfaReducer` the options to offer. `MfaHost` draws it as the list of what can be set up (`AuthenticatorListHeader.Enroll`) with one sheet over it that changes from the number to the code and then the recovery code; sign-up is the one flow that offers it.
 
 **The loop** (`MfaContract.kt`):
 
 | Type | Its one job |
 |---|---|
 | `MfaRound` | One round's factors and its list rules: `canSwitch` (more than one factor) and `showsList` |
-| `MfaState` | What to draw: `ChooseFactor`, `SendingChallenge`, `PushWaiting`, `CodeEntry`, `SaveRecoveryCode`, `Failed`, and for a set-up `ChooseEnrollment`, `EnrollNumber` |
+| `MfaState` | What to draw: `ChooseFactor`, `SendingChallenge`, `PushWaiting`, `CodeEntry`, `SaveRecoveryCode`, `Failed`, and for a set-up `ChooseEnrollment`, `EnrollNumber`, `RecoveryCodeMissing` |
 | `PushPhase` / `CodePhase` | What is on its way on a push or code screen: `Waiting`, `Checking`, `Resending` / `Ready`, `Verifying`, `Resending`. Back, "Verify another way" and late answers are decided by phase |
-| `MfaIntent` | What the user did: `SelectFactor`, `ChooseAnotherFactor`, `Back`, `Cancel`, `SubmitCode`, `ConfirmRecoveryCode`, `Resend`, and for a set-up `SelectEnrollment`, `SubmitNumber`, `Edit`, `CloseSheet` |
-| `MfaOutcome` | What the server answered: `PushSent`, `PushPending`, `SignedIn`, `PushRejected`, `AnotherFactor`, `CodeSent`, `CodeRejected`, `CodeFailed`, `RecoveryCodeRotated`, `SendFailed`, `CheckFailed`, and for a set-up `EnrollSent`, `EnrollRefused`. Only `MfaEngine` creates these |
-| `MfaCommand` | Work for the engine: `SendPush`, `SendPhoneCode`, `SendEmailCode`, `VerifyCode`, `ConfirmRecoveryCode`, `SchedulePushCheck`, `CheckPush`, `CancelChallengeWork`, `CountDownResend`, `EnrollPhone` |
+| `MfaIntent` | What the user did: `SelectFactor`, `ChooseAnotherFactor`, `Back`, `Cancel`, `SubmitCode`, `ConfirmRecoveryCode`, `Resend`, and for a set-up `SelectEnrollment`, `SubmitNumber`, `Edit`, `CloseSheet`, `RetryRecoveryCode` |
+| `MfaOutcome` | What the server answered: `PushSent`, `PushPending`, `SignedIn`, `PushRejected`, `AnotherFactor`, `CodeSent`, `CodeRejected`, `CodeFailed`, `RecoveryCodeRotated`, `SendFailed`, `CheckFailed`, and for a set-up `EnrollSent`, `EnrollRefused`, `RecoveryCodeRequired`, `RecoveryCodeFetched`, `RecoveryCodeFetchFailed`. Only `MfaEngine` creates these |
+| `MfaCommand` | Work for the engine: `SendPush`, `SendPhoneCode`, `SendEmailCode`, `VerifyCode`, `ConfirmRecoveryCode`, `SchedulePushCheck`, `CheckPush`, `CancelChallengeWork`, `CountDownResend`, `EnrollPhone`, `StartRecoveryCode` |
 | `MfaEffect` | How MFA ended, once: `Authenticated`, `Restart`, `Failed`. MFA never navigates |
 | `MfaUpdate` | The reducer's answer: the new state, the commands to run in order, and at most one effect |
 | `MfaReducer` | Every rule about what a state does with an intent, an outcome, a wait being over, or the app coming back, in one place, **pure** |
@@ -73,12 +77,18 @@ Read when you add or change an MFA factor, an MFA screen, the MFA engine or redu
 - The list of what can be set up always comes first, even with one option. `MfaFactorId.PhoneEnrollment` names the set-up on the public side.
 - The reducer checks the number before anything is sent: spaces of any kind, dashes of any kind, dots, brackets and hidden direction marks are dropped, and what is left must be a `+` and 7 to 15 digits, the first not 0. The SDK sends the number as it is, so a number that can't work is never sent.
 - The code step is `CodeEntry` on an `EnrolledPhone`. Resend is always on offer, and an expired code (`enrollment_expired`, read as `TokenExpired`) opens it at once.
-- Back goes one step (the code to the number, the number to the list). Closing the sheet goes straight to the list. Both do nothing while a request is on its way.
+- Back goes one step (the code to the number, the number to the list). Closing the sheet goes straight to the list. Both do nothing while a request is on its way, a code that goes out again included (`MfaState.isSheetOpen`): leaving then, and setting up again, could send a second text.
 - A number the server refuses, or a limit on texts, keeps the set-up open on the number (on the code, for a resend). A resend whose number is now refused ends it.
 - On screen (`MfaEnrollmentScreens.kt`), the list, the number and the code are one step for the transition (`MfaHost.transitionIdentity` and `navigationDepth`), so nothing slides between them.
   - The number field takes the digits of any script and sends them as 0-9. A leading 0 is the trunk prefix and is dropped, except for the dial codes 39, 378, 225, 229 and 241 (`dialledFrom`); a number that starts `00` is refused on the device.
   - The country list (`MfaCountryStep.kt`) is a step of the same sheet. The sheet is locked over it, so its own Back handler returns to the number. A search matches a dial code with or without the `+`, and a name with or without its spaces. A row shows the name with its words apart (`displayName`), while the state keeps the identifier (`Country.name`).
 - A first send with no answer keeps the number, so the user may tap again; the send may have reached the server. Any other failure ends the set-up. `MfaError.TooManyAuthenticators` is the one for a user who is at the server's limit of second factors.
+- **The recovery code.** When the right code is answered with a request for a recovery code (`CodeStatus.RecoveryCodeNext`, then `MfaOutcome.RecoveryCodeRequired`), the code step keeps spinning on `Verifying` while `MfaCommand.StartRecoveryCode` runs: no screen comes between, and Back and close do nothing.
+  - The code then shows on `SaveRecoveryCode(isSetUp = true)`, in the same sheet (`MfaFactorId.RecoveryCodeEnrollment`, a `RecoveryCodeChallengeModel` with `newCode` set). The sheet can't be left: no close button, `isDismissLocked`, and `isSecure` keeps it out of screenshots and recents. Continue sends `ConfirmRecoveryCode`, and the engine ends in `Authenticated`.
+  - A lost connection before the code came keeps the sheet on `RecoveryCodeMissing`: no code, the "No connection" line and **Try again** (`RetryRecoveryCode`, which sends `StartRecoveryCode` again; `isRetrying` while it is on its way). The typed code is never sent a second time. Any other failure, on the first ask or a retry, ends the set-up. A lost connection on Continue keeps the code, as for a challenge's.
+  - Whether a retry after a reply that was lost but processed is answered as a code, a sign-in or a refusal is the server's: a refusal ends the set-up; a sign-in is not a code and is read as `Unexpected`. Check it on a tenant before relying on it.
+  - A set-up left half-way (Back from the list, the app closed, an ending) is not picked up by the sign-in, whose steps never set a factor up.
+- `MfaState.isBackAvailable` says whether Back does something: the list leaves, an idle sheet steps back, the error screen is left; not while a request is on its way, nor on the recovery code. The sign-up's Back arrow follows it, so TalkBack does not announce an enabled button that does nothing.
 
 **Back and Cancel:**
 
@@ -142,6 +152,7 @@ A send, code check or confirm the user left is cancelled, and its answer is drop
 - `MfaScreens { pushChallenge { … }; phoneChallenge { … }; emailChallenge { … }; totpChallenge { … }; recoveryCodeChallenge { … }; authenticatorList { … }; phoneEnrollment { … }; error { … } }` replaces a screen.
   - A replacement gets the same model and the resolved words.
   - `phoneEnrollment { … }` replaces the number of a set-up and `phoneEnrollmentCode { … }` its code. The code is a phone model under `MfaFactorId.PhoneEnrollment`, so it never goes to the app's own phone challenge screen. The words are `MfaMessages.phoneEnrollment`, and `errors.tooManyAuthenticators` for the limit.
+  - `recoveryCodeEnrollment { … }` replaces the recovery code that follows (`MfaFactorId.RecoveryCodeEnrollment`, a `RecoveryCodeChallengeModel` with `newCode` set; null with `requestError` and `retry` when the code did not come). Its words are the sign-in's `recoveryCodeChallenge` ones, `tryAgain` included. A replaced screen draws the whole step, with no list behind.
   - The loading screen can't be replaced.
 - `MfaPresentation.Headless(MfaStepStream)` lets the app draw every MFA screen from `stream.step` / `stream.result`.
   - The app creates the stream once (`remember`).

@@ -197,8 +197,7 @@ internal class SignupViewModel(
      */
     private fun handsOffToSetUp(result: Result<*, SignupFailure>, signedIn: (Credentials) -> SignupOutcome): Boolean {
         val setUp = (result as? Result.Error)?.error?.error as? SignupError.SetUpRequired ?: return false
-        val mfaRepository = repository.mfaRepository() ?: return false
-        startSetUp(setUp, mfaRepository, signedIn)
+        startSetUp(setUp, repository.mfaRepository(), signedIn)
         return true
     }
 

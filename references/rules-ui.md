@@ -15,7 +15,7 @@ Read when you add or change a screen, a composable, a string, a drawable, a them
   - A string that only a screen reader hears gets a comment above it saying so, as `embedded_signup_continue_without_password_action` does.
   - Copy is the same as the iOS app's (`PAR-1`).
 - **UI-6. There is one toast** (`Auth0Toast`, `Auth0ToastHost`). Don't write another; follow [feature-toast.md](feature-toast.md).
-- **UI-7. Screens change with `stepTransition(isForward)`** (280 ms, EaseInOut). The code and password screens of one person cross-fade instead, and sign-up sliding over the login uses `overlayTransition(opening)`. A `transitionIdentity` per screen makes sure a change of data alone doesn't animate.
+- **UI-7. Screens change with `stepTransition(isForward)`** (280 ms, EaseInOut). The code and password screens of one person cross-fade instead, and sign-up sliding over the login uses `overlayTransition(opening)`. Sign-up giving way to the set-up of a second factor, and back to its success screen, uses `crossFadeTransition()`: the frame stays, and only what is in it is swapped. A `transitionIdentity` per screen makes sure a change of data alone doesn't animate.
 - **UI-8. Compose basics.**
   - Mark `@Immutable` a public type that a composable takes as a parameter and whose fields don't change (`MfaConfiguration`, `EmbeddedEntryConfiguration`).
   - Create an `Auth0ToastMessage`, or any object meant as "one new thing", in an event handler. If it must come back from saved state, build it in a `remember` keyed on the event, as `SignupHost` does (`remember(verifiedKind, verifiedCount)`). Never build one bare in the body of a composable.

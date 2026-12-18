@@ -137,6 +137,7 @@ class ResolvedMfaMessages internal constructor(
         val savedConfirmation: String,
         val copied: String,
         val copyCode: String,
+        val tryAgain: String,
     )
 
     /** Setting a phone up, a sheet at a time; [noConnection] and [edit] are shared by both sheets. */

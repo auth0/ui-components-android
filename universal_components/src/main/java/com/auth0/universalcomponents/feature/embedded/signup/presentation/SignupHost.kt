@@ -38,6 +38,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.MfaConfiguration
 import com.auth0.universalcomponents.feature.mfachallenge.MfaPresentation
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaForegroundEffect
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaHost
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.allowsBack
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.forDisplay
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.isShowingNewRecoveryCode
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.NO_CONTEXTUAL_ALTERNATES
@@ -48,6 +49,7 @@ import com.auth0.universalcomponents.presentation.ui.flow.FlowLoadingScreen
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
 import com.auth0.universalcomponents.presentation.ui.utils.ObserveAsEvents
 import com.auth0.universalcomponents.presentation.ui.utils.SecureWindow
+import com.auth0.universalcomponents.presentation.ui.utils.crossFadeTransition
 import com.auth0.universalcomponents.presentation.ui.utils.stepTransition
 import com.auth0.universalcomponents.utils.PasskeyCreation
 import com.auth0.universalcomponents.utils.answerSheet
@@ -142,36 +144,49 @@ internal fun SignupHost(
     // screen would pick one of them itself. The host remembers the country the number was typed with, as the login does.
     var typedCountry by rememberSaveable { mutableIntStateOf(NO_COUNTRY) }
 
+    // The arrow shows what Back would do: once the account exists the engine decides, and it does nothing while a request
+    // is on its way or on the recovery code, which can't be gone back from. Otherwise it waits for a request, as the form does.
+    val setUpAllowsBack = setUp.allowsBack()
+
     Box(modifier = modifier.fillMaxSize()) {
         LoginScreenFrame(
             onBack = onBack,
             title = stringResource(R.string.embedded_signup_title),
-            isBackEnabled = setUp != null || !state.isBusy,
+            isBackEnabled = if (setUp != null) setUpAllowsBack else !state.isBusy,
         ) {
-            val engine = setUp
-            if (engine != null) {
-                MfaHost(engine = engine, onLeave = viewModel::leaveSetUp, configuration = setUpConfiguration)
-            } else {
-                AnimatedContent(
-                    targetState = state,
-                    contentKey = { it.transitionIdentity },
-                    transitionSpec = {
-                        stepTransition(isForward = targetState.navigationDepth >= initialState.navigationDepth)
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    label = "signupState",
-                ) { shown ->
-                    val isCurrent = shown.transitionIdentity == state.transitionIdentity
-                    SignupScreen(
-                        state = shown,
-                        send = send,
-                        onBack = onBack,
-                        onLogIn = onLogIn,
-                        typedCountry = Country.countries.getOrNull(typedCountry),
-                        onCountryTyped = { typedCountry = Country.countries.indexOf(it) },
-                        password = rememberShownPassword(viewModel.typedPassword, isCurrent),
-                        onPasswordChange = viewModel::onPasswordTyped,
-                    )
+            // The set-up fades in over the sign-up's screens and, once the user is signed in, out again to its success
+            // screen; the steps inside each keep their own transitions.
+            AnimatedContent(
+                targetState = setUp,
+                contentKey = { it != null },
+                transitionSpec = { crossFadeTransition() },
+                modifier = Modifier.fillMaxSize(),
+                label = "signupSetUp",
+            ) { engine ->
+                if (engine != null) {
+                    MfaHost(engine = engine, onLeave = viewModel::leaveSetUp, configuration = setUpConfiguration)
+                } else {
+                    AnimatedContent(
+                        targetState = state,
+                        contentKey = { it.transitionIdentity },
+                        transitionSpec = {
+                            stepTransition(isForward = targetState.navigationDepth >= initialState.navigationDepth)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        label = "signupState",
+                    ) { shown ->
+                        val isCurrent = shown.transitionIdentity == state.transitionIdentity
+                        SignupScreen(
+                            state = shown,
+                            send = send,
+                            onBack = onBack,
+                            onLogIn = onLogIn,
+                            typedCountry = Country.countries.getOrNull(typedCountry),
+                            onCountryTyped = { typedCountry = Country.countries.indexOf(it) },
+                            password = rememberShownPassword(viewModel.typedPassword, isCurrent),
+                            onPasswordChange = viewModel::onPasswordTyped,
+                        )
+                    }
                 }
             }
         }

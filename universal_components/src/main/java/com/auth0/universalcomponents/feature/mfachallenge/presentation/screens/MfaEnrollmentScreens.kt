@@ -73,7 +73,9 @@ internal sealed interface SetUpSheet {
 
     class Code(val model: PhoneChallengeModel) : SetUpSheet {
         override val close: () -> Unit get() = model.switchFactor
-        override val isLocked: Boolean get() = model.isVerifying
+
+        // While a code goes out again the sheet stays: closing it and setting up again could send a second text.
+        override val isLocked: Boolean get() = model.isVerifying || model.isResending
     }
 
     /** The only copy of the code is on show, so nothing here leaves the step: the user saves it and continues. */
@@ -330,23 +332,34 @@ private fun Auth0BottomSheetScope.CodeContent(
 }
 
 /**
- * The recovery code to save, in the body the challenge uses to save a new one. With no close button above it, it sits a
- * little below the grabber.
+ * The recovery code to save, in the body the challenge uses to save a new one; or, when the connection dropped before it
+ * came, the line that says so with "Try again". With no close button above it, it sits a little below the grabber.
  */
 @Composable
 private fun Auth0BottomSheetScope.RecoveryContent(
     model: RecoveryCodeChallengeModel,
     words: ResolvedMfaMessages.RecoveryCodeChallenge,
 ) {
+    val newCode = model.newCode
     Box(modifier = Modifier.padding(top = Auth0Theme.dimensions.spacingXs)) {
-        MfaRecoveryCodeSave(
-            newCode = model.newCode.orEmpty(),
-            isConfirming = model.isVerifying,
-            requestError = model.requestError,
-            onConfirm = model.confirm,
-            words = words,
-            sheet = this@RecoveryContent,
-        )
+        if (newCode == null) {
+            MfaRecoveryCodeMissing(
+                isRetrying = model.isVerifying,
+                requestError = model.requestError,
+                onRetry = model.retry,
+                words = words,
+                sheet = this@RecoveryContent,
+            )
+        } else {
+            MfaRecoveryCodeSave(
+                newCode = newCode,
+                isConfirming = model.isVerifying,
+                requestError = model.requestError,
+                onConfirm = model.confirm,
+                words = words,
+                sheet = this@RecoveryContent,
+            )
+        }
     }
 }
 

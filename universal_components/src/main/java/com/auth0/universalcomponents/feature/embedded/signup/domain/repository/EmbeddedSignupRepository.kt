@@ -78,8 +78,8 @@ internal interface EmbeddedSignupRepository {
     suspend fun createAccountWithPasskey(registrationJson: String): Result<Credentials, SignupFailure>
 
     /**
-     * The second factor on this sign-up's own session, for a new account that [SignupError.SetUpRequired] says must set
-     * one up. Null when there is none to hand over.
+     * The second factor on this sign-up's own session, for an account that [SignupError.SetUpRequired] says must set one
+     * up. It is built with this repository, from the same SDK client, and so is always there.
      */
-    fun mfaRepository(): MfaRepository? = null
+    fun mfaRepository(): MfaRepository
 }

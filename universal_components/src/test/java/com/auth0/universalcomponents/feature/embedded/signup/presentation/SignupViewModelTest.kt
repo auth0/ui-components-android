@@ -15,6 +15,7 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.auth0.universalcomponents.feature.embedded.signup.domain.repository.EmbeddedSignupRepository
+import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.CodeStatus
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentSent
@@ -121,23 +122,9 @@ class SignupViewModelTest {
     }
 
     @Test
-    fun `a set-up with no MFA to run it on - ends the sign-up as one that wanted more`() = runTest {
-        coEvery { repository.createAccount() } returns failure(SignupError.SetUpRequired(listOf(EnrollmentOption.Phone)))
-        every { repository.mfaRepository() } returns null
-
-        startAtCode()
-        viewModel.send(SignupIntent.SubmitCode(CODE))
-        advanceUntilIdle()
-
-        assertThat(viewModel.mfa.value).isNull()
-        assertThat((viewModel.state.value as SignupState.Failed).error)
-            .isEqualTo(SignupError.SetUpRequired(listOf(EnrollmentOption.Phone)))
-    }
-
-    @Test
     fun `the set-up - a phone, its code, the recovery code saved - signs in, once, as a new account`() = runTest {
         val setUpCredentials = mockk<Credentials>()
-        coEvery { mfaRepository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED, true))
+        coEvery { mfaRepository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED))
         coEvery { mfaRepository.verifyCode(any(), CODE) } returns Result.Success(CodeStatus.RecoveryCodeNext)
         coEvery { mfaRepository.enrollRecoveryCode() } returns Result.Success("ABCD-EFGH")
         coEvery { mfaRepository.confirmRecoveryCode() } returns Result.Success(CodeStatus.Verified(setUpCredentials))
@@ -175,7 +162,7 @@ class SignupViewModelTest {
             coEvery { repository.verify(CODE) } returns
                 failure(SignupError.SetUpRequired(listOf(EnrollmentOption.Phone)))
             every { repository.mfaRepository() } returns mfaRepository
-            coEvery { mfaRepository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED, true))
+            coEvery { mfaRepository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED))
             coEvery { mfaRepository.verifyCode(any(), CODE) } returns Result.Success(CodeStatus.Verified(setUpCredentials))
             val effects = collectEffects()
             startAtCode()
@@ -230,6 +217,84 @@ class SignupViewModelTest {
         assertThat(effects).containsExactly(SignupEffect.Exit)
         assertThat(viewModel.mfa.value).isNotNull()
     }
+
+    @Test
+    fun `Cancel in the set-up - from a screen of the app's own - leaves the sign-up like Back from the first list`() = runTest {
+        asksForPhoneSetUp()
+        val effects = collectEffects()
+        startAtCode()
+        viewModel.send(SignupIntent.SubmitCode(CODE))
+        advanceUntilIdle()
+        val engine = viewModel.mfa.value!!
+
+        engine.onIntent(MfaIntent.Cancel)
+        runCurrent()
+
+        assertThat(effects).containsExactly(SignupEffect.Exit)
+        assertThat(engine.isRunning).isFalse()
+        assertThat(viewModel.state.value).isNotEqualTo(SignupState.Authenticated)
+    }
+
+    @Test
+    fun `a set-up that fails - keeps its error screen, signs nobody in, and Back from it leaves the sign-up`() = runTest {
+        val tooMany = MfaError.TooManyAuthenticators()
+        coEvery { mfaRepository.enrollPhone(NUMBER) } returns Result.Error(tooMany)
+        asksForPhoneSetUp()
+        val effects = collectEffects()
+        startAtCode()
+        viewModel.send(SignupIntent.SubmitCode(CODE))
+        advanceUntilIdle()
+        val engine = viewModel.mfa.value!!
+
+        engine.onIntent(MfaIntent.SelectEnrollment(EnrollmentOption.Phone))
+        engine.onIntent(MfaIntent.SubmitNumber(NUMBER, null))
+        runCurrent()
+
+        // Its error screen stays on show, the engine is over, and the sign-up has been told nothing.
+        assertThat(engine.state.value).isEqualTo(MfaState.Failed(tooMany))
+        assertThat(effects).isEmpty()
+        assertThat(viewModel.mfa.value).isSameInstanceAs(engine)
+
+        viewModel.onSetUpBack()
+
+        assertThat(effects).containsExactly(SignupEffect.Exit)
+    }
+
+    @Test
+    fun `a lost connection asking for the recovery code - keeps the set-up, and Try again goes on to sign in as a new account`() =
+        runTest {
+            val setUpCredentials = mockk<Credentials>()
+            coEvery { mfaRepository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED))
+            coEvery { mfaRepository.verifyCode(any(), CODE) } returns Result.Success(CodeStatus.RecoveryCodeNext)
+            coEvery { mfaRepository.enrollRecoveryCode() } returnsMany
+                listOf(Result.Error(MfaError.Network()), Result.Success("ABCD-EFGH"))
+            coEvery { mfaRepository.confirmRecoveryCode() } returns Result.Success(CodeStatus.Verified(setUpCredentials))
+            asksForPhoneSetUp()
+            val effects = collectEffects()
+            startAtCode()
+            viewModel.send(SignupIntent.SubmitCode(CODE))
+            advanceUntilIdle()
+            val engine = viewModel.mfa.value!!
+            engine.onIntent(MfaIntent.SelectEnrollment(EnrollmentOption.Phone))
+            engine.onIntent(MfaIntent.SubmitNumber(NUMBER, null))
+            runCurrent()
+            engine.onIntent(MfaIntent.SubmitCode(CODE))
+            runCurrent()
+
+            // The sheet stays, with the set-up still running; going back is held until the code has come.
+            assertThat(engine.state.value).isInstanceOf(MfaState.RecoveryCodeMissing::class.java)
+            assertThat(effects).isEmpty()
+            viewModel.onSetUpBack()
+            assertThat(effects).isEmpty()
+
+            engine.onIntent(MfaIntent.RetryRecoveryCode)
+            runCurrent()
+            engine.onIntent(MfaIntent.ConfirmRecoveryCode)
+            runCurrent()
+
+            assertThat(effects).containsExactly(SignupEffect.AccountCreated(setUpCredentials))
+            assertThat(viewModel.mfa.value).isNull()
+        }
 
     @Test
     fun `a set-up that was left - ends for good when the sign-up is left, and the next one may exit again`() = runTest {

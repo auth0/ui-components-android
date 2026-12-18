@@ -271,7 +271,10 @@ class MfaMessages private constructor(
         /** Under the field after the server refused a code. */
         var wrongCode: String? = null
 
-        /** Under the field, or under the new code, when the last request got no answer. */
+        /**
+         * Under the field, under the new code, or on the sheet that could not get one (with [tryAgain]), when the last
+         * request got no answer.
+         */
         var noConnection: String? = null
         var verifyAnotherWay: String? = null
 
@@ -296,6 +299,9 @@ class MfaMessages private constructor(
 
         /** What a screen reader calls the copy button. */
         var copyCode: String? = null
+
+        /** The button that asks for the new code again, when the connection dropped before it came. */
+        var tryAgain: String? = null
 
         /** How the factor looks in the list: its name, with the description under it. */
         fun row(configure: Message.() -> Unit) = row.configure()
