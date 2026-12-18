@@ -223,7 +223,7 @@ internal fun MfaRecoveryCodeSave(
                 modifier = Modifier.padding(top = if (isInSheet) dimensions.spacingSm else dimensions.spacingXs),
             )
             // A dropped connection keeps the new code on show, so Continue can be tapped again.
-            if (requestError != null) MfaProblemLine(words.noConnection)
+            if (requestError != null) MfaProblemLine(words.lineFor(requestError))
         },
         // The box sits with the action, so the layout's own gap above the actions is the gap above it. The row is a 48 dp
         // target with the 20 dp box in its middle, so most of the space under the box is its own.
@@ -265,13 +265,20 @@ internal fun MfaRecoveryCodeMissing(
         sheetMinFraction = RECOVERY_SHEET_FRACTION,
         pinsAction = true,
         pageDescription = { sheet.Header(title = words.saveTitle, subtitle = words.saveDescription) },
-        content = { if (requestError != null) MfaProblemLine(words.noConnection) },
+        content = { if (requestError != null) MfaProblemLine(words.lineFor(requestError)) },
         primaryAction = {
             FlowPrimaryButton(title = words.tryAgain, onClick = onRetry, isLoading = isRetrying, enabled = !isRetrying)
         },
         secondaryAction = null,
     )
 }
+
+/**
+ * The line for a request that got no good answer while a code is on show or being asked for: no connection, or, in a
+ * set-up, a server that could not answer (the only other failure the screen stays up for).
+ */
+private fun ResolvedMfaMessages.RecoveryCodeChallenge.lineFor(error: MfaError): String =
+    if (error is MfaError.Network) noConnection else requestFailed
 
 /** The line under a field or a code about the last request, announced to screen readers when it appears. */
 @Composable

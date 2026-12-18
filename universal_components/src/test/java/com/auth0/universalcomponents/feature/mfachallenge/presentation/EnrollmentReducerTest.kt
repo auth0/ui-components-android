@@ -472,12 +472,38 @@ class EnrollmentReducerTest {
 
     @Test
     fun `recovery code - not fetched, any other reason - ends the set-up`() {
-        listOf(MfaError.TokenInvalid(), MfaError.Unexpected(), MfaError.TooManyAttempts()).forEach { error ->
+        listOf(MfaError.TokenInvalid(), MfaError.TooManyAttempts()).forEach { error ->
             val update = reducer.handleOutcome(reducer.verifyingCode(), MfaOutcome.RecoveryCodeFetchFailed(error))
 
             assertThat(update.state).isEqualTo(MfaState.Failed(error))
             assertThat(update.effect).isEqualTo(MfaEffect.Failed(error))
         }
+    }
+
+    @Test
+    fun `recovery code - not fetched, the server could not answer - keeps the set-up, and says it was not the connection`() {
+        val verifying = reducer.verifyingCode()
+
+        val update = reducer.handleOutcome(verifying, MfaOutcome.RecoveryCodeFetchFailed(MfaError.Unexpected()))
+
+        assertThat(update.state)
+            .isEqualTo(MfaState.RecoveryCodeMissing(verifying.round, cause = SERVER_FAILED))
+        assertThat(update.effect).isNull()
+    }
+
+    @Test
+    fun `recovery code - asked for again, the cause can change - the connection lost, then the server failing, then the session gone`() {
+        val retrying = reducer.missingCode().copy(isRetrying = true)
+
+        val noConnection = reducer.handleOutcome(retrying, MfaOutcome.RecoveryCodeFetchFailed(MfaError.Network()))
+        val serverFailed = reducer.handleOutcome(retrying, MfaOutcome.RecoveryCodeFetchFailed(MfaError.Unexpected()))
+        val ended = reducer.handleOutcome(retrying, MfaOutcome.RecoveryCodeFetchFailed(MfaError.TokenInvalid()))
+
+        assertThat(noConnection.state).isEqualTo(MfaState.RecoveryCodeMissing(retrying.round))
+        assertThat(serverFailed.state)
+            .isEqualTo(MfaState.RecoveryCodeMissing(retrying.round, cause = SERVER_FAILED))
+        assertThat(ended.state).isInstanceOf(MfaState.Failed::class.java)
+        assertThat(ended.effect).isInstanceOf(MfaEffect.Failed::class.java)
     }
 
     @Test
@@ -608,6 +634,52 @@ class EnrollmentReducerTest {
         assertThat(again.commands).isEmpty()
     }
 
+    @Test
+    fun `recovery code - Continue got no answer or the server failed - keeps the code on show for another tap`() {
+        val confirming = reducer.savingCode().copy(isConfirming = true)
+
+        listOf(MfaError.Network(), MfaError.Unexpected()).forEach { error ->
+            val update = reducer.handleOutcome(confirming, MfaOutcome.CodeFailed(error))
+
+            assertThat(update.state).isEqualTo(confirming.copy(isConfirming = false, requestError = error))
+            assertThat(update.effect).isNull()
+            // The next tap tells the server again, with the same code, and clears the line.
+            val again = reducer.handleIntent(update.state, MfaIntent.ConfirmRecoveryCode)
+            assertThat(again.commands).containsExactly(MfaCommand.ConfirmRecoveryCode)
+            assertThat((again.state as MfaState.SaveRecoveryCode).requestError).isNull()
+        }
+    }
+
+    @Test
+    fun `recovery code - Continue refused for any other reason - ends the set-up, as a session that has ended`() {
+        val confirming = reducer.savingCode().copy(isConfirming = true)
+
+        listOf(MfaError.TokenInvalid(), MfaError.TooManyAttempts()).forEach { error ->
+            val update = reducer.handleOutcome(confirming, MfaOutcome.CodeFailed(error))
+
+            assertThat(update.state).isEqualTo(MfaState.Failed(error))
+            assertThat(update.effect).isEqualTo(MfaEffect.Failed(error))
+        }
+    }
+
+    @Test
+    fun `recovery code - a sign-in's own, Continue answered by a server that failed - still ends, as it did`() {
+        val signIn = reducer.savingCode().copy(isSetUp = false, isConfirming = true)
+        val error = MfaError.Unexpected()
+
+        val update = reducer.handleOutcome(signIn, MfaOutcome.CodeFailed(error))
+
+        assertThat(update.state).isEqualTo(MfaState.Failed(error))
+        assertThat(update.effect).isEqualTo(MfaEffect.Failed(error))
+    }
+
+    @Test
+    fun `recovery code - Continue answered when none is being confirmed - is dropped`() {
+        val save = reducer.savingCode()
+
+        assertThat(reducer.handleOutcome(save, MfaOutcome.CodeFailed(MfaError.Unexpected()))).isEqualTo(MfaUpdate(save))
+    }
+
     // endregion
 
     // region secrets
@@ -673,5 +745,6 @@ class EnrollmentReducerTest {
         const val COUNTRY = "United States"
         const val MASKED = "+1415*****23"
         const val NEW_CODE = "ABCD-EFGH-IJKL"
+        val SERVER_FAILED = MfaState.RecoveryCodeMissing.Cause.ServerFailed
     }
 }

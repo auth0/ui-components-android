@@ -142,6 +142,29 @@ class MfaEnrollmentStepTest {
     }
 
     @Test
+    fun `the recovery code of a set-up - not come because the server failed - says so in the model, not that the connection dropped`() {
+        val failed = missing.copy(cause = MfaState.RecoveryCodeMissing.Cause.ServerFailed)
+
+        val model = (failed.step() as MfaStep.Factor).step.model as RecoveryCodeChallengeModel
+        val noConnection = (missing.step() as MfaStep.Factor).step.model as RecoveryCodeChallengeModel
+
+        assertThat(model.requestError).isInstanceOf(MfaError.Unexpected::class.java)
+        assertThat(noConnection.requestError).isInstanceOf(MfaError.Network::class.java)
+        assertThat(model.newCode).isNull()
+    }
+
+    @Test
+    fun `the recovery code of a set-up - Continue answered by a server that failed - keeps the code, with that error in the model`() {
+        val error = MfaError.Unexpected()
+
+        val model = (save.copy(requestError = error).step() as MfaStep.Factor).step.model as RecoveryCodeChallengeModel
+
+        assertThat(model.newCode).isEqualTo(NEW_CODE)
+        assertThat(model.requestError).isSameInstanceAs(error)
+        assertThat(model.isVerifying).isFalse()
+    }
+
+    @Test
     fun `the recovery code of a set-up - drawn by the app - is left to it, and a sign-in's own recovery code is not a set-up`() {
         val drawn = MfaScreens { recoveryCodeEnrollment { _, _ -> } }
         val challenge = MfaState.SaveRecoveryCode(MfaRound(2, listOf(PUSH_A)), NEW_CODE).step()

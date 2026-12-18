@@ -315,9 +315,12 @@ data class TotpChallengeModel @JvmOverloads constructor(
  *
  * It is also the recovery code saved after a factor is set up, a [MfaStep.Factor] of [MfaFactorId.RecoveryCodeEnrollment]:
  * [newCode] is set from the start and nothing is typed. That sheet can't be left, so Back does nothing there; [confirm]
- * signs the user in, and [cancel] leaves. When the connection dropped before the code came, [newCode] is null and
- * [requestError] is [MfaError.Network]: nothing was lost, so show that and call [retry], which asks for the code again
- * ([isVerifying] while it is on its way). [retry] does nothing anywhere else.
+ * signs the user in, and [cancel] leaves. In this set-up [requestError] may also be [MfaError.Unexpected], when the
+ * server could not answer (a 5xx, say) on [confirm] or on the ask for the code: the account and the phone exist already,
+ * so the code stays on show to try again instead of the set-up ending; show a line that is not about the connection.
+ * When the code did not come, [newCode] is null and [requestError] is [MfaError.Network] or [MfaError.Unexpected]:
+ * nothing was lost, so show that and call [retry], which asks for the code again ([isVerifying] while it is on its way).
+ * [retry] does nothing anywhere else.
  */
 @Immutable
 data class RecoveryCodeChallengeModel @JvmOverloads constructor(

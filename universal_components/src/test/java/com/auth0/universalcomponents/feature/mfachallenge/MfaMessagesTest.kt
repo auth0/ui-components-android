@@ -306,6 +306,7 @@ class MfaMessagesTest {
         assertThat(words.copied).isEqualTo(default(R.string.auth0_mfa_recovery_code_challenge_copied))
         assertThat(words.copyCode).isEqualTo(default(R.string.auth0_mfa_recovery_code_challenge_copy_code))
         assertThat(words.tryAgain).isEqualTo(default(R.string.auth0_mfa_recovery_code_challenge_try_again))
+        assertThat(words.requestFailed).isEqualTo(default(R.string.auth0_mfa_recovery_code_challenge_request_failed))
         assertThat(words.row.title).isEqualTo(default(R.string.auth0_mfa_recovery_code_challenge_row_title))
         assertThat(words.row.description).isEqualTo(default(R.string.auth0_mfa_recovery_code_challenge_row_description))
     }
@@ -317,6 +318,7 @@ class MfaMessagesTest {
                 saveDescription = "Keep it for when you lose your device"
                 savedConfirmation = "I have stored this code"
                 tryAgain = "Ask again"
+                requestFailed = "The server is busy"
                 row { title = "Backup code" }
             }
         }.resolve(resources).recoveryCodeChallenge
@@ -324,6 +326,7 @@ class MfaMessagesTest {
         assertThat(words.saveDescription).isEqualTo("Keep it for when you lose your device")
         assertThat(words.savedConfirmation).isEqualTo("I have stored this code")
         assertThat(words.tryAgain).isEqualTo("Ask again")
+        assertThat(words.requestFailed).isEqualTo("The server is busy")
         assertThat(words.row.title).isEqualTo("Backup code")
         assertThat(words.row.description).isEqualTo(default(R.string.auth0_mfa_recovery_code_challenge_row_description))
         assertThat(words.saveTitle).isEqualTo(default(R.string.auth0_mfa_recovery_code_challenge_save_title))

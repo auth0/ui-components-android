@@ -171,12 +171,19 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
     }
 
     /**
-     * A lost connection keeps the set-up where it is, and the sheet says so: the phone is already set up and no code was
-     * shown, so asking again loses nothing. Any other failure ends the set-up, as nothing here can put it right.
+     * A lost connection, or a server that could not answer, keeps the set-up where it is, and the sheet says which: the
+     * phone is already set up and no code was shown, so asking again loses nothing, and the SDK keeps its session through
+     * both. Any other failure ends the set-up, as nothing here can put it right; so does a session that has ended, which
+     * a second ask would only find out.
      */
     private fun recoveryCodeFetchFailed(state: MfaState, error: MfaError): MfaUpdate {
         val round = state.roundAwaitingRecoveryCode ?: return MfaUpdate(state)
-        return if (error is MfaError.Network) MfaUpdate(MfaState.RecoveryCodeMissing(round)) else fail(error)
+        val cause = when (error) {
+            is MfaError.Network -> MfaState.RecoveryCodeMissing.Cause.NoConnection
+            is MfaError.Unexpected -> MfaState.RecoveryCodeMissing.Cause.ServerFailed
+            else -> return fail(error)
+        }
+        return MfaUpdate(MfaState.RecoveryCodeMissing(round, cause = cause))
     }
 
     /** "Try again" asks for the code once more; a second tap while that is on its way does nothing. */

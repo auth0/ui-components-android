@@ -276,8 +276,60 @@ class MfaEnrollmentEngineTest {
         }
 
     @Test
+    fun `a server that could not answer the ask for the recovery code - keeps the set-up, and Try again asks once more`() =
+        runTest {
+            coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.RecoveryCodeNext)
+            coEvery { repository.enrollRecoveryCode() } returnsMany
+                listOf(Result.Error(MfaError.Unexpected()), Result.Success(NEW_CODE))
+            val engine = onTheCode()
+
+            engine.onIntent(MfaIntent.SubmitCode("123456"))
+            runCurrent()
+
+            val missing = engine.state.value as MfaState.RecoveryCodeMissing
+            assertThat(missing.cause).isEqualTo(MfaState.RecoveryCodeMissing.Cause.ServerFailed)
+            assertThat(effects).isEmpty()
+            assertThat(engine.isRunning).isTrue()
+
+            engine.onIntent(MfaIntent.RetryRecoveryCode)
+            runCurrent()
+
+            assertThat((engine.state.value as MfaState.SaveRecoveryCode).newCode).isEqualTo(NEW_CODE)
+            coVerify(exactly = 1) { repository.verifyCode(PHONE, "123456") }
+        }
+
+    @Test
+    fun `a server that could not answer Continue in a set-up - keeps the code on show, and Continue again signs in`() = runTest {
+        val credentials = mockk<Credentials>()
+        val failed = MfaError.Unexpected()
+        coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.RecoveryCodeNext)
+        coEvery { repository.enrollRecoveryCode() } returns Result.Success(NEW_CODE)
+        coEvery { repository.confirmRecoveryCode() } returnsMany
+            listOf(Result.Error(failed), Result.Success(CodeStatus.Verified(credentials)))
+        val engine = onTheCode()
+        engine.onIntent(MfaIntent.SubmitCode("123456"))
+        runCurrent()
+
+        engine.onIntent(MfaIntent.ConfirmRecoveryCode)
+        runCurrent()
+
+        val save = engine.state.value as MfaState.SaveRecoveryCode
+        assertThat(save.newCode).isEqualTo(NEW_CODE)
+        assertThat(save.isConfirming).isFalse()
+        assertThat(save.requestError).isSameInstanceAs(failed)
+        assertThat(effects).isEmpty()
+        assertThat(engine.isRunning).isTrue()
+
+        engine.onIntent(MfaIntent.ConfirmRecoveryCode)
+        runCurrent()
+
+        assertThat(effects).containsExactly(MfaEffect.Authenticated(credentials))
+        coVerify(exactly = 2) { repository.confirmRecoveryCode() }
+    }
+
+    @Test
     fun `any other failure asking for the recovery code - ends the set-up, the first time or the second`() = runTest {
-        listOf(MfaError.TokenInvalid(), MfaError.Unexpected()).forEach { error ->
+        listOf(MfaError.TokenInvalid(), MfaError.TooManyAttempts()).forEach { error ->
             effects.clear()
             coEvery { repository.verifyCode(PHONE, "123456") } returns Result.Success(CodeStatus.RecoveryCodeNext)
             coEvery { repository.enrollRecoveryCode() } returns Result.Error(error)

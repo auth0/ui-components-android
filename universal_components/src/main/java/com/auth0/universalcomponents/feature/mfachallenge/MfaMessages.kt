@@ -300,8 +300,14 @@ class MfaMessages private constructor(
         /** What a screen reader calls the copy button. */
         var copyCode: String? = null
 
-        /** The button that asks for the new code again, when the connection dropped before it came. */
+        /** The button that asks for the new code again, when it did not come. */
         var tryAgain: String? = null
+
+        /**
+         * Under the new code, or on the sheet that could not get one (with [tryAgain]), when the server could not answer.
+         * A lost connection says [noConnection] instead.
+         */
+        var requestFailed: String? = null
 
         /** How the factor looks in the list: its name, with the description under it. */
         fun row(configure: Message.() -> Unit) = row.configure()

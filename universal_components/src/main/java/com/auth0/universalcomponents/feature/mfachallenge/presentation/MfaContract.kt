@@ -121,11 +121,26 @@ internal sealed interface MfaState {
     }
 
     /**
-     * The set-up's code was right and the server's recovery code to save did not come: the connection dropped. The phone
-     * is already set up, so the sheet stays on, says so and asks again ("Try again"); [isRetrying] is true while that
-     * ask is on its way. Any other failure of the ask ends the set-up. Like [SaveRecoveryCode] it can't be left.
+     * The set-up's code was right and the server's recovery code to save did not come: the connection dropped, or the
+     * server could not answer ([cause]). The phone is already set up, so the sheet stays on, says so and asks again
+     * ("Try again"); [isRetrying] is true while that ask is on its way. Any other failure of the ask (a session that has
+     * ended, say) ends the set-up. Like [SaveRecoveryCode] it can't be left.
      */
-    data class RecoveryCodeMissing(val round: MfaRound, val isRetrying: Boolean = false) : MfaState
+    data class RecoveryCodeMissing(
+        val round: MfaRound,
+        val isRetrying: Boolean = false,
+        val cause: Cause = Cause.NoConnection,
+    ) : MfaState {
+
+        /** Why the code did not come. Both may be tried again: the SDK keeps its session through either. */
+        enum class Cause {
+            /** No answer reached us: [MfaError.Network]. */
+            NoConnection,
+
+            /** The server failed to answer, a 5xx say: [MfaError.Unexpected]. */
+            ServerFailed,
+        }
+    }
 
     /** MFA ended without signing in, and this screen says why. Leaving it is up to the host. */
     data class Failed(val error: MfaError) : MfaState

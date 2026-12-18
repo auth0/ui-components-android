@@ -287,10 +287,15 @@ internal class MfaReducer(
     /**
      * Telling the server the new recovery code is saved got no good answer. A dropped connection keeps the code on show,
      * so Continue can be tapped again; any other failure ends MFA. Dropped when nothing is being confirmed.
+     *
+     * In a set-up the account and its phone already exist, so ending would leave the user with no credentials: a server
+     * that could not answer ([MfaError.Unexpected], a 5xx say) keeps the code on show too, as the SDK keeps its session
+     * through it. A session that has ended still ends it, found out by the next tap.
      */
     private fun confirmFailed(state: MfaState.SaveRecoveryCode, error: MfaError): MfaUpdate = when {
         !state.isConfirming -> MfaUpdate(state)
-        error is MfaError.Network -> MfaUpdate(state.copy(isConfirming = false, requestError = error))
+        error is MfaError.Network || (state.isSetUp && error is MfaError.Unexpected) ->
+            MfaUpdate(state.copy(isConfirming = false, requestError = error))
         else -> fail(error)
     }
 
