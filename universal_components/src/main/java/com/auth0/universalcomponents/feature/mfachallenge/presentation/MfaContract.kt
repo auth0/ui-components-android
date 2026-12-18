@@ -2,6 +2,8 @@ package com.auth0.universalcomponents.feature.mfachallenge.presentation
 
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentRefusal
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.PushStatus
 
@@ -40,6 +42,24 @@ internal sealed interface MfaState {
 
     /** The round's factors, one row each. Shown only when there is more than one. */
     data class ChooseFactor(val round: MfaRound) : MfaState
+
+    /** What the server lets the user set up, one row each. Shown even with one, so the user sees what is being set up. */
+    data class ChooseEnrollment(val options: List<EnrollmentOption>) : MfaState
+
+    /**
+     * The number to set a phone up with. [number] and [country] are kept when the user comes back from the code step. [error] is
+     * what the server refused it for, shown under the field; [requestError] is why a send got no answer. The number is
+     * personal data, so [toString] leaves it out.
+     */
+    data class EnrollNumber(
+        val number: String = "",
+        val country: String? = null,
+        val phase: EnrollPhase = EnrollPhase.Ready,
+        val error: NumberError? = null,
+        val requestError: MfaError? = null,
+    ) : MfaState {
+        override fun toString(): String = "EnrollNumber(phase=$phase)"
+    }
 
     /**
      * [factor]'s challenge is going out, and its screen shows once it's out. With a choice the list stays, with that
@@ -132,6 +152,12 @@ internal enum class CodePhase {
     Resending,
 }
 
+/** What is on its way for a set-up screen; only one at a time. */
+internal enum class EnrollPhase { Ready, Sending }
+
+/** Why the server refused a number or a send, shown under the number field. */
+internal enum class NumberError { Invalid, TooManyRequests }
+
 /** What the user did on an MFA screen. */
 internal sealed interface MfaIntent {
 
@@ -156,6 +182,20 @@ internal sealed interface MfaIntent {
 
     /** Sends the push, or the code, to the same device, phone or address again. */
     data object Resend : MfaIntent
+
+    /** Continue on the number screen. The number is personal data, so [toString] leaves it out. */
+    data class SubmitNumber(val number: String, val country: String?) : MfaIntent {
+        override fun toString(): String = "SubmitNumber"
+    }
+
+    /** Edit: back to the number, kept as it was typed. */
+    data object Edit : MfaIntent
+
+    /** The sheet over the list, where the phone is set up, was closed by the user: back to the list. */
+    data object CloseSheet : MfaIntent
+
+    /** A row of the list of things to set up. */
+    data class SelectEnrollment(val option: EnrollmentOption) : MfaIntent
 }
 
 /**
@@ -200,6 +240,12 @@ internal sealed interface MfaOutcome {
      * answered, where Android may cut its network (Data Saver, for example) while the user approves elsewhere.
      */
     data class CheckFailed(val error: MfaError, val whileInBackground: Boolean = false) : MfaOutcome
+
+    /** The set-up code is out to [maskedNumber]. */
+    data class EnrollSent(val maskedNumber: String) : MfaOutcome
+
+    /** The server refused a send but left the set-up open. */
+    data class EnrollRefused(val refusal: EnrollmentRefusal) : MfaOutcome
 }
 
 /**
@@ -221,6 +267,11 @@ internal sealed interface MfaCommand {
 
     /** Tells the server the new recovery code is saved, which finishes the sign-in. */
     data object ConfirmRecoveryCode : MfaCommand
+
+    /** Texts the code that sets a phone up to [number]. The number is personal data, so [toString] hides it. */
+    data class EnrollPhone(val number: String) : MfaCommand {
+        override fun toString(): String = "EnrollPhone"
+    }
 
     /** Waits [afterMs], then says the next check is due; the reducer decides whether it still is. */
     data class SchedulePushCheck(val afterMs: Long) : MfaCommand

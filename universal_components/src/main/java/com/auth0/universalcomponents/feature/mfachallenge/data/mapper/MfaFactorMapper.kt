@@ -3,6 +3,7 @@ package com.auth0.universalcomponents.feature.mfachallenge.data.mapper
 import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.OtpChannel
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 
 /**
@@ -39,6 +40,20 @@ private val MfaFactor.listRank: Int
         is MfaFactor.Push -> 0
         MfaFactor.AuthenticatorApp -> 1
         is MfaFactor.Phone -> if (delivery == PhoneDeliveryMethod.VOICE) 3 else 2
+        is MfaFactor.EnrolledPhone -> 2
         is MfaFactor.Email -> 4
         MfaFactor.RecoveryCode -> 5
     }
+
+/**
+ * What the server lets the user set up that these screens can: a phone that is texted. A set-up this version can't draw is
+ * left out, and the screens can't be asked for it, as they don't advertise it. A phone the server can only call is not
+ * offered.
+ */
+internal fun List<NextAction>.toEnrollmentOptions(): List<EnrollmentOption> = mapNotNull { action ->
+    (action as? NextAction.EnrollPhone)?.takeIf { it.canText }?.let { EnrollmentOption.Phone }
+}.distinct()
+
+/** Whether the server texts this phone: it says so, or names no way, as the SDK does. */
+private val NextAction.EnrollPhone.canText: Boolean
+    get() = deliveryMethods.isEmpty() || PhoneDeliveryMethod.TEXT in deliveryMethods

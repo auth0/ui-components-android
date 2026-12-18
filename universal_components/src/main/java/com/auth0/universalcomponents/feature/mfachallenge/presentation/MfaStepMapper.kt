@@ -80,6 +80,9 @@ internal fun MfaState.toMfaStep(onIntent: (MfaIntent) -> Unit, onLeave: () -> Un
             ),
         )
 
+        // The screens of a set-up come with the step that draws them; nothing offers a set-up before that.
+        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> MfaStep.Loading(LoadingModel(cancel))
+
         is MfaState.Failed -> MfaStep.Error(ErrorModel(state.error, MfaExit.StartOver, leave = onLeave))
     }
 }
@@ -92,23 +95,25 @@ private fun MfaState.CodeEntry.toModel(onIntent: (MfaIntent) -> Unit, cancel: ()
     val submit = { code: String -> onIntent(MfaIntent.SubmitCode(code)) }
     val resendTapped = { onIntent(MfaIntent.Resend) }
     val switchFactor = { onIntent(MfaIntent.ChooseAnotherFactor) }
+    fun phone(maskedNumber: String, delivery: PhoneDelivery) = PhoneChallengeModel(
+        phoneNumber = maskedNumber,
+        delivery = delivery,
+        isWrongCode = isWrongCode,
+        isVerifying = phase == CodePhase.Verifying,
+        isResending = phase == CodePhase.Resending,
+        canResend = resend?.isOffered == true,
+        resendAvailableIn = resend?.secondsLeft ?: 0,
+        canSwitch = round.canSwitch,
+        submit = submit,
+        resend = resendTapped,
+        switchFactor = switchFactor,
+        cancel = cancel,
+        requestError = requestError,
+        isCodeExpired = isCodeExpired,
+    )
     return when (val factor = factor) {
-        is MfaFactor.Phone -> PhoneChallengeModel(
-            phoneNumber = factor.maskedNumber,
-            delivery = factor.delivery.toDelivery(),
-            isWrongCode = isWrongCode,
-            isVerifying = phase == CodePhase.Verifying,
-            isResending = phase == CodePhase.Resending,
-            canResend = resend?.isOffered == true,
-            resendAvailableIn = resend?.secondsLeft ?: 0,
-            canSwitch = round.canSwitch,
-            submit = submit,
-            resend = resendTapped,
-            switchFactor = switchFactor,
-            cancel = cancel,
-            requestError = requestError,
-            isCodeExpired = isCodeExpired,
-        )
+        is MfaFactor.Phone -> phone(factor.maskedNumber, factor.delivery.toDelivery())
+        is MfaFactor.EnrolledPhone -> phone(factor.maskedNumber, PhoneDelivery.Text)
 
         is MfaFactor.Email -> EmailChallengeModel(
             address = factor.address,
@@ -170,6 +175,7 @@ private fun MfaFactor.row() = AuthenticatorListModel.Row(
     title = when (this) {
         is MfaFactor.Push -> deviceName
         is MfaFactor.Phone -> maskedNumber
+        is MfaFactor.EnrolledPhone -> maskedNumber
         is MfaFactor.Email -> address
         // The user's own app and codes have no name to show: the row says what the factor is.
         MfaFactor.AuthenticatorApp, MfaFactor.RecoveryCode -> ""
@@ -179,6 +185,7 @@ private fun MfaFactor.row() = AuthenticatorListModel.Row(
         is MfaFactor.Push -> R.drawable.ic_device
         is MfaFactor.Phone ->
             if (delivery == PhoneDeliveryMethod.VOICE) R.drawable.ic_mfa_voice else R.drawable.ic_mfa_sms
+        is MfaFactor.EnrolledPhone -> R.drawable.ic_mfa_sms
         is MfaFactor.Email -> R.drawable.ic_mfa_email
         MfaFactor.AuthenticatorApp -> R.drawable.ic_authenticator
         MfaFactor.RecoveryCode -> R.drawable.ic_recovery_code
@@ -190,6 +197,7 @@ private val MfaFactor.factorId: MfaFactorId
     get() = when (this) {
         is MfaFactor.Push -> MfaFactorId.Push
         is MfaFactor.Phone -> MfaFactorId.Phone
+        is MfaFactor.EnrolledPhone -> MfaFactorId.PhoneEnrollment
         is MfaFactor.Email -> MfaFactorId.Email
         MfaFactor.AuthenticatorApp -> MfaFactorId.Totp
         MfaFactor.RecoveryCode -> MfaFactorId.RecoveryCode
@@ -203,6 +211,7 @@ private val MfaFactor.rowId: String
     get() = when (this) {
         is MfaFactor.Push -> "${MfaFactorId.Push.value}:$index"
         is MfaFactor.Phone -> "${MfaFactorId.Phone.value}:$index:${delivery.name}"
+        is MfaFactor.EnrolledPhone -> MfaFactorId.PhoneEnrollment.value
         is MfaFactor.Email -> "${MfaFactorId.Email.value}:$index"
         MfaFactor.AuthenticatorApp -> MfaFactorId.Totp.value
         MfaFactor.RecoveryCode -> MfaFactorId.RecoveryCode.value

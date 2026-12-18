@@ -707,7 +707,7 @@ EmbeddedLoginScreen(
 
 If you return `Handled`, your app owns what happens next, even if what you opened ends without signing the user in: send them somewhere, or they stay on the spinner until they press Back.
 
-**Always add an `else` branch** when you switch over `MfaError`: a later release can add cases. The cases are `TokenExpired`, `TokenInvalid`, `Rejected`, `TooManyAttempts`, `NoEligibleFactors`, `Network` and `Unexpected(serverMessage)`. `Cancelled` and `PresentationUnavailable` are never sent to `onMfaError`. `MfaError` is an `Exception`, and its `cause` holds the SDK's own error when there is one. The cause can carry the server's words, so don't show it or send it to analytics as it is.
+**Always add an `else` branch** when you switch over `MfaError`: a later release can add cases. The cases are `TokenExpired`, `TokenInvalid`, `Rejected`, `TooManyAttempts`, `NoEligibleFactors`, `TooManyAuthenticators`, `Network` and `Unexpected(serverMessage)`. `Cancelled` and `PresentationUnavailable` are never sent to `onMfaError`. `MfaError` is an `Exception`, and its `cause` holds the SDK's own error when there is one. The cause can carry the server's words, so don't show it or send it to analytics as it is.
 
 #### Change the words
 

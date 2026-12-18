@@ -32,6 +32,14 @@ internal sealed interface MfaFactor {
     data class Phone(val index: Int, val maskedNumber: String, val delivery: PhoneDeliveryMethod) : Sent
 
     /**
+     * A phone being set up, whose code was texted to [number]. [maskedNumber] is the number as the server hides it;
+     * [country] is the one it was typed with. The number is personal data, so [toString] leaves it out.
+     */
+    data class EnrolledPhone(val number: String, val country: String?, val maskedNumber: String) : Sent {
+        override fun toString(): String = "EnrolledPhone"
+    }
+
+    /**
      * A code sent to an email address. [index] is the server's handle for the address and [address] is the address as the
      * server hides it, maybe blank.
      */
@@ -92,3 +100,23 @@ internal sealed interface CodeStatus {
         override fun toString(): String = "Rotated"
     }
 }
+
+/** A second factor the user can set up, offered when the account has none to be challenged with. */
+internal sealed interface EnrollmentOption {
+
+    /** A phone that is sent a code by text. */
+    data object Phone : EnrollmentOption
+}
+
+/** Where a phone's set-up stands after the server answered a send. */
+internal sealed interface EnrollmentSent {
+
+    /** The code is out to [maskedNumber]. */
+    data class Sent(val maskedNumber: String) : EnrollmentSent
+
+    /** The server refused the send, and the user may try again. */
+    data class Refused(val refusal: EnrollmentRefusal) : EnrollmentSent
+}
+
+/** Why a send was refused without ending the set-up. */
+internal enum class EnrollmentRefusal { InvalidPhone, TooManyRequests }

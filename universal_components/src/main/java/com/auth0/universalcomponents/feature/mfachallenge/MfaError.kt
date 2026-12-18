@@ -31,6 +31,9 @@ sealed class MfaError(cause: Throwable?) : Exception(null as String?, cause), Re
     /** The server stopped the sign-in after too many attempts. */
     class TooManyAttempts(cause: Throwable? = null) : MfaError(cause)
 
+    /** The user already has as many second factors as the server allows, so none can be added. */
+    class TooManyAuthenticators(cause: Throwable? = null) : MfaError(cause)
+
     /** None of the factors the server offered, in any round, can be used here. */
     class NoEligibleFactors(cause: Throwable? = null) : MfaError(cause)
 
@@ -54,6 +57,7 @@ sealed class MfaError(cause: Throwable?) : Exception(null as String?, cause), Re
         is TokenInvalid -> "TokenInvalid"
         is Rejected -> "Rejected"
         is TooManyAttempts -> "TooManyAttempts"
+        is TooManyAuthenticators -> "TooManyAuthenticators"
         is NoEligibleFactors -> "NoEligibleFactors"
         is PresentationUnavailable -> "PresentationUnavailable"
         is Network -> "Network"

@@ -1,6 +1,7 @@
 package com.auth0.universalcomponents.feature.mfachallenge.presentation
 
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.PushStatus
 import com.auth0.universalcomponents.utils.isAsciiDigit
@@ -14,11 +15,19 @@ import com.auth0.universalcomponents.utils.isAsciiDigit
  * MFA runs, because the server has already moved on; anything else from a screen the user left is dropped, so it
  * can't fail their next step.
  */
-internal class MfaReducer(private val factors: List<MfaFactor>) {
+internal class MfaReducer(
+    private val factors: List<MfaFactor>,
+    options: List<EnrollmentOption> = emptyList(),
+) {
 
-    fun start(): MfaUpdate = beginRound(MfaRound(number = 1, factors = factors))
+    private val enrollment = EnrollmentReducer(options)
+
+    /** A set-up comes first when the server offers one; otherwise the first factor's challenge starts. */
+    fun start(): MfaUpdate =
+        if (enrollment.isSetUp) enrollment.start() else beginRound(MfaRound(number = 1, factors = factors))
 
     fun handleIntent(state: MfaState, intent: MfaIntent): MfaUpdate {
+        enrollment.handleIntent(state, intent)?.let { return it }
         val unchanged = MfaUpdate(state)
         return when (intent) {
             is MfaIntent.SelectFactor ->
@@ -61,24 +70,33 @@ internal class MfaReducer(private val factors: List<MfaFactor>) {
             }
 
             MfaIntent.ConfirmRecoveryCode -> confirmRecoveryCode(state)
+
+            // The set-up's own inputs: its rules above have answered them.
+            is MfaIntent.SubmitNumber, MfaIntent.Edit, MfaIntent.CloseSheet, is MfaIntent.SelectEnrollment -> unchanged
         }
     }
 
-    fun handleOutcome(state: MfaState, outcome: MfaOutcome): MfaUpdate = when (outcome) {
-        is MfaOutcome.PushSent -> pushSent(state, outcome.pending)
-        is MfaOutcome.PushPending -> pushPending(state, outcome.pending)
-        is MfaOutcome.CodeSent -> codeSent(state, outcome.canResend)
-        MfaOutcome.CodeRejected -> codeRejected(state)
-        is MfaOutcome.CodeFailed -> codeFailed(state, outcome.error)
-        is MfaOutcome.RecoveryCodeRotated -> recoveryCodeRotated(state, outcome.newCode)
-        // Even after the user moved on: they did approve, so they're signed in. The host shows the success screen.
-        is MfaOutcome.SignedIn -> MfaUpdate(state, effect = MfaEffect.Authenticated(outcome.credentials))
-        is MfaOutcome.AnotherFactor -> nextRound(state, outcome.factors)
-        // Even after the user moved on: the server has closed the session, whichever device asked, so MFA ends with
-        // the real reason rather than a later "session ended".
-        is MfaOutcome.PushRejected -> fail(MfaError.Rejected(outcome.cause))
-        is MfaOutcome.SendFailed -> sendFailed(state, outcome.error)
-        is MfaOutcome.CheckFailed -> checkFailed(state, outcome)
+    fun handleOutcome(state: MfaState, outcome: MfaOutcome): MfaUpdate {
+        enrollment.handleOutcome(state, outcome)?.let { return it }
+        return when (outcome) {
+            is MfaOutcome.PushSent -> pushSent(state, outcome.pending)
+            is MfaOutcome.PushPending -> pushPending(state, outcome.pending)
+            is MfaOutcome.CodeSent -> codeSent(state, outcome.canResend)
+            MfaOutcome.CodeRejected -> codeRejected(state)
+            is MfaOutcome.CodeFailed -> codeFailed(state, outcome.error)
+            is MfaOutcome.RecoveryCodeRotated -> recoveryCodeRotated(state, outcome.newCode)
+            // Even after the user moved on: they did approve, so they're signed in. The host shows the success screen.
+            is MfaOutcome.SignedIn -> MfaUpdate(state, effect = MfaEffect.Authenticated(outcome.credentials))
+            is MfaOutcome.AnotherFactor -> nextRound(state, outcome.factors)
+            // Even after the user moved on: the server has closed the session, whichever device asked, so MFA ends with
+            // the real reason rather than a later "session ended".
+            is MfaOutcome.PushRejected -> fail(MfaError.Rejected(outcome.cause))
+            is MfaOutcome.SendFailed -> sendFailed(state, outcome.error)
+            is MfaOutcome.CheckFailed -> checkFailed(state, outcome)
+
+            // The set-up's own answers: its rules above have taken them.
+            is MfaOutcome.EnrollSent, is MfaOutcome.EnrollRefused -> MfaUpdate(state)
+        }
     }
 
     /**
@@ -147,6 +165,7 @@ internal class MfaReducer(private val factors: List<MfaFactor>) {
     /** Each way a code travels has its own call; the code the user types back is checked the same way for all. */
     private fun sendCode(factor: MfaFactor.Sent): MfaCommand = when (factor) {
         is MfaFactor.Phone -> MfaCommand.SendPhoneCode(factor)
+        is MfaFactor.EnrolledPhone -> MfaCommand.EnrollPhone(factor.number)
         is MfaFactor.Email -> MfaCommand.SendEmailCode(factor)
     }
 
@@ -375,6 +394,7 @@ internal class MfaReducer(private val factors: List<MfaFactor>) {
             else -> restart(state)
         }
         is MfaState.ChooseFactor, is MfaState.SendingChallenge -> restart(state)
+        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> MfaUpdate(state)
         // The new recovery code is not picked up again: leaving starts the sign-in over, and the code is lost. Not while
         // it is being confirmed, like a typed code being checked: that answer would sign the user in.
         is MfaState.SaveRecoveryCode -> if (state.isConfirming) MfaUpdate(state) else restart(state)
@@ -412,6 +432,7 @@ internal class MfaReducer(private val factors: List<MfaFactor>) {
             is MfaState.PushWaiting -> round
             is MfaState.CodeEntry -> round
             is MfaState.SaveRecoveryCode -> round
+            is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> null
             is MfaState.Failed -> null
         }
 
@@ -422,7 +443,8 @@ internal class MfaReducer(private val factors: List<MfaFactor>) {
      */
     private fun MfaFactor.Code.sendable(typed: String): String? = when (this) {
         MfaFactor.RecoveryCode -> typed.cleanedRecoveryCode().takeIf { it.isNotEmpty() }
-        is MfaFactor.Phone, is MfaFactor.Email, MfaFactor.AuthenticatorApp -> typed.takeIf { it.isWholeCode() }
+        is MfaFactor.Phone, is MfaFactor.EnrolledPhone, is MfaFactor.Email, MfaFactor.AuthenticatorApp ->
+            typed.takeIf { it.isWholeCode() }
     }
 
     /** Six digits, 0 to 9 only (the server reads no other script's), the length the code boxes take. */

@@ -3,6 +3,7 @@ package com.auth0.universalcomponents.feature.mfachallenge.domain.repository
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.CodeStatus
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentSent
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.PushStatus
 
@@ -36,4 +37,10 @@ internal interface MfaRepository {
      * [CodeStatus.Verified], or [CodeStatus.AnotherFactor] when the policy asks for one more.
      */
     suspend fun confirmRecoveryCode(): Result<CodeStatus, MfaError>
+
+    /**
+     * Texts the code that sets a phone up to [number]. A refusal that leaves the set-up open (a number the server won't
+     * take, too many requests) is an answer, not an error.
+     */
+    suspend fun enrollPhone(number: String): Result<EnrollmentSent, MfaError>
 }

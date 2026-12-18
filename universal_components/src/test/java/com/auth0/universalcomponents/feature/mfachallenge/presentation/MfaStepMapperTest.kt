@@ -16,6 +16,7 @@ import com.auth0.universalcomponents.feature.mfachallenge.PushChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.RecoveryCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.SentCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.TotpChallengeModel
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -63,6 +64,27 @@ class MfaStepMapperTest {
         val step = toStep(MfaState.SendingChallenge(ONE, PHONE)) as MfaStep.Loading
 
         assertThat(step.model.cancel).isNotNull()
+    }
+
+    @Test
+    fun `set-up - the list and the number - are a loading step until their screens exist`() {
+        listOf(MfaState.ChooseEnrollment(listOf(EnrollmentOption.Phone)), MfaState.EnrollNumber()).forEach { state ->
+            assertThat(toStep(state)).isInstanceOf(MfaStep.Loading::class.java)
+        }
+    }
+
+    @Test
+    fun `set-up - the code of the new phone - is a phone code by text under its own factor, with nothing to switch to`() {
+        val phone = MfaFactor.EnrolledPhone("+14155550123", "United States", "+1415*****23")
+        val state = MfaState.CodeEntry(MfaRound(1, listOf(phone)), phone, CodePhase.Ready, RESEND_WAITING)
+
+        val step = toStep(state) as MfaStep.Factor
+
+        val model = step.step.model as PhoneChallengeModel
+        assertThat(step.step.factor).isEqualTo(MfaFactorId.PhoneEnrollment)
+        assertThat(model.phoneNumber).isEqualTo("+1415*****23")
+        assertThat(model.delivery).isEqualTo(PhoneDelivery.Text)
+        assertThat(model.canSwitch).isFalse()
     }
 
     @Test
