@@ -122,6 +122,31 @@ class MfaEnrollmentEngineTest {
         assertThat(effects).containsExactly(MfaEffect.Authenticated(credentials))
     }
 
+    @Test
+    fun `a typo - Edit from the code, a corrected number, a second send - shows the new number's mask, each sent once`() =
+        runTest {
+            val corrected = "+14155550199"
+            val correctedMask = "+1415*****99"
+            coEvery { repository.enrollPhone(NUMBER) } returns Result.Success(EnrollmentSent.Sent(MASKED))
+            coEvery { repository.enrollPhone(corrected) } returns Result.Success(EnrollmentSent.Sent(correctedMask))
+            val engine = onTheNumber()
+            engine.onIntent(MfaIntent.SubmitNumber(NUMBER, COUNTRY))
+            runCurrent()
+            assertThat((engine.state.value as MfaState.CodeEntry).factor).isEqualTo(PHONE)
+
+            engine.onIntent(MfaIntent.Edit)
+            runCurrent()
+            assertThat(engine.state.value).isEqualTo(MfaState.EnrollNumber(NUMBER, COUNTRY))
+            engine.onIntent(MfaIntent.SubmitNumber(corrected, COUNTRY))
+            runCurrent()
+
+            val code = engine.state.value as MfaState.CodeEntry
+            assertThat(code.factor).isEqualTo(MfaFactor.EnrolledPhone(corrected, COUNTRY, correctedMask))
+            coVerify(exactly = 1) { repository.enrollPhone(NUMBER) }
+            coVerify(exactly = 1) { repository.enrollPhone(corrected) }
+            assertThat(effects).isEmpty()
+        }
+
     /** MFA started with a phone to set up, and the phone chosen on the list. */
     private fun TestScope.onTheNumber(): MfaEngine {
         val engine = MfaEngine(
