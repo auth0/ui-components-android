@@ -256,6 +256,9 @@
     <string name="auth0_mfa_authenticator_list_headers_challenge_description">Choose how to verify.</string>
     <string name="auth0_mfa_authenticator_list_headers_challenge_additional_title">One more step</string>
     <string name="auth0_mfa_authenticator_list_headers_challenge_additional_description">Your account needs one more check.</string>
+    <string name="auth0_mfa_authenticator_list_headers_enroll_title">Add a way to verify it’s you</string>
+    <string name="auth0_mfa_authenticator_list_headers_enroll_description">You’ll use this when signing in or making sensitive changes.</string>
+    <string name="auth0_mfa_authenticator_list_set_up_action">Set up</string>
     <string name="auth0_mfa_loading_accessibility_label">Loading</string>
     <string name="auth0_mfa_push_challenge_row_title">Push notification</string>
     <string name="auth0_mfa_push_challenge_row_description">Approve a sign-in request on your phone.</string>
@@ -337,9 +340,30 @@
     <string name="auth0_mfa_errors_too_many_attempts_description">Please try again later.</string>
     <string name="auth0_mfa_errors_no_eligible_factors_title">Verification method not available.</string>
     <string name="auth0_mfa_errors_no_eligible_factors_description">Your account doesn\'t have a verification method this app can use. Contact your administrator for help.</string>
+    <string name="auth0_mfa_errors_too_many_authenticators_title">Too many verification methods.</string>
+    <string name="auth0_mfa_errors_too_many_authenticators_description">Your account already has the most verification methods it can have.</string>
     <string name="auth0_mfa_errors_network_title">No connection.</string>
     <string name="auth0_mfa_errors_network_description">Check your connection and try again.</string>
     <string name="auth0_mfa_errors_unexpected_title">Sign in couldn\'t be completed.</string>
     <string name="auth0_mfa_errors_unexpected_description">We are unable to process your request. Please try again in a few minutes.</string>
+    <string name="auth0_mfa_phone_enrollment_row_title">Phone</string>
+    <string name="auth0_mfa_phone_enrollment_row_description">Get a code by text message</string>
+    <string name="auth0_mfa_phone_enrollment_number_title">Enter your phone number</string>
+    <string name="auth0_mfa_phone_enrollment_number_description">We will send you a verification code through SMS.</string>
+    <string name="auth0_mfa_phone_enrollment_number_label">Phone number</string>
+    <string name="auth0_mfa_phone_enrollment_number_continue">Continue</string>
+    <string name="auth0_mfa_phone_enrollment_number_invalid">Enter a valid phone number.</string>
+    <string name="auth0_mfa_phone_enrollment_number_too_many_requests">Too many messages were sent. Please try again later.</string>
+    <string name="auth0_mfa_phone_enrollment_no_connection">No connection. Check your connection and try again.</string>
+    <string name="auth0_mfa_phone_enrollment_edit">Edit</string>
+    <string name="auth0_mfa_phone_enrollment_code_title">Enter the 6-digit code</string>
+    <string name="auth0_mfa_phone_enrollment_code_description">We sent a code to %1$s.</string>
+    <string name="auth0_mfa_phone_enrollment_code_code_label">Verification code</string>
+    <string name="auth0_mfa_phone_enrollment_code_verify_button">Verify</string>
+    <string name="auth0_mfa_phone_enrollment_code_wrong_code">That code isn\'t right. Check the message and try again.</string>
+    <string name="auth0_mfa_phone_enrollment_code_expired_code">This code has expired. Send a new one and try again.</string>
+    <string name="auth0_mfa_phone_enrollment_code_too_many_requests">Too many codes were requested. Please try again later.</string>
+    <string name="auth0_mfa_phone_enrollment_code_resend_button">Resend code</string>
+    <string name="auth0_mfa_phone_enrollment_code_resend_cooldown">Resend in %1$d sec</string>
 
 </resources>

@@ -711,7 +711,7 @@ If you return `Handled`, your app owns what happens next, even if what you opene
 
 #### Change the words
 
-Every word has a default string resource named `auth0_mfa_<group>_<key>`, for example `auth0_mfa_push_challenge_title`. To change a word for the whole app (and translate it), declare a string with the same name in your app. To change one place, or to build text from a value such as the device name, use `MfaMessages`. Anything you leave unset keeps its default. The groups are `authenticatorList`, `loading`, `errors`, `pushChallenge`, `phoneChallenge`, `emailChallenge`, `totpChallenge` and `recoveryCodeChallenge`.
+Every word has a default string resource named `auth0_mfa_<group>_<key>`, for example `auth0_mfa_push_challenge_title`. To change a word for the whole app (and translate it), declare a string with the same name in your app. To change one place, or to build text from a value such as the device name, use `MfaMessages`. Anything you leave unset keeps its default. The groups are `authenticatorList`, `loading`, `errors`, `pushChallenge`, `phoneChallenge`, `emailChallenge`, `totpChallenge`, `recoveryCodeChallenge` and `phoneEnrollment`.
 
 ```kotlin
 // Create it once with remember, so the words are not built again on every recomposition.
@@ -737,6 +737,10 @@ val mfa = remember {
             recoveryCodeChallenge {
                 saveDescription = "This code works only once. Keep it for when you lose your device."
                 savedConfirmation = "I have stored this code"
+            }
+            phoneEnrollment {
+                // The line under the title of the code sheet; takes the number as the user typed it.
+                code { description = { number -> "We texted a code to $number." } }
             }
             errors { rejected { title = "Sign-in denied" } }
         },
@@ -784,6 +788,7 @@ mfa = MfaConfiguration(
 - **The recovery code screen** (`recoveryCodeChallenge`) has one model for both of its steps. It is not a `CodeChallengeModel`, because a recovery code is text of any length, not six digits. While `newCode` is null, it takes a code through `submit(code)` (the code is cleaned before it is sent, and a blank one is ignored). When the server accepts it, `newCode` is set: show it so the user can save it, and call `confirm()` when they have, which signs them in.
 - **On the recovery code step,** the standard screen holds Continue back until its "I have saved this recovery code" box is ticked, and a replacement decides that for itself. `switchFactor()` does nothing, and `cancel()` leaves, which loses the new code. `isWrongCode` and `requestError` (`MfaError.Network`, when the last request got no answer and the same step can be tried again) say what to show. The words are under `recoveryCodeChallenge`.
 - **Keep `newCode` private.** It is the live recovery code: never log it, and don't print or dump the model or the step (their descriptions leave it out). The SDK client's request logging would write the typed code and the new one to the log, so keep it off in release builds.
+- **Setting a phone up for texted codes** is drawn as a sheet over the list of things to set up. The list is the factor list with `header` set to `AuthenticatorListHeader.Enroll`: every row is one thing to set up, and `select(rowId)` starts it. A row to set up (`MfaFactorId.PhoneEnrollment`) always has a blank `title`: show `messages.phoneEnrollment.row` for it, and `messages.authenticatorList.setUpAction` at the end of the row. The sheet holds two steps. The number is `phoneEnrollment` (a `PhoneEnrollmentModel`): `submit(number, country)` sends the number, which is checked on the device first, and `isSending`, `error` (`PhoneEnrollmentError`) and `requestError` say what to show. The code that is texted to it is `phoneEnrollmentCode` (a `PhoneChallengeModel`, as for a sign-in code): `edit()` goes back to change the number, and `phoneNumber` is the number as the user typed it, so personal data that no description prints. On both, `switchFactor()` goes back to the list, which the sheet's close button does, and `cancel()` leaves. A screen of your own for either one draws all of it, with no list behind. The words are under `phoneEnrollment`, and `authenticatorList { headers { enroll { ... } } }` for the list.
 
 The factor list (`authenticatorList`), the phone code screen (`phoneChallenge`), the email code screen (`emailChallenge`), the authenticator app screen (`totpChallenge`), the recovery code screen (`recoveryCodeChallenge`) and the error screen (`error`) are replaced the same way. There is no screen to replace for loading. Models hold data only, and every action defaults to doing nothing, so they are easy to build for a preview or a test of your own screen. To build the words, use `ResolvedMfaMessages.from(context)`, and pass `MfaMessages { ... }` as the second argument to include your own.
 
@@ -805,6 +810,7 @@ Box {
     when (val current = step) {
         is MfaStep.Loading -> MyLoading()
         is MfaStep.AuthenticatorList -> MyList(current.model)
+        is MfaStep.PhoneEnrollment -> MyPhoneNumber(current.model)
         is MfaStep.Factor -> when (val model = current.step.model) {
             is PushChallengeModel -> MyPush(model)
             is PhoneChallengeModel -> MyPhone(model)
@@ -820,13 +826,14 @@ Box {
 }
 ```
 
-- An `MfaStep` is `Loading`, `AuthenticatorList`, `Error`, or `Factor(step)` for a factor's own screen. Read `step.factor` (for example `MfaFactorId.Push`) and check `step.model` for that factor's model. New factors add no case, so keep the `else` branch.
+- An `MfaStep` is `Loading`, `AuthenticatorList`, `PhoneEnrollment`, `Error`, or `Factor(step)` for a factor's own screen. Read `step.factor` (for example `MfaFactorId.Push`) and check `step.model` for that factor's model. New factors add no case, so keep the `else` branch.
+- **Setting a phone up** is never offered through the stream: the login's own steps never set anything up, and sign-up draws its set-up with the library's screens (yours, if you replaced them), so a stream never shows it. Keep the `else` branch on a `when` over `header` all the same, as a later release may add a case.
 - `stream.step` is `null` when there is nothing to draw: before MFA, after it ends, or when no factor can be used. Your overlay goes away and the login's own screen shows.
 - `stream.result` is `MfaResult.SignedIn` or `MfaResult.Ended(error)` when MFA ends, and goes back to `null` when the next MFA starts.
 - On the recovery code step, the login still sets `FLAG_SECURE` on the Activity's window while `RecoveryCodeChallengeModel.newCode` is not null, so your own screen is kept out of screenshots too.
 - The login still draws its own background, navigation bar and Back. Only the MFA steps are yours. Every control is an action on a model, and on the error step `leave()` returns to the first screen.
 
-Adding `onMfaError`, `mfa`, `preference`, `entry` or `signup`, and the new properties of `Auth0Color`, `Auth0Sizes` and `Auth0ThemeConfiguration`, is source-compatible. Your app must be recompiled against this version. The first screen also looks different without any change of yours: see [Customize the Entry Screen](#customize-the-entry-screen).
+Adding `onMfaError`, `mfa`, `preference`, `entry` or `signup`, and the new properties of `Auth0Color`, `Auth0Sizes` and `Auth0ThemeConfiguration`, is source-compatible. Your app must be recompiled against this version. `PhoneChallengeModel` has a new last field, `edit`, so `copy` and destructuring of it need the recompile too. `AuthenticatorListHeader` has a new case, `Enroll`: a `when` over `header` in your own list screen needs an `else` branch. The first screen also looks different without any change of yours: see [Customize the Entry Screen](#customize-the-entry-screen).
 
 ### Flow Behaviour
 

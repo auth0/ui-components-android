@@ -40,12 +40,15 @@ import com.auth0.universalcomponents.feature.mfachallenge.TotpChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.forDisplay
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.hasDigits
 import com.auth0.universalcomponents.presentation.ui.components.CircularLoader
+import com.auth0.universalcomponents.presentation.ui.components.DEFAULT_BOX_ASPECT_RATIO
+import com.auth0.universalcomponents.presentation.ui.components.sheet.Auth0BottomSheetScope
 import com.auth0.universalcomponents.presentation.ui.flow.FlowErrorScreen
 import com.auth0.universalcomponents.presentation.ui.flow.FlowLoadingScreen
 import com.auth0.universalcomponents.presentation.ui.flow.FlowPrimaryButton
 import com.auth0.universalcomponents.presentation.ui.flow.FlowScreenHeader
 import com.auth0.universalcomponents.presentation.ui.flow.FlowStepLayout
 import com.auth0.universalcomponents.presentation.ui.flow.FlowTextButton
+import com.auth0.universalcomponents.presentation.ui.flow.subtitleWithEdit
 import com.auth0.universalcomponents.theme.Auth0Theme
 
 /*
@@ -87,6 +90,7 @@ internal fun MfaAuthenticatorListScreen(
     val header = when (model.header) {
         AuthenticatorListHeader.Challenge -> messages.authenticatorList.headers.challenge
         AuthenticatorListHeader.ChallengeAdditional -> messages.authenticatorList.headers.challengeAdditional
+        AuthenticatorListHeader.Enroll -> messages.authenticatorList.headers.enroll
     }
     FlowStepLayout(
         modifier = modifier,
@@ -105,6 +109,9 @@ internal fun MfaAuthenticatorListScreen(
                         icon = row.icon?.let { painterResource(it) },
                         label = words.title,
                         subtitle = words.description,
+                        trailingText = messages.authenticatorList.setUpAction.takeIf {
+                            model.header == AuthenticatorListHeader.Enroll
+                        },
                         onClick = { model.select(row.id) },
                         isBusy = row.id == model.pendingRowId,
                         enabled = model.pendingRowId == null,
@@ -259,7 +266,7 @@ internal fun ResolvedMfaMessages.EmailChallenge.subtitleFor(address: String): St
     if (address.isBlank()) descriptionUnnamed else description(address)
 
 /** The words of a code screen; each factor's screen fills them from its own messages. */
-private class CodeEntryWords(
+internal class CodeEntryWords(
     val title: String,
     val subtitle: String,
     val codeLabel: String,
@@ -268,13 +275,14 @@ private class CodeEntryWords(
     val noConnection: String,
     val verifyAnotherWay: String,
     val sent: SentCodeWords? = null,
+    val editLabel: String? = null,
 )
 
 /**
  * The words only a code the server sends has: it can expire, a resend can be refused as too many, and it can be sent
  * again. The screen of a code nothing sends, such as an authenticator app's, is given none.
  */
-private class SentCodeWords(
+internal class SentCodeWords(
     val expiredCode: String,
     val tooManyRequests: String,
     val resendButton: String,
@@ -284,13 +292,18 @@ private class SentCodeWords(
 /**
  * The body every code screen shares, drawn from the model: the six boxes, one line under them, Verify, and Resend and
  * "Verify another way" when the model allows them. The title's second line turns off the font's contextual
- * alternates, since it may show a hidden number or address (`*********0128`, `s***@example.com`).
+ * alternates, since it may show a hidden number or address (`*********0128`, `s***@example.com`). Given a [sheet], it is
+ * drawn as that sheet's content instead of a screen of its own, with "Edit" after the line under the title when there is an
+ * [onEdit] and a [CodeEntryWords.editLabel]. With [requestFocusOnAppear] false the keyboard waits for a tap on the boxes.
  */
 @Composable
-private fun MfaCodeEntry(
+internal fun MfaCodeEntry(
     model: CodeChallengeModel,
     words: CodeEntryWords,
     modifier: Modifier = Modifier,
+    sheet: Auth0BottomSheetScope? = null,
+    onEdit: (() -> Unit)? = null,
+    requestFocusOnAppear: Boolean = true,
 ) {
     val dimensions = Auth0Theme.dimensions
     var code by rememberSaveable { mutableStateOf("") }
@@ -316,18 +329,33 @@ private fun MfaCodeEntry(
         else -> null
     }
 
-    FlowStepLayout(
+    StepSlotsLayout(
+        sheet = sheet,
         modifier = modifier,
         pageDescription = {
-            FlowScreenHeader(
-                title = words.title,
-                subtitle = words.subtitle,
-                subtitleFontFeatures = NO_CONTEXTUAL_ALTERNATES,
-            )
+            if (sheet != null) {
+                sheet.Header(
+                    title = words.title,
+                    subtitleLine = subtitleWithEdit(
+                        subtitle = words.subtitle,
+                        fontFeatures = NO_CONTEXTUAL_ALTERNATES,
+                        editLabel = words.editLabel,
+                        onEdit = onEdit,
+                        isEditEnabled = !isBusy,
+                        editColor = Auth0Theme.colors.textBold,
+                    ),
+                )
+            } else {
+                FlowScreenHeader(
+                    title = words.title,
+                    subtitle = words.subtitle,
+                    subtitleFontFeatures = NO_CONTEXTUAL_ALTERNATES,
+                )
+            }
         },
         content = {
             Text(text = words.codeLabel, style = Auth0Theme.typography.label, color = Auth0Theme.colors.textBold)
-            Spacer(Modifier.height(dimensions.spacingMd))
+            Spacer(Modifier.height(if (sheet != null) dimensions.spacingSm else dimensions.spacingMd))
             LoginCodeField(
                 code = code,
                 // The digits on show are the ones being checked, and a wrong-code answer should still be seen.
@@ -340,6 +368,8 @@ private fun MfaCodeEntry(
                 isError = showsWrongCode,
                 // The visible label is a separate node, so TalkBack would land on an unnamed edit box.
                 modifier = Modifier.semantics { contentDescription = words.codeLabel },
+                requestFocusOnAppear = requestFocusOnAppear,
+                boxAspectRatio = if (sheet != null) SHEET_BOX_ASPECT_RATIO else DEFAULT_BOX_ASPECT_RATIO,
             )
             if (problemText != null) {
                 Text(
@@ -397,7 +427,6 @@ private fun MfaCodeEntry(
         } else {
             null
         },
-        pinActionsToBottom = false,
     )
 }
 
@@ -486,6 +515,7 @@ internal fun AuthenticatorListModel.Row.words(messages: ResolvedMfaMessages): Re
         return if (title.isBlank()) kind else ResolvedMfaMessages.Message(kind.title, title)
     }
     // The user's own app and codes have no name or number: the row is always the factor's name with its description.
+    if (factor == MfaFactorId.PhoneEnrollment) return messages.phoneEnrollment.row
     if (factor == MfaFactorId.Totp) return messages.totpChallenge.row
     if (factor == MfaFactorId.RecoveryCode) return messages.recoveryCodeChallenge.row
     if (factor != MfaFactorId.Push) return ResolvedMfaMessages.Message(title, subtitle.orEmpty())

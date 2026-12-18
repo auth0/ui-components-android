@@ -10,7 +10,7 @@ Read when you add or change an MFA factor, an MFA screen, the MFA engine or redu
 - The factors come from `toMfaFactors()` (`MfaFactorMapper`), which the login repository calls when the first factor ends in `MfaRequired`.
 - `MfaHost` draws it. A headless app draws it from an `MfaStepStream` (see Customising).
 - Step-up is not supported, and the sign-in never sets a factor up. Process death starts the sign-in again.
-- Setting a phone up runs on the same engine and reducer (`EnrollmentReducer`, see Setting up a phone). A flow turns it on by giving `MfaReducer` the options to offer; no screen draws it yet.
+- Setting a phone up runs on the same engine and reducer (`EnrollmentReducer`, see Setting up a phone). A flow turns it on by giving `MfaReducer` the options to offer. `MfaHost` draws it as the list of what can be set up (`AuthenticatorListHeader.Enroll`) with one sheet over it that changes from the number to the code; nothing offers it until a flow does.
 
 **The loop** (`MfaContract.kt`):
 
@@ -75,6 +75,9 @@ Read when you add or change an MFA factor, an MFA screen, the MFA engine or redu
 - The code step is `CodeEntry` on an `EnrolledPhone`. Resend is always on offer, and an expired code (`enrollment_expired`, read as `TokenExpired`) opens it at once.
 - Back goes one step (the code to the number, the number to the list). Closing the sheet goes straight to the list. Both do nothing while a request is on its way.
 - A number the server refuses, or a limit on texts, keeps the set-up open on the number (on the code, for a resend). A resend whose number is now refused ends it.
+- On screen (`MfaEnrollmentScreens.kt`), the list, the number and the code are one step for the transition (`MfaHost.transitionIdentity` and `navigationDepth`), so nothing slides between them.
+  - The number field takes the digits of any script and sends them as 0-9. A leading 0 is the trunk prefix and is dropped, except for the dial codes 39, 378, 225, 229 and 241 (`dialledFrom`); a number that starts `00` is refused on the device.
+  - The country list (`MfaCountryStep.kt`) is a step of the same sheet. The sheet is locked over it, so its own Back handler returns to the number. A search matches a dial code with or without the `+`, and a name with or without its spaces. A row shows the name with its words apart (`displayName`), while the state keeps the identifier (`Country.name`).
 - A first send with no answer keeps the number, so the user may tap again; the send may have reached the server. Any other failure ends the set-up. `MfaError.TooManyAuthenticators` is the one for a user who is at the server's limit of second factors.
 
 **Back and Cancel:**
@@ -136,8 +139,9 @@ A send, code check or confirm the user left is cancelled, and its answer is drop
   - Defaults are `auth0_mfa_*` strings.
   - Set only what you change.
   - `ResolvedMfaMessages.from(context)` is for previews and headless apps.
-- `MfaScreens { pushChallenge { … }; phoneChallenge { … }; emailChallenge { … }; totpChallenge { … }; recoveryCodeChallenge { … }; authenticatorList { … }; error { … } }` replaces a screen.
+- `MfaScreens { pushChallenge { … }; phoneChallenge { … }; emailChallenge { … }; totpChallenge { … }; recoveryCodeChallenge { … }; authenticatorList { … }; phoneEnrollment { … }; error { … } }` replaces a screen.
   - A replacement gets the same model and the resolved words.
+  - `phoneEnrollment { … }` replaces the number of a set-up and `phoneEnrollmentCode { … }` its code. The code is a phone model under `MfaFactorId.PhoneEnrollment`, so it never goes to the app's own phone challenge screen. The words are `MfaMessages.phoneEnrollment`, and `errors.tooManyAuthenticators` for the limit.
   - The loading screen can't be replaced.
 - `MfaPresentation.Headless(MfaStepStream)` lets the app draw every MFA screen from `stream.step` / `stream.result`.
   - The app creates the stream once (`remember`).

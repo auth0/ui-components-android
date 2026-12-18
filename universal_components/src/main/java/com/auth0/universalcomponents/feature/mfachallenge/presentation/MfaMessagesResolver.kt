@@ -44,57 +44,18 @@ internal fun MfaMessages.resolve(resources: Resources): ResolvedMfaMessages {
                     R.string.auth0_mfa_authenticator_list_headers_challenge_additional_title,
                     R.string.auth0_mfa_authenticator_list_headers_challenge_additional_description,
                 ),
+                enroll = message(
+                    headers.enroll,
+                    R.string.auth0_mfa_authenticator_list_headers_enroll_title,
+                    R.string.auth0_mfa_authenticator_list_headers_enroll_description,
+                ),
             ),
+            setUpAction = word(authenticatorList.setUpAction, R.string.auth0_mfa_authenticator_list_set_up_action),
         ),
         loading = ResolvedMfaMessages.Loading(
             word(loading.accessibilityLabel, R.string.auth0_mfa_loading_accessibility_label),
         ),
-        errors = ResolvedMfaMessages.Errors(
-            startOver = word(errors.startOver, R.string.auth0_mfa_errors_start_over),
-            close = word(errors.close, R.string.auth0_mfa_errors_close),
-            messageByError = mapOf(
-                MfaError.Cancelled::class.java to message(
-                    errors.cancelled,
-                    R.string.auth0_mfa_errors_cancelled_title,
-                    R.string.auth0_mfa_errors_cancelled_description,
-                ),
-                MfaError.TokenExpired::class.java to message(
-                    errors.tokenExpired,
-                    R.string.auth0_mfa_errors_token_expired_title,
-                    R.string.auth0_mfa_errors_token_expired_description,
-                ),
-                MfaError.TokenInvalid::class.java to message(
-                    errors.tokenInvalid,
-                    R.string.auth0_mfa_errors_token_invalid_title,
-                    R.string.auth0_mfa_errors_token_invalid_description,
-                ),
-                MfaError.Rejected::class.java to message(
-                    errors.rejected,
-                    R.string.auth0_mfa_errors_rejected_title,
-                    R.string.auth0_mfa_errors_rejected_description,
-                ),
-                MfaError.TooManyAttempts::class.java to message(
-                    errors.tooManyAttempts,
-                    R.string.auth0_mfa_errors_too_many_attempts_title,
-                    R.string.auth0_mfa_errors_too_many_attempts_description,
-                ),
-                MfaError.NoEligibleFactors::class.java to message(
-                    errors.noEligibleFactors,
-                    R.string.auth0_mfa_errors_no_eligible_factors_title,
-                    R.string.auth0_mfa_errors_no_eligible_factors_description,
-                ),
-                MfaError.Network::class.java to message(
-                    errors.network,
-                    R.string.auth0_mfa_errors_network_title,
-                    R.string.auth0_mfa_errors_network_description,
-                ),
-                MfaError.Unexpected::class.java to message(
-                    errors.unexpected,
-                    R.string.auth0_mfa_errors_unexpected_title,
-                    R.string.auth0_mfa_errors_unexpected_description,
-                ),
-            ),
-        ),
+        errors = errors.resolve(resources),
         pushChallenge = ResolvedMfaMessages.PushChallenge(
             row = message(
                 push.row,
@@ -119,6 +80,67 @@ internal fun MfaMessages.resolve(resources: Resources): ResolvedMfaMessages {
         emailChallenge = emailChallenge.resolve(resources),
         totpChallenge = totpChallenge.resolve(resources),
         recoveryCodeChallenge = recoveryCodeChallenge.resolve(resources),
+        phoneEnrollment = phoneEnrollment.resolve(resources),
+    )
+}
+
+/** The words of every way MFA can end and of the error screen's exits, resolved the same way as the rest. */
+private fun MfaMessages.Errors.resolve(resources: Resources): ResolvedMfaMessages.Errors {
+    fun word(override: String?, @StringRes id: Int) = override ?: resources.getString(id)
+
+    fun message(override: MfaMessages.Message, @StringRes title: Int, @StringRes description: Int) =
+        ResolvedMfaMessages.Message(word(override.title, title), word(override.description, description))
+
+    return ResolvedMfaMessages.Errors(
+        startOver = word(startOver, R.string.auth0_mfa_errors_start_over),
+        close = word(close, R.string.auth0_mfa_errors_close),
+        messageByError = mapOf(
+            MfaError.Cancelled::class.java to message(
+                cancelled,
+                R.string.auth0_mfa_errors_cancelled_title,
+                R.string.auth0_mfa_errors_cancelled_description,
+            ),
+            MfaError.TokenExpired::class.java to message(
+                tokenExpired,
+                R.string.auth0_mfa_errors_token_expired_title,
+                R.string.auth0_mfa_errors_token_expired_description,
+            ),
+            MfaError.TokenInvalid::class.java to message(
+                tokenInvalid,
+                R.string.auth0_mfa_errors_token_invalid_title,
+                R.string.auth0_mfa_errors_token_invalid_description,
+            ),
+            MfaError.Rejected::class.java to message(
+                rejected,
+                R.string.auth0_mfa_errors_rejected_title,
+                R.string.auth0_mfa_errors_rejected_description,
+            ),
+            MfaError.TooManyAttempts::class.java to message(
+                tooManyAttempts,
+                R.string.auth0_mfa_errors_too_many_attempts_title,
+                R.string.auth0_mfa_errors_too_many_attempts_description,
+            ),
+            MfaError.NoEligibleFactors::class.java to message(
+                noEligibleFactors,
+                R.string.auth0_mfa_errors_no_eligible_factors_title,
+                R.string.auth0_mfa_errors_no_eligible_factors_description,
+            ),
+            MfaError.TooManyAuthenticators::class.java to message(
+                tooManyAuthenticators,
+                R.string.auth0_mfa_errors_too_many_authenticators_title,
+                R.string.auth0_mfa_errors_too_many_authenticators_description,
+            ),
+            MfaError.Network::class.java to message(
+                network,
+                R.string.auth0_mfa_errors_network_title,
+                R.string.auth0_mfa_errors_network_description,
+            ),
+            MfaError.Unexpected::class.java to message(
+                unexpected,
+                R.string.auth0_mfa_errors_unexpected_title,
+                R.string.auth0_mfa_errors_unexpected_description,
+            ),
+        ),
     )
 }
 
@@ -231,6 +253,48 @@ private fun MfaMessages.RecoveryCodeChallenge.resolve(resources: Resources): Res
         savedConfirmation = word(savedConfirmation, R.string.auth0_mfa_recovery_code_challenge_saved_confirmation),
         copied = word(copied, R.string.auth0_mfa_recovery_code_challenge_copied),
         copyCode = word(copyCode, R.string.auth0_mfa_recovery_code_challenge_copy_code),
+    )
+}
+
+/** The words of setting a phone up (its list row, number sheet and code sheet), resolved the same way as the rest. */
+private fun MfaMessages.PhoneEnrollment.resolve(resources: Resources): ResolvedMfaMessages.PhoneEnrollment {
+    fun word(override: String?, @StringRes id: Int) = override ?: resources.getString(id)
+
+    return ResolvedMfaMessages.PhoneEnrollment(
+        row = ResolvedMfaMessages.Message(
+            word(row.title, R.string.auth0_mfa_phone_enrollment_row_title),
+            word(row.description, R.string.auth0_mfa_phone_enrollment_row_description),
+        ),
+        number = ResolvedMfaMessages.PhoneEnrollment.Number(
+            title = word(number.title, R.string.auth0_mfa_phone_enrollment_number_title),
+            description = word(number.description, R.string.auth0_mfa_phone_enrollment_number_description),
+            label = word(number.label, R.string.auth0_mfa_phone_enrollment_number_label),
+            continueButton = word(number.continueButton, R.string.auth0_mfa_phone_enrollment_number_continue),
+            invalid = word(number.invalid, R.string.auth0_mfa_phone_enrollment_number_invalid),
+            tooManyRequests = word(
+                number.tooManyRequests,
+                R.string.auth0_mfa_phone_enrollment_number_too_many_requests,
+            ),
+        ),
+        code = ResolvedMfaMessages.PhoneEnrollment.Code(
+            title = word(code.title, R.string.auth0_mfa_phone_enrollment_code_title),
+            description = code.description ?: { number ->
+                resources.getString(R.string.auth0_mfa_phone_enrollment_code_description, number)
+            },
+            codeLabel = word(code.codeLabel, R.string.auth0_mfa_phone_enrollment_code_code_label),
+            verifyButton = word(code.verifyButton, R.string.auth0_mfa_phone_enrollment_code_verify_button),
+            wrongCode = word(code.wrongCode, R.string.auth0_mfa_phone_enrollment_code_wrong_code),
+            expiredCode = word(code.expiredCode, R.string.auth0_mfa_phone_enrollment_code_expired_code),
+            tooManyRequests = word(code.tooManyRequests, R.string.auth0_mfa_phone_enrollment_code_too_many_requests),
+            resend = ResolvedMfaMessages.PhoneEnrollment.Code.Resend(
+                button = word(code.resend.button, R.string.auth0_mfa_phone_enrollment_code_resend_button),
+                cooldown = code.resend.cooldown ?: { seconds ->
+                    resources.getString(R.string.auth0_mfa_phone_enrollment_code_resend_cooldown, seconds)
+                },
+            ),
+        ),
+        noConnection = word(noConnection, R.string.auth0_mfa_phone_enrollment_no_connection),
+        edit = word(edit, R.string.auth0_mfa_phone_enrollment_edit),
     )
 }
 

@@ -1,5 +1,9 @@
 package com.auth0.universalcomponents.presentation.ui.components.sheet
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /**
  * Makes sure a closing sheet tells the host once, and runs the action that closed it once, however the sheet ends
  * up hidden: our own hide, or the Back, scrim and swipe hides of the Material sheet, which can cancel ours.
@@ -10,8 +14,11 @@ internal class Auth0BottomSheetCloseState(private val onDismissed: () -> Unit) {
     private var pending: (() -> Unit)? = null
     private var isFinished = false
 
-    /** True from [begin] until the sheet is hidden or the close is [cancel]led. */
-    var isClosing = false
+    /**
+     * True from [begin] until the sheet is hidden or the close is [cancel]led. Read in a composition, so the sheet can stop
+     * taking taps the moment it starts to close.
+     */
+    var isClosing by mutableStateOf(false)
         private set
 
     /** True when the caller should now hide the sheet; false when the sheet is already closing or closed. */

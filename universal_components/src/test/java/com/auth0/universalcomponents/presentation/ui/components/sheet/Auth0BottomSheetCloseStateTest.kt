@@ -87,4 +87,12 @@ class Auth0BottomSheetCloseStateTest {
         state.begin {}
         assertThat(state.isClosing).isTrue()
     }
+
+    @Test
+    fun `isClosing - stays true once the sheet is hidden, so a hidden sheet never takes a tap again`() {
+        state.begin {}
+        state.finish()
+
+        assertThat(state.isClosing).isTrue()
+    }
 }

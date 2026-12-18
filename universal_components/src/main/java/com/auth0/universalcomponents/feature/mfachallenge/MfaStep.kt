@@ -16,10 +16,14 @@ import androidx.compose.runtime.Immutable
  * recompile if you use them.
  *
  * A model can change often (the push model every second, while the resend wait counts down), so draw from the latest
- * one. A later release may add steps, factors and error cases: give every `when` over these types an `else` branch.
+ * one. A later release may add steps, factors, error cases and list headings: give every `when` over these types an
+ * `else` branch.
  */
 
-/** The screen MFA is on. A new factor adds no case here: its screen is a [Factor]. */
+/**
+ * The screen MFA is on. A new factor adds no case here: its screen is a [Factor]. Setting a phone up is the exception for
+ * its number, which no factor owns yet: that is [PhoneEnrollment].
+ */
 sealed interface MfaStep {
 
     /** Something is going out or coming in, and there is nothing to ask the user. */
@@ -34,6 +38,10 @@ sealed interface MfaStep {
     @Immutable
     data class Factor(val step: MfaFactorStep) : MfaStep
 
+    /** The number to set a phone up with. The code that follows is a [Factor] of [MfaFactorId.PhoneEnrollment]. */
+    @Immutable
+    data class PhoneEnrollment(val model: PhoneEnrollmentModel) : MfaStep
+
     /** MFA ended without signing in, and says why. */
     @Immutable
     data class Error(val model: ErrorModel) : MfaStep
@@ -43,7 +51,10 @@ sealed interface MfaStep {
 @Immutable
 data class LoadingModel @JvmOverloads constructor(val cancel: (() -> Unit)? = null)
 
-/** Which words head the list. */
+/**
+ * Which words head the list. A later release may add cases: give every `when` over it an `else` branch. The compiler may
+ * call that branch redundant today; it is what keeps your app working once a case is added.
+ */
 enum class AuthenticatorListHeader {
 
     /** The first factor. */
@@ -51,12 +62,18 @@ enum class AuthenticatorListHeader {
 
     /** The server asked for one more factor after the first one passed. */
     ChallengeAdditional,
+
+    /**
+     * The user has no second factor yet, and these are the ones the server lets them set up. Every row is one to set
+     * up, so [select] starts its set-up, and the list shows even with a single row.
+     */
+    Enroll,
 }
 
 /**
- * The factors one round offers. [round] counts from 1; it is above 1 when the server asked for one more factor.
- * While [pendingRowId]'s challenge goes out, that row is busy and the others should not be tapped. [select] picks a
- * row; [cancel] leaves MFA.
+ * The factors one round offers, or, under [AuthenticatorListHeader.Enroll], the ones to set up. [round] counts from 1; it
+ * is above 1 when the server asked for one more factor. While [pendingRowId]'s challenge goes out, that row is busy and
+ * the others should not be tapped. [select] picks a row; [cancel] leaves MFA.
  */
 @Immutable
 data class AuthenticatorListModel @JvmOverloads constructor(
@@ -74,6 +91,9 @@ data class AuthenticatorListModel @JvmOverloads constructor(
      * [delivery] says how its code is sent (the standard list words the row from both); for an email it is the address
      * as the server hides it, and blank when the server gave none (`messages.emailChallenge.row`); for an authenticator
      * app (`messages.totpChallenge.row`) and a recovery code (`messages.recoveryCodeChallenge.row`) it is always blank.
+     * On a list of things to set up ([AuthenticatorListHeader.Enroll]) every row is one to set up, and its title is always
+     * blank too: for [MfaFactorId.PhoneEnrollment] show `messages.phoneEnrollment.row`, and
+     * `messages.authenticatorList.setUpAction` at the end of the row.
      * [subtitle] is null from this library: the standard list words its second line from the messages too. [icon] is a
      * drawable of this library; null draws none.
      */
@@ -157,6 +177,11 @@ sealed interface SentCodeChallengeModel : CodeChallengeModel {
 /**
  * A code was sent to [phoneNumber] (as the server hides it) by [delivery], and waits to be typed. See
  * [SentCodeChallengeModel] and [CodeChallengeModel] for what the other fields mean.
+ *
+ * It is also the code of a phone being set up, a [MfaStep.Factor] of [MfaFactorId.PhoneEnrollment]. There [phoneNumber]
+ * is the number as the user typed it, so personal data: the description leaves it out. [edit] goes back to the number to
+ * change it, and is null for a challenge. [switchFactor] goes back to the list of things to set up, and [canSwitch] is
+ * true, since the standard screen reaches that with the sheet's close button and not with a link.
  */
 @Immutable
 data class PhoneChallengeModel @JvmOverloads constructor(
@@ -174,7 +199,54 @@ data class PhoneChallengeModel @JvmOverloads constructor(
     override val cancel: () -> Unit = {},
     override val requestError: MfaError? = null,
     override val isCodeExpired: Boolean = false,
-) : SentCodeChallengeModel
+    val edit: (() -> Unit)? = null,
+) : SentCodeChallengeModel {
+
+    override fun toString(): String =
+        "PhoneChallengeModel(delivery=$delivery, isWrongCode=$isWrongCode, isVerifying=$isVerifying, " +
+            "isResending=$isResending, canResend=$canResend, resendAvailableIn=$resendAvailableIn, " +
+            "canSwitch=$canSwitch, requestError=$requestError, isCodeExpired=$isCodeExpired)"
+}
+
+/**
+ * Why the server refused the number, or the send, and the user may try again. A later release may add cases: give every
+ * `when` over it an `else` branch. The compiler may call that branch redundant today; it is what keeps your app working
+ * once a case is added.
+ */
+enum class PhoneEnrollmentError {
+
+    /** The number is not one the server takes. */
+    InvalidNumber,
+
+    /** Too many codes were asked for. */
+    TooManyRequests,
+}
+
+/**
+ * The number a phone is set up with: the first screen of setting a phone up, drawn as a sheet over the list. The code that
+ * is texted to it comes next, as a [PhoneChallengeModel] of [MfaFactorId.PhoneEnrollment].
+ *
+ * [number] (as typed, with its dial code) and [country] (the name the country picker lists it by) come back whenever the
+ * user returns here with Edit. [submit] sends the number the user typed, unless [isSending]; a number that can't work is
+ * refused on the device and nothing is sent. [error] is why the server refused it, and [requestError] is a
+ * [MfaError.Network] when a send got no answer and the same number may be tried again. [switchFactor] goes back to the
+ * list of things to set up, which the sheet's close button does, and is not to be called while [isSending]. [cancel]
+ * leaves MFA. The number is personal data, so the description leaves it out.
+ */
+@Immutable
+data class PhoneEnrollmentModel @JvmOverloads constructor(
+    val number: String = "",
+    val country: String? = null,
+    val isSending: Boolean = false,
+    val error: PhoneEnrollmentError? = null,
+    val requestError: MfaError? = null,
+    val submit: (number: String, country: String?) -> Unit = { _, _ -> },
+    val switchFactor: () -> Unit = {},
+    val cancel: () -> Unit = {},
+) {
+
+    override fun toString(): String = "PhoneEnrollmentModel(isSending=$isSending, error=$error, requestError=$requestError)"
+}
 
 /** How a phone gets its code. */
 enum class PhoneDelivery {

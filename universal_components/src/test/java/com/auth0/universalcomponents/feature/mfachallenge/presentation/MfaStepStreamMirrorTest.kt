@@ -3,6 +3,7 @@ package com.auth0.universalcomponents.feature.mfachallenge.presentation
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.domain.network.Result
+import com.auth0.universalcomponents.feature.mfachallenge.AuthenticatorListHeader
 import com.auth0.universalcomponents.feature.mfachallenge.EmailChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.MfaFactorId
@@ -13,6 +14,8 @@ import com.auth0.universalcomponents.feature.mfachallenge.PushChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.RecoveryCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.TotpChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.CodeStatus
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentSent
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.auth0.universalcomponents.feature.mfachallenge.domain.model.PushStatus
 import com.auth0.universalcomponents.feature.mfachallenge.domain.repository.MfaRepository
@@ -234,6 +237,48 @@ class MfaStepStreamMirrorTest {
         assertThat(after.isWrongCode).isTrue()
 
         after.switchFactor()
+        runCurrent()
+
+        assertThat(stream.step.value).isInstanceOf(MfaStep.AuthenticatorList::class.java)
+    }
+
+    @Test
+    fun `set-up - the stream shows the list, then the number, then the code, and each tap reaches the engine`() = runTest {
+        coEvery { repository.enrollPhone("+14155550123") } returns
+            Result.Success(EnrollmentSent.Sent("+1415*****23"))
+        val engine = MfaEngine(
+            reducer = MfaReducer(emptyList(), listOf(EnrollmentOption.Phone)),
+            repository = repository,
+            hostScope = backgroundScope,
+            onEffect = { effects += it },
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            stream.mirror(engine, onLeave = { left++ })
+        }
+        engine.start()
+        runCurrent()
+
+        val list = stream.step.value as MfaStep.AuthenticatorList
+        assertThat(list.model.header).isEqualTo(AuthenticatorListHeader.Enroll)
+        list.model.select("phone_enrollment")
+        runCurrent()
+
+        val number = (stream.step.value as MfaStep.PhoneEnrollment).model
+        number.submit("+14155550123", "United States")
+        runCurrent()
+
+        val code = (stream.step.value as MfaStep.Factor).step
+        assertThat(code.factor).isEqualTo(MfaFactorId.PhoneEnrollment)
+        assertThat((code.model as PhoneChallengeModel).phoneNumber).isEqualTo("+14155550123")
+
+        (code.model as PhoneChallengeModel).edit?.invoke()
+        runCurrent()
+
+        val again = (stream.step.value as MfaStep.PhoneEnrollment).model
+        assertThat(again.number).isEqualTo("+14155550123")
+        assertThat(again.country).isEqualTo("United States")
+
+        again.switchFactor()
         runCurrent()
 
         assertThat(stream.step.value).isInstanceOf(MfaStep.AuthenticatorList::class.java)

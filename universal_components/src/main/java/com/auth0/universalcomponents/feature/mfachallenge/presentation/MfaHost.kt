@@ -1,6 +1,7 @@
 package com.auth0.universalcomponents.feature.mfachallenge.presentation
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,12 +13,14 @@ import com.auth0.universalcomponents.feature.mfachallenge.EmailChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.LoadingModel
 import com.auth0.universalcomponents.feature.mfachallenge.MfaConfiguration
 import com.auth0.universalcomponents.feature.mfachallenge.MfaPresentation
+import com.auth0.universalcomponents.feature.mfachallenge.MfaScreens
 import com.auth0.universalcomponents.feature.mfachallenge.MfaStep
 import com.auth0.universalcomponents.feature.mfachallenge.PhoneChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.PushChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.RecoveryCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.ResolvedMfaMessages
 import com.auth0.universalcomponents.feature.mfachallenge.TotpChallengeModel
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.MfaFactor
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.MfaAuthenticatorListScreen
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.MfaEmailChallengeScreen
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.MfaErrorScreen
@@ -25,7 +28,10 @@ import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.M
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.MfaPhoneChallengeScreen
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.MfaPushChallengeScreen
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.MfaRecoveryCodeChallengeScreen
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.MfaSetUpOnList
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.MfaTotpChallengeScreen
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.SheetSignals
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.onSetUpList
 import com.auth0.universalcomponents.presentation.ui.utils.stepTransition
 
 /**
@@ -53,6 +59,8 @@ internal fun MfaHost(
     isAwaitingApp: Boolean = false,
 ) {
     val state by engine.state.collectAsStateWithLifecycle()
+    val isFinishing by engine.isFinishing.collectAsStateWithLifecycle()
+    val sheetSignals = remember(engine) { SheetSignals(engine::onSheetShown, engine::onSheetClosed) }
     val currentOnLeave by rememberUpdatedState(onLeave)
     if (configuration.presentation is MfaPresentation.Headless && !isAwaitingApp && !state.isNoEligibleFactors) return
     val messages = configuration.messages.resolve()
@@ -72,15 +80,36 @@ internal fun MfaHost(
             val step = remember(visibleState, engine) {
                 visibleState.toMfaStep(onIntent = engine::onIntent, onLeave = { currentOnLeave() })
             }
-            MfaStepContent(step, configuration, messages)
+            // A sign-in held back for the sheet to close counts as leaving too, so the sheet slides away first.
+            val isLeaving = transition.targetState == EnterExitState.PostExit || isFinishing
+            MfaStepContent(step, configuration, messages, isLeaving, sheetSignals)
         }
     }
 }
 
-/** Draws one [MfaStep], with the app's screen where it replaced the standard one. It holds no logic. */
+/**
+ * Draws one [MfaStep], with the app's screen where it replaced the standard one. It holds no logic. The standard screens
+ * of setting a phone up are one list with a sheet over it, drawn from one place so the list stays while the sheet's
+ * content changes.
+ */
 @Composable
-private fun MfaStepContent(step: MfaStep, configuration: MfaConfiguration, messages: ResolvedMfaMessages) {
-    val screens = configuration.screens
+private fun MfaStepContent(
+    step: MfaStep,
+    configuration: MfaConfiguration,
+    messages: ResolvedMfaMessages,
+    isLeaving: Boolean,
+    sheetSignals: SheetSignals,
+) {
+    val setUp = step.onSetUpList(configuration.screens)
+    if (setUp != null) {
+        MfaSetUpOnList(setUp, configuration.screens, messages, isLeaving, sheetSignals)
+    } else {
+        MfaOtherStepContent(step, configuration.screens, messages)
+    }
+}
+
+@Composable
+private fun MfaOtherStepContent(step: MfaStep, screens: MfaScreens, messages: ResolvedMfaMessages) {
     when (step) {
         is MfaStep.Loading -> MfaLoadingScreen(step.model, messages = messages)
 
@@ -108,6 +137,8 @@ private fun MfaStepContent(step: MfaStep, configuration: MfaConfiguration, messa
             }
         }
 
+        is MfaStep.PhoneEnrollment -> screens.phoneEnrollment?.invoke(step.model, messages)
+
         is MfaStep.Error -> {
             val replacement = screens.error
             if (replacement != null) {
@@ -123,15 +154,14 @@ private fun MfaStepContent(step: MfaStep, configuration: MfaConfiguration, messa
  * Names the screen and ignores its data, so a data-only change doesn't animate. A challenge going out keeps the list
  * it was picked from, and each round's list is a new screen. Null is the wait for the app.
  */
-private val MfaState?.transitionIdentity: String
+internal val MfaState?.transitionIdentity: String
     get() = when (this) {
         null -> "awaitingApp"
         is MfaState.ChooseFactor -> "list:${round.number}"
         is MfaState.SendingChallenge -> if (round.showsList) "list:${round.number}" else "sending:${round.number}"
         is MfaState.PushWaiting -> "push:${round.number}"
-        is MfaState.CodeEntry -> "code:${round.number}"
-        is MfaState.ChooseEnrollment -> "enrollmentList"
-        is MfaState.EnrollNumber -> "enrollNumber"
+        is MfaState.CodeEntry -> if (factor is MfaFactor.EnrolledPhone) "setUp" else "code:${round.number}"
+        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> "setUp"
         is MfaState.SaveRecoveryCode -> "saveRecoveryCode:${round.number}"
         is MfaState.Failed -> "failed"
     }
@@ -140,18 +170,20 @@ private val MfaState?.transitionIdentity: String
  * Compared across a change: deeper pushes, shallower pops. Each round goes deeper than the one before, and the wait
  * for the app comes after MFA's last screen.
  */
-private val MfaState?.navigationDepth: Int
+internal val MfaState?.navigationDepth: Int
     get() = when (this) {
         null -> Int.MAX_VALUE
         is MfaState.ChooseFactor -> round.depth
-        is MfaState.ChooseEnrollment -> 2
-        is MfaState.EnrollNumber -> 3
+        is MfaState.ChooseEnrollment, is MfaState.EnrollNumber -> SET_UP_DEPTH
         is MfaState.SendingChallenge -> round.depth
         is MfaState.PushWaiting -> round.depth + 1
-        is MfaState.CodeEntry -> round.depth + 1
+        is MfaState.CodeEntry -> if (factor is MfaFactor.EnrolledPhone) SET_UP_DEPTH else round.depth + 1
         is MfaState.SaveRecoveryCode -> round.depth + 1
         is MfaState.Failed -> Int.MAX_VALUE
     }
 
 private val MfaRound.depth: Int
     get() = number * 2
+
+/** Every step of setting up is one screen: the list, with the sheet changing over it, so nothing slides between them. */
+private const val SET_UP_DEPTH = 2
