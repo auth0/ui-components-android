@@ -71,13 +71,28 @@ internal fun MfaState.toMfaStep(onIntent: (MfaIntent) -> Unit, onLeave: () -> Un
         // The new code on show: nothing to switch to, so that tap does nothing; Cancel leaves, and the code is lost.
         is MfaState.SaveRecoveryCode -> MfaStep.Factor(
             MfaFactorStep(
-                factor = MfaFactorId.RecoveryCode,
+                factor = if (state.isSetUp) MfaFactorId.RecoveryCodeEnrollment else MfaFactorId.RecoveryCode,
                 round = state.round.number,
                 model = RecoveryCodeChallengeModel(
                     newCode = state.newCode,
                     isVerifying = state.isConfirming,
                     requestError = state.requestError,
                     confirm = { onIntent(MfaIntent.ConfirmRecoveryCode) },
+                    cancel = cancel,
+                ),
+            ),
+        )
+
+        // The code did not come (no connection, or the server could not answer): no code yet, and the line says so until
+        // "Try again" is on its way.
+        is MfaState.RecoveryCodeMissing -> MfaStep.Factor(
+            MfaFactorStep(
+                factor = MfaFactorId.RecoveryCodeEnrollment,
+                round = state.round.number,
+                model = RecoveryCodeChallengeModel(
+                    isVerifying = state.isRetrying,
+                    requestError = if (state.isRetrying) null else state.cause.toError(),
+                    retry = { onIntent(MfaIntent.RetryRecoveryCode) },
                     cancel = cancel,
                 ),
             ),
@@ -220,6 +235,12 @@ private val EnrollmentOption.factorId: MfaFactorId
 
 private val EnrollmentOption.rowId: String
     get() = factorId.value
+
+/** What a model says of why the recovery code did not come: no answer reached us, or the server could not give one. */
+private fun MfaState.RecoveryCodeMissing.Cause.toError(): MfaError = when (this) {
+    MfaState.RecoveryCodeMissing.Cause.NoConnection -> MfaError.Network()
+    MfaState.RecoveryCodeMissing.Cause.ServerFailed -> MfaError.Unexpected()
+}
 
 private fun NumberError.toPublic() = when (this) {
     NumberError.Invalid -> PhoneEnrollmentError.InvalidNumber

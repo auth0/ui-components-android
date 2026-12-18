@@ -34,9 +34,12 @@ import com.auth0.universalcomponents.theme.Auth0ThemeConfiguration
  * for [MfaError.NoEligibleFactors] only: [MfaErrorHandling.Handled] means the app takes over (the user sees a spinner,
  * not an error), and [MfaErrorHandling.NotHandled], the default, shows MFA's own "not available" screen. For any
  * other error the screen already shows, and the answer changes nothing. A later release may add error cases, so give
- * the `when` an `else` branch.
+ * the `when` an `else` branch. The set-up of a second factor after a sign-up (see [signup]) is not reported here: it ends on
+ * its own error screen.
  *
- * [mfa] customizes MFA: change its words, replace a screen, or draw it all yourself (headless).
+ * [mfa] customizes MFA: change its words, replace a screen, or draw it all yourself (headless). The set-up of a second
+ * factor that follows a sign-up uses the same words and screens, and is always drawn by the library: a headless
+ * configuration is drawn as the standard screens there.
  *
  * [preference] chooses which way leads when the tenant offers both a code and a password for an email address; by
  * default, the order the server lists them in. Changing it starts the sign-in again.
@@ -181,6 +184,7 @@ private fun LoginWithSignup(
                         onExit = leaveSignup,
                         onLogIn = leaveSignup,
                         onAccountCreated = onAccountCreated,
+                        mfa = mfa,
                     )
                 }
             }

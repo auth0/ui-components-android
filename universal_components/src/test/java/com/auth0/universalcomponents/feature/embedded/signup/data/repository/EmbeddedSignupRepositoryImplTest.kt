@@ -36,6 +36,8 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupPasskeyOffer
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
+import com.auth0.universalcomponents.feature.mfachallenge.domain.repository.MfaRepository
 import com.google.common.truth.Truth.assertThat
 import io.mockk.clearAllMocks
 import io.mockk.every
@@ -56,11 +58,13 @@ class EmbeddedSignupRepositoryImplTest {
 
     private lateinit var client: EmbeddedAuthClient
     private lateinit var repository: EmbeddedSignupRepositoryImpl
+    private lateinit var mfa: MfaRepository
 
     @Before
     fun setup() {
         client = mockk()
-        repository = EmbeddedSignupRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION)
+        mfa = mockk()
+        repository = EmbeddedSignupRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION, mfa)
         every { client.authorize(CONNECTION, any(), any(), any()) } returns step(signup(EMAIL to true))
         every { client.signup() } returns step(NextAction.IdentifyEmail)
         every { client.identify(ADDRESS, IdentifierType.EMAIL) } returns step(challengeEmail(at = 0))
@@ -76,7 +80,7 @@ class EmbeddedSignupRepositoryImplTest {
 
     @Test
     fun `open - blank connection - fails with connection missing and calls nothing`() = runTest {
-        val failure = EmbeddedSignupRepositoryImpl(EmbeddedAuthSteps(client), " ").open().failure()
+        val failure = EmbeddedSignupRepositoryImpl(EmbeddedAuthSteps(client), " ", mfa).open().failure()
 
         assertThat(failure.error).isEqualTo(SignupError.ConnectionMissing)
         verify(exactly = 0) { client.authorize(any(), any(), any(), any()) }
@@ -99,6 +103,9 @@ class EmbeddedSignupRepositoryImplTest {
                     EmbeddedCapability.IDENTIFY_PHONE,
                     EmbeddedCapability.CHALLENGE_PHONE,
                     EmbeddedCapability.VERIFY_OTP,
+                    EmbeddedCapability.ENROLL_PHONE,
+                    EmbeddedCapability.ENROLL_RECOVERY_CODE,
+                    EmbeddedCapability.CONFIRM_RECOVERY_CODE,
                 ),
             )
         }
@@ -588,6 +595,28 @@ class EmbeddedSignupRepositoryImplTest {
     }
 
     @Test
+    fun `verify - the account exists with no second factor, and only a set-up is asked for - fails with the set-up, and keeps the session`() =
+        runTest {
+            every { client.verifyOtp(CODE, OtpType.OOB) } returns step(enrollPhone(PhoneDeliveryMethod.TEXT))
+            repository.open()
+
+            assertThat(repository.verify(CODE).failure().error)
+                .isEqualTo(SignupError.SetUpRequired(listOf(EnrollmentOption.Phone)))
+
+            repository.identify(EMAIL_ADDRESS)
+            verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
+        }
+
+    @Test
+    fun `verify - a set-up offered beside what a sign-up asks for - is not handed over, so no account is left half made`() =
+        runTest {
+            every { client.verifyOtp(CODE, OtpType.OOB) } returns
+                step(confirmSignup(), enrollPhone(PhoneDeliveryMethod.TEXT))
+
+            assertThat(repository.verify(CODE)).isInstanceOf(Result.Success::class.java)
+        }
+
+    @Test
     fun `verify - every required identifier verified - the account is ready to create`() = runTest {
         every { client.verifyOtp(CODE, OtpType.OOB) } returns step(confirmSignup())
 
@@ -732,6 +761,60 @@ class EmbeddedSignupRepositoryImplTest {
         every { client.confirmSignup() } returns step(NextAction.IdentifyEmail)
 
         assertThat(repository.createAccount().failure().error).isEqualTo(SignupError.MoreStepsRequired)
+    }
+
+    @Test
+    fun `createAccount - the tenant asks for a phone to be set up - fails with the set-up, and keeps the session`() =
+        runTest {
+            every { client.confirmSignup() } returns step(enrollPhone(PhoneDeliveryMethod.TEXT))
+            repository.open()
+
+            assertThat(repository.createAccount().failure().error)
+                .isEqualTo(SignupError.SetUpRequired(listOf(EnrollmentOption.Phone)))
+
+            // The session lives on in MFA: asking again is not a new sign-up, so nothing is opened.
+            repository.identify(EMAIL_ADDRESS)
+            verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
+        }
+
+    @Test
+    fun `createAccount - the tenant asks only for a phone that can only be called - is more than a sign-up gives`() =
+        runTest {
+            every { client.confirmSignup() } returns step(enrollPhone(PhoneDeliveryMethod.VOICE))
+
+            assertThat(repository.createAccount().failure().error).isEqualTo(SignupError.MoreStepsRequired)
+        }
+
+    @Test
+    fun `createAccountWithPasskey - the tenant asks for a phone to be set up - fails with the set-up, and keeps the session`() =
+        runTest {
+            every { client.confirmSignup(PasskeyRegistration(REGISTRATION)) } returns
+                step(enrollPhone(PhoneDeliveryMethod.TEXT))
+            val offering = offeringPasskeys()
+            offering.open()
+
+            assertThat(offering.createAccountWithPasskey(REGISTRATION).failure().error)
+                .isEqualTo(SignupError.SetUpRequired(listOf(EnrollmentOption.Phone)))
+
+            offering.identify(EMAIL_ADDRESS)
+            verify(exactly = 1) { client.authorize(CONNECTION, any(), any(), any()) }
+        }
+
+    @Test
+    fun `a set-up to run - is no ending, so nothing that checks for one takes it for one`() = runTest {
+        every { client.confirmSignup() } returns step(enrollPhone(PhoneDeliveryMethod.TEXT))
+
+        val error = repository.createAccount().failure().error
+
+        assertThat(error).isInstanceOf(SignupError.SetUpRequired::class.java)
+        assertThat(error).isNotInstanceOf(SignupError.Fatal::class.java)
+        assertThat(error).isNotInstanceOf(SignupError.Fixable::class.java)
+        assertThat(error).isNotInstanceOf(SignupError.Transient::class.java)
+    }
+
+    @Test
+    fun `mfaRepository - is the one the module built on this sign-up's own session`() {
+        assertThat(repository.mfaRepository()).isSameInstanceAs(mfa)
     }
 
     @Test
@@ -939,7 +1022,7 @@ class EmbeddedSignupRepositoryImplTest {
         )
 
     private fun offeringPasskeys() =
-        EmbeddedSignupRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION, offersPasskey = true)
+        EmbeddedSignupRepositoryImpl(EmbeddedAuthSteps(client), CONNECTION, mfa, offersPasskey = true)
 
     private fun challengeEmail(at: Int): NextAction.ChallengeEmail =
         sdkInstance(Int::class.java to at, String::class.java to MASKED_ADDRESS)
@@ -950,6 +1033,9 @@ class EmbeddedSignupRepositoryImplTest {
         masked: String = MASKED_NUMBER,
     ): NextAction.ChallengePhone =
         sdkInstance(Int::class.java to at, String::class.java to masked, List::class.java to ways.toList())
+
+    private fun enrollPhone(vararg ways: PhoneDeliveryMethod): NextAction.EnrollPhone =
+        sdkInstance(List::class.java to ways.toList())
 
     private fun verifyOtp(): NextAction.VerifyOtp =
         sdkInstance(

@@ -326,6 +326,8 @@
     <string name="auth0_mfa_recovery_code_challenge_saved_confirmation">I have saved this recovery code</string>
     <string name="auth0_mfa_recovery_code_challenge_copied">Copied</string>
     <string name="auth0_mfa_recovery_code_challenge_copy_code">Copy recovery code</string>
+    <string name="auth0_mfa_recovery_code_challenge_try_again">Try again</string>
+    <string name="auth0_mfa_recovery_code_challenge_request_failed">Something went wrong. Please try again in a few minutes.</string>
     <string name="auth0_mfa_errors_start_over">Start over</string>
     <string name="auth0_mfa_errors_close">Close</string>
     <string name="auth0_mfa_errors_cancelled_title">Verification cancelled.</string>

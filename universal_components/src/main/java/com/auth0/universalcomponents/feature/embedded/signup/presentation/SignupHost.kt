@@ -34,7 +34,13 @@ import com.auth0.universalcomponents.feature.embedded.presentation.screens.Login
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupChallenge
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
+import com.auth0.universalcomponents.feature.mfachallenge.MfaConfiguration
+import com.auth0.universalcomponents.feature.mfachallenge.MfaPresentation
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaForegroundEffect
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaHost
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.allowsBack
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.forDisplay
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.isShowingNewRecoveryCode
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.screens.NO_CONTEXTUAL_ALTERNATES
 import com.auth0.universalcomponents.presentation.ui.components.toast.Auth0ToastHost
 import com.auth0.universalcomponents.presentation.ui.components.toast.Auth0ToastMessage
@@ -42,6 +48,8 @@ import com.auth0.universalcomponents.presentation.ui.flow.FlowErrorScreen
 import com.auth0.universalcomponents.presentation.ui.flow.FlowLoadingScreen
 import com.auth0.universalcomponents.presentation.ui.mfa.phone.Country
 import com.auth0.universalcomponents.presentation.ui.utils.ObserveAsEvents
+import com.auth0.universalcomponents.presentation.ui.utils.SecureWindow
+import com.auth0.universalcomponents.presentation.ui.utils.crossFadeTransition
 import com.auth0.universalcomponents.presentation.ui.utils.stepTransition
 import com.auth0.universalcomponents.utils.PasskeyCreation
 import com.auth0.universalcomponents.utils.answerSheet
@@ -60,6 +68,10 @@ import kotlinx.coroutines.launch
  * and the like show as a toast over the screen that follows the code (the next identifier's, the password's or the
  * passkey's), which the toast outlasts.
  *
+ * When the tenant asks the new account to set a second factor up before it signs in, the sign-up screens give way to the
+ * set-up of that factor, drawn as MFA is, with [mfa]'s words and screens. Back and its error screen's "Start over" then
+ * leave through [onExit], since the account exists and there is no form to go back to.
+ *
  * [onExit] is the user leaving sign-up: Back from any screen but the code screen, the choice of how to get it, the
  * password screen and the passkey screen (which return to the entry, or to the form when it asks for several
  * identifiers; the passkey screen to the password screen it came from), or "Go back"; Back waits while a request is
@@ -75,8 +87,10 @@ internal fun SignupHost(
     modifier: Modifier = Modifier,
     onLogIn: (() -> Unit)? = null,
     onAccountCreated: () -> Unit = {},
+    mfa: MfaConfiguration = MfaConfiguration(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val setUp by viewModel.mfa.collectAsStateWithLifecycle()
     val currentOnAuthenticated by rememberUpdatedState(onAuthenticated)
     val currentOnAccountCreated by rememberUpdatedState(onAccountCreated)
     val currentOnExit by rememberUpdatedState(onExit)
@@ -115,45 +129,78 @@ internal fun SignupHost(
     LeaveWhenDisposed(viewModel)
 
     val send: (SignupIntent) -> Unit = remember(viewModel) { viewModel::send }
-    val onBack: () -> Unit = remember(viewModel) { { viewModel.send(SignupIntent.Back) } }
+    // Once the account exists, MFA owns Back: the sign-up form it would return to is gone.
+    val onBack: () -> Unit = remember(viewModel) {
+        {
+            if (viewModel.mfa.value != null) viewModel.onSetUpBack() else viewModel.send(SignupIntent.Back)
+        }
+    }
     BackHandler(onBack = onBack)
+    MfaForegroundEffect(setUp)
+    if (setUp.isShowingNewRecoveryCode()) SecureWindow()
+    val setUpConfiguration = remember(mfa) { mfa.forSignup() }
 
     // The state keeps only the number, and several countries share a dial code (+1), so on Edit or Try again the phone
     // screen would pick one of them itself. The host remembers the country the number was typed with, as the login does.
     var typedCountry by rememberSaveable { mutableIntStateOf(NO_COUNTRY) }
 
+    // The arrow shows what Back would do: once the account exists the engine decides, and it does nothing while a request
+    // is on its way or on the recovery code, which can't be gone back from. Otherwise it waits for a request, as the form does.
+    val setUpAllowsBack = setUp.allowsBack()
+
     Box(modifier = modifier.fillMaxSize()) {
         LoginScreenFrame(
             onBack = onBack,
             title = stringResource(R.string.embedded_signup_title),
-            isBackEnabled = !state.isBusy,
+            isBackEnabled = if (setUp != null) setUpAllowsBack else !state.isBusy,
         ) {
+            // The set-up fades in over the sign-up's screens and, once the user is signed in, out again to its success
+            // screen; the steps inside each keep their own transitions.
             AnimatedContent(
-                targetState = state,
-                contentKey = { it.transitionIdentity },
-                transitionSpec = {
-                    stepTransition(isForward = targetState.navigationDepth >= initialState.navigationDepth)
-                },
+                targetState = setUp,
+                contentKey = { it != null },
+                transitionSpec = { crossFadeTransition() },
                 modifier = Modifier.fillMaxSize(),
-                label = "signupState",
-            ) { shown ->
-                val isCurrent = shown.transitionIdentity == state.transitionIdentity
-                SignupScreen(
-                    state = shown,
-                    send = send,
-                    onBack = onBack,
-                    onLogIn = onLogIn,
-                    typedCountry = Country.countries.getOrNull(typedCountry),
-                    onCountryTyped = { typedCountry = Country.countries.indexOf(it) },
-                    password = rememberShownPassword(viewModel.typedPassword, isCurrent),
-                    onPasswordChange = viewModel::onPasswordTyped,
-                )
+                label = "signupSetUp",
+            ) { engine ->
+                if (engine != null) {
+                    MfaHost(engine = engine, onLeave = viewModel::leaveSetUp, configuration = setUpConfiguration)
+                } else {
+                    AnimatedContent(
+                        targetState = state,
+                        contentKey = { it.transitionIdentity },
+                        transitionSpec = {
+                            stepTransition(isForward = targetState.navigationDepth >= initialState.navigationDepth)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        label = "signupState",
+                    ) { shown ->
+                        val isCurrent = shown.transitionIdentity == state.transitionIdentity
+                        SignupScreen(
+                            state = shown,
+                            send = send,
+                            onBack = onBack,
+                            onLogIn = onLogIn,
+                            typedCountry = Country.countries.getOrNull(typedCountry),
+                            onCountryTyped = { typedCountry = Country.countries.indexOf(it) },
+                            password = rememberShownPassword(viewModel.typedPassword, isCurrent),
+                            onPasswordChange = viewModel::onPasswordTyped,
+                        )
+                    }
+                }
             }
         }
         // Last, so it is over the screen and its bar. Clears only the toast that went: one set in the same moment stays.
         Auth0ToastHost(message = toast, onDismiss = { gone -> if (toast == gone) verifiedKind = null })
     }
 }
+
+/**
+ * The words and screens the app set for MFA, drawn by the library: a sign-up's set-up has no headless way to draw it, so a
+ * headless configuration is drawn as the standard one rather than as nothing.
+ */
+internal fun MfaConfiguration.forSignup(): MfaConfiguration =
+    if (presentation is MfaPresentation.Standard) this else MfaConfiguration(messages, screens)
 
 /**
  * What the host does for one [SignupEffect]. The app is told its account was created only after [onAuthenticated]

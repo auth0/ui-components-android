@@ -109,7 +109,7 @@ class MfaRepositoryEnrollmentTest {
     }
 
     @Test
-    fun `verifyCode - the new phone's code - signs in, or says wrong, and nothing else is expected yet`() = runTest {
+    fun `verifyCode - the new phone's code - signs in, or says wrong, or asks for the recovery code`() = runTest {
         val credentials = mockk<Credentials>()
         every { client.verifyOtp(CODE, OtpType.OOB) } returns FakeRequestImpl(response = credentials)
         assertThat(repository.verifyCode(PHONE, CODE)).isEqualTo(Result.Success(CodeStatus.Verified(credentials)))
@@ -118,6 +118,13 @@ class MfaRepositoryEnrollmentTest {
         assertThat(repository.verifyCode(PHONE, CODE)).isEqualTo(Result.Success(CodeStatus.WrongCode))
 
         every { client.verifyOtp(CODE, OtpType.OOB) } returns step(NextAction.EnrollRecoveryCode)
+        assertThat(repository.verifyCode(PHONE, CODE)).isEqualTo(Result.Success(CodeStatus.RecoveryCodeNext))
+    }
+
+    @Test
+    fun `verifyCode - the new phone's code - any other next step is unexpected`() = runTest {
+        every { client.verifyOtp(CODE, OtpType.OOB) } returns step(reason = Reason.NONE)
+
         assertThat(repository.verifyCode(PHONE, CODE).mfaError()).isInstanceOf(MfaError.Unexpected::class.java)
     }
 
@@ -126,6 +133,34 @@ class MfaRepositoryEnrollmentTest {
         every { client.verifyOtp(CODE, OtpType.OOB) } returns step(reason = Reason.ENROLLMENT_EXPIRED)
 
         assertThat(repository.verifyCode(PHONE, CODE).mfaError()).isInstanceOf(MfaError.TokenExpired::class.java)
+    }
+
+    @Test
+    fun `enrollRecoveryCode - returns the new code to save`() = runTest {
+        every { client.enrollRecoveryCode() } returns step(confirmRecoveryCode(NEW_CODE))
+
+        assertThat(repository.enrollRecoveryCode()).isEqualTo(Result.Success(NEW_CODE))
+    }
+
+    @Test
+    fun `enrollRecoveryCode - none came, or it signed in - fails as unexpected`() = runTest {
+        every { client.enrollRecoveryCode() } returns step(NextAction.EnrollRecoveryCode)
+        assertThat(repository.enrollRecoveryCode().mfaError()).isInstanceOf(MfaError.Unexpected::class.java)
+
+        every { client.enrollRecoveryCode() } returns FakeRequestImpl(response = null)
+        assertThat(repository.enrollRecoveryCode().mfaError()).isInstanceOf(MfaError.Unexpected::class.java)
+    }
+
+    @Test
+    fun `enrollRecoveryCode - a lost connection, an ended session - are their own errors`() = runTest {
+        listOf(
+            EmbeddedAuthError.Network to MfaError.Network::class.java,
+            EmbeddedAuthError.SessionExpired to MfaError.TokenInvalid::class.java,
+        ).forEach { (sdkError, mfaError) ->
+            every { client.enrollRecoveryCode() } returns failingWith(sdkError)
+
+            assertThat(repository.enrollRecoveryCode().mfaError()).isInstanceOf(mfaError)
+        }
     }
 
     @Test
@@ -146,12 +181,16 @@ class MfaRepositoryEnrollmentTest {
     private fun enrollPhone(vararg ways: PhoneDeliveryMethod): NextAction.EnrollPhone =
         sdkInstance(List::class.java to ways.toList())
 
+    private fun confirmRecoveryCode(newCode: String): NextAction.ConfirmRecoveryCode =
+        sdkInstance(String::class.java to newCode)
+
     private fun Result<*, MfaError>.mfaError(): MfaError = (this as Result.Error).error
 
     private companion object {
         const val NUMBER = "+14155550123"
         const val MASKED = "+1415*****23"
         const val CODE = "123456"
+        const val NEW_CODE = "ABCD-EFGH-IJKL"
         val PHONE = MfaFactor.EnrolledPhone(NUMBER, null, MASKED)
     }
 }

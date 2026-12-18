@@ -1,5 +1,6 @@
 package com.auth0.universalcomponents.feature.embedded.signup.presentation
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.auth0.universalcomponents.R
@@ -56,8 +57,12 @@ internal fun SignupError.Fixable.text(kind: SignupKind, isPasskeyRequired: Boole
  * again: the phone's code screen, where a new one can be asked for, has words of its own.
  */
 @Composable
-internal fun SignupError.text(): String = stringResource(
-    when (this) {
+internal fun SignupError.text(): String = stringResource(textRes)
+
+/** The string behind [text], apart from it so a test can pin it. */
+internal val SignupError.textRes: Int
+    @StringRes
+    get() = when (this) {
         is SignupError.Fixable -> R.string.embedded_login_error_generic
         SignupError.TooManyAttempts -> R.string.embedded_login_error_too_many_attempts
         SignupError.TooManyWrongCodes -> R.string.embedded_signup_error_too_many_wrong_codes
@@ -70,10 +75,11 @@ internal fun SignupError.text(): String = stringResource(
             SignupKind.Phone -> R.string.embedded_signup_error_identifier_rejected_phone
         }
         // The account may exist when the tenant asked for more, but the words say the same as for a sign-up that ended.
-        SignupError.Ended, SignupError.MoreStepsRequired -> R.string.embedded_signup_error_ended
+        // A set-up to run is taken by the view model before the reducer sees it, so these words are only a safe fallback.
+        SignupError.Ended, SignupError.MoreStepsRequired, is SignupError.SetUpRequired ->
+            R.string.embedded_signup_error_ended
         SignupError.ConnectionMissing -> R.string.embedded_login_error_connection_missing
         SignupError.Unavailable -> R.string.embedded_signup_unavailable_message
         SignupError.Network -> R.string.embedded_login_error_network
         is SignupError.Unknown -> R.string.embedded_login_error_generic
-    },
-)
+    }

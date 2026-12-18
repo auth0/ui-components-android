@@ -14,15 +14,17 @@ fun EmbeddedSignupScreen(
     themeConfiguration: Auth0ThemeConfiguration = Auth0ThemeConfiguration.Default,
     entry: EmbeddedEntryConfiguration = EmbeddedEntryConfiguration.Default,
     passkey: EmbeddedLoginPasskey = EmbeddedLoginPasskey.Hidden,
+    mfa: MfaConfiguration = MfaConfiguration(),
     onAccountCreated: () -> Unit = {},
 )
 ```
 
-- The same flow opens from the login's "Sign up" link (`LoginWithSignup`).
+- `mfa` customises the set-up of a second factor that can follow the account (see Set-up of a second factor). It sits before `onAccountCreated`, which stays last (`API-5`); adding it was an `API-2` change, as a caller that passes `onAccountCreated` by position no longer compiles.
+- The same flow opens from the login's "Sign up" link (`LoginWithSignup`), which passes the login's own `mfa` on.
 - With one kind of identifier, its own entry screen is drawn. With more than one, one form. An entry screen also comes back, in either case, when the server asks for a kind after a code.
 - The "Log in" link shows only when sign-up was opened from the login, and only on an entry screen, never on the form of several identifiers. In the login, that link, and Back from a screen where Back leaves, both return to the login.
 
-**Session.** A sign-up has its own `EmbeddedAuthClient`, built lazily the first time its ViewModel is created (`LAY-5`).
+**Session.** A sign-up has its own `EmbeddedAuthClient`, built lazily the first time its ViewModel is created (`LAY-5`). `UniversalComponentsModule.provideSignupViewModelFactory` builds its repository and the MFA repository for the set-up on the same `EmbeddedAuthSteps`, so the account and its set-up share the one session.
 
 - The SDK flow is `authorize` → `signup` → `identify` → `challengeEmail` / `challengePhone` → `verifyOtp` → `confirmSignup`.
 - `authorize` advertises only the steps sign-up has screens for.
@@ -38,8 +40,8 @@ fun EmbeddedSignupScreen(
 | `SignupState` | One case per screen: `Idle`, `Loading`, `Creating`, `Form`, `Delivery`, `Code`, `Password`, `Passkey`, `Authenticated`, `Unavailable`, `Failed(error, retry)` |
 | `SignupDraft` | What one sign-up collected: roles, what's next, typed and verified identifiers, `needsPassword`, `refusedPasskeys` |
 | `SignupReducer` + `SignupPasswordStep.kt`, `SignupPasskeyStep.kt`, `SignupForm.kt` | **Pure** rules. No Android, no coroutines, no SDK calls (SDK value types such as `PhoneDeliveryMethod` and `Credentials` appear in its types). A late answer for a screen the user left is dropped |
-| `SignupViewModel` | The store: sets the state, clears `typedPassword` unless `keepsPassword`, runs the commands in order, sends the effect |
-| `SignupHost` | Draws, handles effects (toasts, the passkey sheet, the app's callbacks), the one `BackHandler`, `LeaveWhenDisposed` |
+| `SignupViewModel` | The store: sets the state, clears `typedPassword` unless `keepsPassword`, runs the commands in order, sends the effect. One decision of its own: a `SignupError.SetUpRequired` goes to MFA before the reducer sees it (see Set-up of a second factor) |
+| `SignupHost` | Draws, handles effects (toasts, the passkey sheet, the app's callbacks), the one `BackHandler`, `LeaveWhenDisposed`; draws the set-up with `MfaHost` in place of the screens |
 | `SignupMenu.kt`, `SignupErrorMapper.kt` | The only readers of the server's sign-up menu and error descriptions |
 
 **Journeys:**
@@ -67,7 +69,14 @@ fun EmbeddedSignupScreen(
   - A lost connection while sending the passkey **ends** the sign-up, because the account may exist.
   - "Continue without a passkey" creates the account with neither credential.
   - The library can't remove a passkey the server refused.
-- **Existing account.** If the server signs the user in at verify, that is a normal `onAuthenticated`. `onAccountCreated` is not called.
+- **Existing account.** If the server signs the user in at verify, that is a normal `onAuthenticated`. `onAccountCreated` is not called. An existing account that has no second factor, and whose code is answered with nothing but a set-up to run, is handed to the set-up the same way, and is signed in, not created.
+- **Set-up of a second factor.** When the tenant asks the account for a second factor before it signs in, the repository answers `SignupError.SetUpRequired(options)`.
+  - It is its own case of `SignupError`, none of Fixable, Transient or Fatal: it is no ending, the SDK's session stays open, and nothing marks it ended. The repository notes it and hands it on; the view model takes it before the reducer sees it (`handsOffToSetUp`).
+  - The view model builds an `MfaEngine` on `repository.mfaRepository()` (see `feature-mfa-challenge.md`) and the host draws it in place of the sign-up screens, cross-faded. The password is dropped as the account is made.
+  - Its ending is the sign-up's: signed in is `AccountCreated` (`SignedIn` for an existing account); Back from the list, and "Start over" on its error screen, are `Exit`, because the account exists and there is no form to go back to.
+  - The Back arrow follows what the engine's Back would do: dimmed while a request is on its way and on the recovery code.
+  - Only sign-up tells the server it can run a set-up (`ENROLL_PHONE`, `ENROLL_RECOVERY_CODE`, `CONFIRM_RECOVERY_CODE` in its `CAPABILITIES`); the login's list is unchanged.
+  - A set-up left half-way is not picked up again by the sign-in, whose steps never set a factor up.
 - **"Sign-up isn't available"** (`Unavailable`). Shown when:
   - the server offers no sign-up;
   - a required kind has no screen (for example a username);
@@ -76,7 +85,7 @@ fun EmbeddedSignupScreen(
 - **"Start over" endings, not `Unavailable`:**
   - a menu that asks for nothing this flow can give, after opening or after a code (`SignupNext.NothingToDo`);
   - a required passkey refused for the last time, or one the device can't create;
-  - **more steps required** (for example MFA after sign-up), which is not run yet.
+  - **more steps required**: the tenant asks for something after the account that these screens can't run (a factor other than a text-message phone, say). A phone to set up is run as the set-up above.
 - **Leaving.** When the host leaves the composition (not for a rotation), `Leave` ends the sign-up, verified identifiers included, and the next visit starts a new one.
   - A request already started (account creation) finishes, and its answer tells nobody.
   - The one exception: if the screen goes away while the next identifier is being sent after an accepted code, the error screen comes back, and Try again sends it.
@@ -95,7 +104,7 @@ fun EmbeddedSignupScreen(
 
 **Errors:**
 
-- `SignupError` is Fixable (inline under its field, choice or button), Transient (full screen, "Try again") or Fatal (full screen, "Start over").
+- `SignupError` is Fixable (inline under its field, choice or button), Transient (full screen, "Try again") or Fatal (full screen, "Start over"). `SetUpRequired` is none of them: it is not an ending (see Set-up of a second factor).
 - A 5xx is Fatal (`Ended`), because the server may have dropped the sign-up as it failed. This differs from the login, which treats a 5xx as retryable, on purpose (EXAMPLES.md documents it).
 
 **Try again** (`SignupRetry`):

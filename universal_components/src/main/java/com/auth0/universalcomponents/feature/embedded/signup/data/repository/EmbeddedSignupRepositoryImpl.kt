@@ -26,10 +26,14 @@ import com.auth0.universalcomponents.feature.embedded.signup.domain.model.Signup
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupIdentifier
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupKind
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupNext
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupOpened
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupRoles
 import com.auth0.universalcomponents.feature.embedded.signup.domain.repository.EmbeddedSignupRepository
+import com.auth0.universalcomponents.feature.mfachallenge.data.mapper.toEnrollmentOptions
+import com.auth0.universalcomponents.feature.mfachallenge.domain.model.EnrollmentOption
+import com.auth0.universalcomponents.feature.mfachallenge.domain.repository.MfaRepository
 import com.auth0.universalcomponents.utils.logging.Logger
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,12 +43,14 @@ import kotlinx.coroutines.sync.withLock
  * confirmSignup. Every step before the last answers with `insufficient_authorization` and the next actions to take,
  * which is read as the menu.
  * [steps] holds a client of its own, because a sign-up is a session of its own and must not touch the login's.
- * [connection] is fixed for the whole flow; opening again starts a new session with it. [offersPasskey] is whether the
- * app lets the account be created with a passkey; without it the server's offer is never read.
+ * [connection] is fixed for the whole flow; opening again starts a new session with it. [mfa] runs the set-up of a second
+ * factor, when the tenant asks a new account for one: it is built on the same [steps], so it carries on the same session.
+ * [offersPasskey] is whether the app lets the account be created with a passkey; without it the server's offer is never read.
  */
 internal class EmbeddedSignupRepositoryImpl(
     private val steps: EmbeddedAuthSteps,
     private val connection: String,
+    private val mfa: MfaRepository,
     private val offersPasskey: Boolean = false,
 ) : EmbeddedSignupRepository {
 
@@ -99,6 +105,7 @@ internal class EmbeddedSignupRepositoryImpl(
             // Credentials here mean the identifier already had an account: the server signed that user in.
             is StepAnswer.Done -> Result.Success(SignupProgress.SignedIn(answer.value))
             is StepAnswer.Next -> answer.toSignupFailure()?.let(::failed)
+                ?: answer.setUpAfterVerify()
                 ?: Result.Success(
                     SignupProgress.Continue(answer.actions.toSignupMenu(roles.required, offersPasskey).next),
                 )
@@ -112,7 +119,7 @@ internal class EmbeddedSignupRepositoryImpl(
             is StepAnswer.Done -> Result.Success(answer.value)
             // Anything but a failure of its own means the tenant wants more than a sign-up gives (a second factor,
             // say). Sending the confirmation again would get the same answer.
-            is StepAnswer.Next -> failed(answer.toSignupFailure() ?: SignupFailure(SignupError.MoreStepsRequired))
+            is StepAnswer.Next -> answer.toSignupFailure()?.let(::failed) ?: answer.moreSteps()
             is StepAnswer.Failed -> failed(answer.toSignupFailure())
         }
     }
@@ -121,26 +128,54 @@ internal class EmbeddedSignupRepositoryImpl(
         oneAtATime.withLock {
             when (val answer = steps.run { confirmSignup(PasskeyRegistration(registrationJson)) }) {
                 is StepAnswer.Done -> Result.Success(answer.value)
-                is StepAnswer.Next -> {
-                    val failure = answer.toPasskeyFailure()
-                    val hint = PASSKEY_REJECTED_HINT.takeIf { failure.error is SignupError.PasskeyRejected }
-                    failed(failure, hint)
-                }
+                is StepAnswer.Next -> answer.toPasskeyFailure()?.let { failure ->
+                    failed(failure, PASSKEY_REJECTED_HINT.takeIf { failure.error is SignupError.PasskeyRejected })
+                } ?: answer.moreSteps()
 
                 is StepAnswer.Failed -> failed(answer.toPasskeyFailure())
             }
         }
 
+    override fun mfaRepository(): MfaRepository = mfa
+
     // The steps below run under [oneAtATime], held by the public function that called them.
 
     /**
-     * What the server's "not finished yet" says about a passkey. A refusal comes with the new offer, if it made one;
-     * anything else is read as for a password, and an answer with no failure of its own wants more than a sign-up gives.
+     * What an answer with no failure of its own asks for once the account is made: a factor to set up, which MFA runs on
+     * this session, or else more than a sign-up gives.
      */
-    private fun StepAnswer.Next.toPasskeyFailure(): SignupFailure {
-        if (reason != Reason.PASSKEY_REGISTRATION_FAILED) {
-            return toSignupFailure() ?: SignupFailure(SignupError.MoreStepsRequired)
-        }
+    private fun StepAnswer.Next.moreSteps(): Result.Error<SignupFailure> {
+        val options = actions.toEnrollmentOptions()
+        return if (options.isEmpty()) failed(SignupFailure(SignupError.MoreStepsRequired)) else setUpRequired(options)
+    }
+
+    /**
+     * A code that is accepted for an account that already exists, and that the tenant will not sign in until it has a second
+     * factor: the answer asks for one to be set up and for nothing a sign-up gives. Null for any other answer, so a
+     * sign-up that goes on never hands over before its account exists.
+     */
+    private fun StepAnswer.Next.setUpAfterVerify(): Result.Error<SignupFailure>? {
+        val options = actions.toEnrollmentOptions()
+        val hasNothingElseToDo = actions.toSignupMenu(roles.required, offersPasskey).next is SignupNext.NothingToDo
+        return if (options.isNotEmpty() && hasNothingElseToDo) setUpRequired(options) else null
+    }
+
+    /**
+     * A set-up to run is no failure: the session carries on in MFA, so it is only noted, and the session is not marked
+     * ended. It is still handed over as an error, as the account is not signed in yet.
+     */
+    private fun setUpRequired(options: List<EnrollmentOption>): Result.Error<SignupFailure> {
+        Logger.d(TAG, "The account is made; the tenant asks for a second factor to be set up")
+        return Result.Error(SignupFailure(SignupError.SetUpRequired(options)))
+    }
+
+    /**
+     * What the server's "not finished yet" says about a passkey: a refusal comes with the new offer, if it made one;
+     * anything else is read as for a password. Null for an answer with no failure of its own, which wants more than a
+     * sign-up gives ([moreSteps]).
+     */
+    private fun StepAnswer.Next.toPasskeyFailure(): SignupFailure? {
+        if (reason != Reason.PASSKEY_REGISTRATION_FAILED) return toSignupFailure()
         return SignupFailure(SignupError.PasskeyRejected(actions.toSignupPasskeyOffer(offersPasskey)))
     }
 
@@ -241,6 +276,10 @@ internal class EmbeddedSignupRepositoryImpl(
         val CAPABILITIES: Set<EmbeddedCapability> = buildSet {
             add(EmbeddedCapability.SIGNUP)
             add(EmbeddedCapability.CONFIRM_SIGNUP)
+            // What a new account may be asked for once it exists: a phone to set up, then a recovery code to save.
+            add(EmbeddedCapability.ENROLL_PHONE)
+            add(EmbeddedCapability.ENROLL_RECOVERY_CODE)
+            add(EmbeddedCapability.CONFIRM_RECOVERY_CODE)
             SignupKind.entries.forEach { addAll(it.capabilities) }
         }
     }

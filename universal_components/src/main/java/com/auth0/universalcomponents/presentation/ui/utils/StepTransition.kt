@@ -28,6 +28,15 @@ internal fun stepTransition(isForward: Boolean): ContentTransform {
 }
 
 /**
+ * One screen fading out as the next fades in, in place: for a change of kind that is neither forward nor back, such as a
+ * sign-up giving way to the set-up of a second factor, where the frame stays and only what is in it is swapped.
+ */
+internal fun crossFadeTransition(): ContentTransform {
+    val spec = tween<Float>(TRANSITION_MILLIS, easing = EaseInOut)
+    return fadeIn(spec) togetherWith fadeOut(spec)
+}
+
+/**
  * A screen that slides in over another and back out over it, while the one under it stays where it is. [opening] is
  * the screen on top coming in; the one on top is always the one that moves.
  *

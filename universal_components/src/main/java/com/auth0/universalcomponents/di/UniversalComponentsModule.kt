@@ -99,6 +99,9 @@ object UniversalComponentsModule {
      * A sign-up has its own SDK client and session, not the login's, so it is built apart and a login that is left or
      * started again never touches it.
      *
+     * The MFA repository that runs the set-up of a second factor is built here, on the same steps as the sign-up, so both
+     * carry on the one session (as the login's does for its MFA).
+     *
      * [offersPasskey] is the app's `passkey = EmbeddedLoginPasskey.Offered`: without it the server's offer to create a
      * passkey with the account is never read, so the sign-up only ever creates the account with a password or none.
      */
@@ -107,7 +110,12 @@ object UniversalComponentsModule {
         offersPasskey: Boolean = false,
     ): SignupViewModelFactory = SignupViewModelFactory {
         val steps = EmbeddedAuthSteps(EmbeddedAuthClient(Auth0UniversalComponents.account))
-        EmbeddedSignupRepositoryImpl(steps = steps, connection = connection, offersPasskey = offersPasskey)
+        EmbeddedSignupRepositoryImpl(
+            steps = steps,
+            connection = connection,
+            mfa = MfaRepositoryImpl(steps),
+            offersPasskey = offersPasskey,
+        )
     }
 
     // Use cases

@@ -101,6 +101,17 @@ class MfaScreens private constructor(
             }
         }
 
+        /**
+         * Replaces the step that shows the recovery code that comes with the first factor set up (and, when the code did
+         * not come, the line that says so with a way to try again). Your screen draws all of it: no list or sheet is drawn
+         * around it.
+         */
+        fun recoveryCodeEnrollment(content: @Composable (RecoveryCodeChallengeModel, ResolvedMfaMessages) -> Unit) {
+            replace(MfaFactorId.RecoveryCodeEnrollment) { model, messages ->
+                if (model is RecoveryCodeChallengeModel) content(model, messages)
+            }
+        }
+
         internal fun build() = MfaScreens(authenticatorList, phoneEnrollment, error, factors.toMap())
     }
 }

@@ -50,9 +50,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import com.auth0.universalcomponents.R
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginFieldLabel
 import com.auth0.universalcomponents.feature.embedded.presentation.components.LoginInputField
+import com.auth0.universalcomponents.feature.mfachallenge.MfaError
 import com.auth0.universalcomponents.feature.mfachallenge.RecoveryCodeChallengeModel
 import com.auth0.universalcomponents.feature.mfachallenge.ResolvedMfaMessages
 import com.auth0.universalcomponents.feature.mfachallenge.presentation.cleanedRecoveryCode
+import com.auth0.universalcomponents.presentation.ui.components.sheet.Auth0BottomSheetScope
+import com.auth0.universalcomponents.presentation.ui.components.sheet.sheetControlColors
 import com.auth0.universalcomponents.presentation.ui.flow.FlowPrimaryButton
 import com.auth0.universalcomponents.presentation.ui.flow.FlowScreenHeader
 import com.auth0.universalcomponents.presentation.ui.flow.FlowStepLayout
@@ -78,7 +81,7 @@ internal fun MfaRecoveryCodeChallengeScreen(
     if (newCode == null) {
         MfaRecoveryCodeEntry(model, words, modifier)
     } else {
-        MfaRecoveryCodeSave(model, newCode, words, modifier)
+        MfaRecoveryCodeSave(newCode, model.isVerifying, model.requestError, model.confirm, words, modifier)
     }
 }
 
@@ -177,34 +180,50 @@ private fun MfaRecoveryCodeEntry(
 
 /**
  * The new code, shown with a copy button, and a box the user ticks to say they saved it: Continue turns on once it is
- * ticked. The tick is this screen's own state, so a screen the app draws in its place decides that for itself.
+ * ticked. The tick is this screen's own state, so a screen the app draws in its place decides that for itself. Given a
+ * [sheet], it is that sheet's content instead of a screen of its own, tall with Continue at its foot.
  */
 @Composable
-private fun MfaRecoveryCodeSave(
-    model: RecoveryCodeChallengeModel,
+internal fun MfaRecoveryCodeSave(
     newCode: String,
+    isConfirming: Boolean,
+    requestError: MfaError?,
+    onConfirm: () -> Unit,
     words: ResolvedMfaMessages.RecoveryCodeChallenge,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
+    sheet: Auth0BottomSheetScope? = null,
 ) {
     val colors = Auth0Theme.colors
     val dimensions = Auth0Theme.dimensions
     // Not saved: after a rotation or a restart the user ticks it again, so the tick always means "I saved it just now".
     var hasSaved by remember { mutableStateOf(false) }
 
-    FlowStepLayout(
+    val isInSheet = sheet != null
+    StepSlotsLayout(
+        sheet = sheet,
         modifier = modifier,
-        pageDescription = { FlowScreenHeader(title = words.saveTitle, subtitle = words.saveDescription) },
+        sheetMinFraction = RECOVERY_SHEET_FRACTION,
+        pinsAction = true,
+        pageDescription = {
+            if (sheet != null) {
+                sheet.Header(title = words.saveTitle, subtitle = words.saveDescription)
+            } else {
+                FlowScreenHeader(title = words.saveTitle, subtitle = words.saveDescription)
+            }
+        },
         content = {
-            LoginFieldLabel(words.codeLabel)
+            // In a sheet the code sits a little further from the words above it, as in the design.
+            if (isInSheet) Spacer(Modifier.height(dimensions.spacingXs))
+            LoginFieldLabel(words.codeLabel, gap = if (isInSheet) dimensions.spacingSm else dimensions.spacingMd)
             MfaCopyableCode(code = newCode, words = words)
             Text(
                 text = words.saveHelper,
                 style = Auth0Theme.typography.bodySmall,
                 color = colors.textDefault,
-                modifier = Modifier.padding(top = dimensions.spacingXs),
+                modifier = Modifier.padding(top = if (isInSheet) dimensions.spacingSm else dimensions.spacingXs),
             )
             // A dropped connection keeps the new code on show, so Continue can be tapped again.
-            if (model.requestError != null) MfaProblemLine(words.noConnection)
+            if (requestError != null) MfaProblemLine(words.lineFor(requestError))
         },
         // The box sits with the action, so the layout's own gap above the actions is the gap above it. The row is a 48 dp
         // target with the 20 dp box in its middle, so most of the space under the box is its own.
@@ -212,20 +231,54 @@ private fun MfaRecoveryCodeSave(
             MfaSavedCheckbox(
                 label = words.savedConfirmation,
                 checked = hasSaved,
-                enabled = !model.isVerifying,
+                enabled = !isConfirming,
                 onCheckedChange = { hasSaved = it },
             )
-            Spacer(Modifier.height(dimensions.spacingXxs))
+            Spacer(Modifier.height(if (isInSheet) dimensions.spacingXs else dimensions.spacingXxs))
             FlowPrimaryButton(
                 title = words.continueButton,
-                onClick = { model.confirm() },
-                isLoading = model.isVerifying,
-                enabled = hasSaved && !model.isVerifying,
+                onClick = onConfirm,
+                isLoading = isConfirming,
+                enabled = hasSaved && !isConfirming,
             )
         },
-        pinActionsToBottom = false,
+        secondaryAction = null,
     )
 }
+
+/**
+ * The recovery sheet while its code has not come: the connection dropped, so it says so, and "Try again" asks for the code
+ * again. Nothing was shown yet, so nothing is lost. The sheet is as tall as the one that shows the code, so it does not
+ * jump when the code arrives. The line is there unless [requestError] is null, as it is while the ask is on its way.
+ */
+@Composable
+internal fun MfaRecoveryCodeMissing(
+    isRetrying: Boolean,
+    requestError: MfaError?,
+    onRetry: () -> Unit,
+    words: ResolvedMfaMessages.RecoveryCodeChallenge,
+    sheet: Auth0BottomSheetScope,
+) {
+    StepSlotsLayout(
+        sheet = sheet,
+        modifier = Modifier,
+        sheetMinFraction = RECOVERY_SHEET_FRACTION,
+        pinsAction = true,
+        pageDescription = { sheet.Header(title = words.saveTitle, subtitle = words.saveDescription) },
+        content = { if (requestError != null) MfaProblemLine(words.lineFor(requestError)) },
+        primaryAction = {
+            FlowPrimaryButton(title = words.tryAgain, onClick = onRetry, isLoading = isRetrying, enabled = !isRetrying)
+        },
+        secondaryAction = null,
+    )
+}
+
+/**
+ * The line for a request that got no good answer while a code is on show or being asked for: no connection, or, in a
+ * set-up, a server that could not answer (the only other failure the screen stays up for).
+ */
+private fun ResolvedMfaMessages.RecoveryCodeChallenge.lineFor(error: MfaError): String =
+    if (error is MfaError.Network) noConnection else requestFailed
 
 /** The line under a field or a code about the last request, announced to screen readers when it appears. */
 @Composable
@@ -318,6 +371,7 @@ private fun MfaSavedCheckbox(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val colors = Auth0Theme.colors
+    val onDarkSheet = sheetControlColors()
     val dimensions = Auth0Theme.dimensions
     Row(
         modifier = Modifier
@@ -334,7 +388,7 @@ private fun MfaSavedCheckbox(
             enabled = enabled,
             colors = CheckboxDefaults.colors(
                 checkedColor = colors.backgroundPrimary,
-                uncheckedColor = colors.borderDefault,
+                uncheckedColor = onDarkSheet?.border ?: colors.borderDefault,
                 checkmarkColor = colors.textOnPrimary,
                 disabledCheckedColor = colors.textDisabled,
                 disabledUncheckedColor = colors.textDisabled,
@@ -346,6 +400,9 @@ private fun MfaSavedCheckbox(
 }
 
 private const val COPIED_SHOWN_MILLIS = 1_500L
+
+/** How much of the screen the recovery sheet fills: a tall one, so Continue sits at its foot, as in the design. */
+private const val RECOVERY_SHEET_FRACTION = 0.59f
 
 /**
  * Copies the new recovery code to the clipboard in the careful way: the system is told to keep it out of the clipboard

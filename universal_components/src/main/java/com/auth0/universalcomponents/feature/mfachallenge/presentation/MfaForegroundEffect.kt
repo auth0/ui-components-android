@@ -30,6 +30,17 @@ internal fun MfaForegroundEffect(engine: MfaEngine?) {
 }
 
 /**
+ * Whether Back does something in the step this engine shows (see [isBackAvailable]), so a host can show its Back arrow
+ * as it is. True for no engine: the host's own rule decides then.
+ */
+@Composable
+internal fun MfaEngine?.allowsBack(): Boolean {
+    val state = this?.state?.collectAsStateWithLifecycle()
+    // Read through derivedStateOf, so the caller redraws when the answer flips and not on every tick of the resend clock.
+    return remember(state) { derivedStateOf { state?.value?.isBackAvailable ?: true } }.value
+}
+
+/**
  * True while this engine shows the new recovery code, a live secret: the login secures the window then. Null: no MFA is
  * running.
  */

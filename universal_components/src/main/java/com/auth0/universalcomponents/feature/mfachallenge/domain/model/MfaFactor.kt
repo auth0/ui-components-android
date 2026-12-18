@@ -92,6 +92,9 @@ internal sealed interface CodeStatus {
     /** The code was right and the sign-in needs one more factor: [factors] are the next round's that these screens support. */
     data class AnotherFactor(val factors: List<MfaFactor>) : CodeStatus
 
+    /** The code that set a phone up was right, and the server asks for a recovery code to save next. */
+    data object RecoveryCodeNext : CodeStatus
+
     /**
      * A recovery code was right, and so is used up: [newCode] replaces it and is shown once, for the user to save. The
      * sign-in goes on only once they confirm it. A live secret, so it is never written out by [toString].

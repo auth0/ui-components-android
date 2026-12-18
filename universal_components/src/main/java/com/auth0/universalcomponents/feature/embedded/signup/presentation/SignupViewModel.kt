@@ -9,7 +9,12 @@ import com.auth0.android.result.Credentials
 import com.auth0.universalcomponents.domain.network.Result
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupError
 import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupFailure
+import com.auth0.universalcomponents.feature.embedded.signup.domain.model.SignupProgress
 import com.auth0.universalcomponents.feature.embedded.signup.domain.repository.EmbeddedSignupRepository
+import com.auth0.universalcomponents.feature.mfachallenge.domain.repository.MfaRepository
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaEffect
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaEngine
+import com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaReducer
 import com.auth0.universalcomponents.utils.ElapsedRealtimeSource
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -24,8 +29,10 @@ import kotlin.time.TimeSource
 
 /**
  * Holds the sign-up's [state], runs the work [SignupReducer] asks for and tells the host what to do through [effects].
- * It makes no decisions itself: it is the store of the loop described in [SignupContract], as the engine is for MFA.
- * Every failure comes back from the repository as a value, already logged with its cause, so nothing is caught here.
+ * It is the store of the loop described in [SignupContract], as the engine is for MFA, with one decision of its own: a new
+ * account that the tenant asks to set a factor up is handed to MFA, on the same session, before the reducer sees the
+ * outcome (see [mfa]). Every failure comes back from the repository as a value, already logged with its cause, so
+ * nothing is caught here.
  *
  * It is confined to the main thread: [viewModelScope] runs there, and so must every call. Its state is plain, not
  * atomic, because a single thread is what keeps the reducer's read-then-write of [state] safe.
@@ -39,6 +46,15 @@ internal class SignupViewModel(
 
     private val _state = MutableStateFlow(reducer.initialState)
     val state: StateFlow<SignupState> = _state.asStateFlow()
+
+    private val _mfa = MutableStateFlow<MfaEngine?>(null)
+
+    /**
+     * The set-up of a second factor that follows a new account, when the tenant asks for one: a live engine, kept here so a
+     * rotation does not lose it. While there is one, [com.auth0.universalcomponents.feature.mfachallenge.presentation.MfaHost]
+     * draws it in place of the sign-up screens.
+     */
+    val mfa: StateFlow<MfaEngine?> = _mfa.asStateFlow()
 
     private val _effects = Channel<SignupEffect>(Channel.BUFFERED)
 
@@ -59,7 +75,39 @@ internal class SignupViewModel(
     /** The one-second wait before the resend countdown moves on. */
     private var countdown: Job? = null
 
-    fun send(intent: SignupIntent) = apply(reducer.handleIntent(_state.value, intent))
+    /** [SignupEffect.Exit] was sent for the set-up, so a second tap on Back does not send another. */
+    private var hasLeftSetUp = false
+
+    fun send(intent: SignupIntent) {
+        if (intent == SignupIntent.Leave) stopSetUp()
+        apply(reducer.handleIntent(_state.value, intent))
+    }
+
+    /** Back during the set-up: the engine decides, until it has ended, and then leaving is all that is left. */
+    fun onSetUpBack() {
+        val engine = _mfa.value ?: return
+        if (engine.isRunning) engine.back() else leaveSetUp()
+    }
+
+    /**
+     * The set-up ended or was left: the account already exists, so there is no sign-up form to go back to. The engine is
+     * stopped but kept, so the step on show stays drawn while the screen leaves, instead of the form that submitted the
+     * account. The host is told once.
+     */
+    fun leaveSetUp() {
+        val engine = _mfa.value ?: return
+        if (hasLeftSetUp) return
+        hasLeftSetUp = true
+        engine.stop()
+        _effects.trySend(SignupEffect.Exit)
+    }
+
+    /** The sign-up is over for good: nothing of the set-up is kept. */
+    private fun stopSetUp() {
+        _mfa.value?.stop()
+        _mfa.value = null
+        hasLeftSetUp = false
+    }
 
     fun onPasswordTyped(password: String) {
         typedPassword = password
@@ -110,7 +158,13 @@ internal class SignupViewModel(
 
             is SignupCommand.Verify -> launchWork {
                 val verified = repository.verify(command.code)
-                onOutcome(verified.asOutcome(SignupOutcome::RequestFailed) { SignupOutcome.Verified(it) })
+                // An account that already exists but has no second factor is signed in once it has set one up.
+                val signedIn = { credentials: Credentials ->
+                    SignupOutcome.Verified(SignupProgress.SignedIn(credentials))
+                }
+                if (!handsOffToSetUp(verified, signedIn)) {
+                    onOutcome(verified.asOutcome(SignupOutcome::RequestFailed) { SignupOutcome.Verified(it) })
+                }
             }
 
             is SignupCommand.CreateAccount -> launchWork {
@@ -130,8 +184,54 @@ internal class SignupViewModel(
         }
     }
 
-    private fun onAccountOutcome(created: Result<Credentials, SignupFailure>) =
-        onOutcome(created.asOutcome(SignupOutcome::CreateFailed) { SignupOutcome.AccountCreated(it) })
+    private fun onAccountOutcome(created: Result<Credentials, SignupFailure>) {
+        val signedIn = { credentials: Credentials -> SignupOutcome.AccountCreated(credentials) }
+        if (!handsOffToSetUp(created, signedIn)) {
+            onOutcome(created.asOutcome(SignupOutcome::CreateFailed) { SignupOutcome.AccountCreated(it) })
+        }
+    }
+
+    /**
+     * True when [result] says the tenant wants a second factor set up and MFA took the session over; false otherwise, with
+     * nothing done. [signedIn] is what the set-up's sign-in means for this sign-up: a new account, or one that existed.
+     */
+    private fun handsOffToSetUp(result: Result<*, SignupFailure>, signedIn: (Credentials) -> SignupOutcome): Boolean {
+        val setUp = (result as? Result.Error)?.error?.error as? SignupError.SetUpRequired ?: return false
+        startSetUp(setUp, repository.mfaRepository(), signedIn)
+        return true
+    }
+
+    /** MFA runs on this sign-up's own session: the account exists, and the server wants a factor before it signs in. */
+    private fun startSetUp(
+        setUp: SignupError.SetUpRequired,
+        mfaRepository: MfaRepository,
+        signedIn: (Credentials) -> SignupOutcome,
+    ) {
+        // The account is made, so the password goes; the reducer's state, which would drop it, is not told.
+        typedPassword = ""
+        val engine = MfaEngine(
+            reducer = MfaReducer(factors = emptyList(), options = setUp.options),
+            repository = mfaRepository,
+            hostScope = viewModelScope,
+            onEffect = { onSetUpEffect(it, signedIn) },
+        )
+        _mfa.value = engine
+        engine.start()
+    }
+
+    private fun onSetUpEffect(effect: MfaEffect, signedIn: (Credentials) -> SignupOutcome) {
+        when (effect) {
+            // The sheet has slid away, so sign-up goes on as it does for any account: its success screen, then the app.
+            is MfaEffect.Authenticated -> {
+                stopSetUp()
+                onOutcome(signedIn(effect.credentials))
+            }
+
+            MfaEffect.Restart -> leaveSetUp()
+            // Its error screen stays on show until the user leaves it.
+            is MfaEffect.Failed -> Unit
+        }
+    }
 
     /** A call already on its way is the SDK's to finish; cancelling only stops its answer from being heard. */
     private fun launchWork(call: suspend () -> Unit) {

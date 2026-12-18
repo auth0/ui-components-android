@@ -312,6 +312,15 @@ data class TotpChallengeModel @JvmOverloads constructor(
  * [requestError] is [MfaError.Network] when the last request got no answer and the screen stays up: type the code again
  * or call [confirm] again; it is null otherwise, and cleared when the next request starts. [newCode] is a live secret:
  * never log it, and don't print or dump the model, whose description leaves it out.
+ *
+ * It is also the recovery code saved after a factor is set up, a [MfaStep.Factor] of [MfaFactorId.RecoveryCodeEnrollment]:
+ * [newCode] is set from the start and nothing is typed. That sheet can't be left, so Back does nothing there; [confirm]
+ * signs the user in, and [cancel] leaves. In this set-up [requestError] may also be [MfaError.Unexpected], when the
+ * server could not answer (a 5xx, say) on [confirm] or on the ask for the code: the account and the phone exist already,
+ * so the code stays on show to try again instead of the set-up ending; show a line that is not about the connection.
+ * When the code did not come, [newCode] is null and [requestError] is [MfaError.Network] or [MfaError.Unexpected]:
+ * nothing was lost, so show that and call [retry], which asks for the code again ([isVerifying] while it is on its way).
+ * [retry] does nothing anywhere else.
  */
 @Immutable
 data class RecoveryCodeChallengeModel @JvmOverloads constructor(
@@ -324,6 +333,7 @@ data class RecoveryCodeChallengeModel @JvmOverloads constructor(
     val confirm: () -> Unit = {},
     val switchFactor: () -> Unit = {},
     val cancel: () -> Unit = {},
+    val retry: () -> Unit = {},
 ) : MfaFactorModel {
 
     override fun toString(): String =
@@ -374,5 +384,8 @@ value class MfaFactorId(val value: String) {
 
         /** Set up a phone for texted codes, by typing the code that was texted to it. */
         val PhoneEnrollment = MfaFactorId("phone_enrollment")
+
+        /** Save the recovery code that comes with the first factor set up, in the same sheet. */
+        val RecoveryCodeEnrollment = MfaFactorId("recovery_code_enrollment")
     }
 }

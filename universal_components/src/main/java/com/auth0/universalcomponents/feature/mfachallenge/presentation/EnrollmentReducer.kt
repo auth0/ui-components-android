@@ -25,6 +25,7 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
         is MfaIntent.SubmitNumber -> submitNumber(state, intent)
         MfaIntent.Edit -> numberAgain(state)
         MfaIntent.CloseSheet -> closeSheet(state)
+        MfaIntent.RetryRecoveryCode -> retryRecoveryCode(state)
         MfaIntent.Back -> if (state.belongsToSetUp) back(state) else null
         else -> null
     }
@@ -32,6 +33,9 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
     fun handleOutcome(state: MfaState, outcome: MfaOutcome): MfaUpdate? = when (outcome) {
         is MfaOutcome.EnrollSent -> enrollSent(state, outcome)
         is MfaOutcome.EnrollRefused -> enrollRefused(state, outcome.refusal)
+        MfaOutcome.RecoveryCodeRequired -> recoveryCodeRequired(state)
+        is MfaOutcome.RecoveryCodeFetched -> recoveryCodeFetched(state, outcome.newCode)
+        is MfaOutcome.RecoveryCodeFetchFailed -> recoveryCodeFetchFailed(state, outcome.error)
         // A resend that fails is the challenge's rule; only the first send of a set-up is ours.
         is MfaOutcome.SendFailed -> if (state.isSending) sendFailed(state, outcome.error) else null
         else -> null
@@ -83,7 +87,7 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
 
     /**
      * Back goes one step: from the code to the number, from the number to the list. It never leaves a request half-sent:
-     * with one on its way it does nothing.
+     * with one on its way it does nothing, and the recovery code is not gone back from.
      */
     private fun back(state: MfaState): MfaUpdate = when {
         state is MfaState.ChooseEnrollment -> MfaUpdate(state, effect = MfaEffect.Restart)
@@ -157,6 +161,39 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
         else -> MfaUpdate(state)
     }
 
+    /** The code was accepted, so Continue keeps spinning until the recovery code is here: no screen comes between. */
+    private fun recoveryCodeRequired(state: MfaState): MfaUpdate =
+        if (state.isVerifyingNewPhone) MfaUpdate(state, listOf(MfaCommand.StartRecoveryCode)) else MfaUpdate(state)
+
+    private fun recoveryCodeFetched(state: MfaState, newCode: String): MfaUpdate {
+        val round = state.roundAwaitingRecoveryCode ?: return MfaUpdate(state)
+        return MfaUpdate(MfaState.SaveRecoveryCode(round, newCode, isSetUp = true))
+    }
+
+    /**
+     * A lost connection, or a server that could not answer, keeps the set-up where it is, and the sheet says which: the
+     * phone is already set up and no code was shown, so asking again loses nothing, and the SDK keeps its session through
+     * both. Any other failure ends the set-up, as nothing here can put it right; so does a session that has ended, which
+     * a second ask would only find out.
+     */
+    private fun recoveryCodeFetchFailed(state: MfaState, error: MfaError): MfaUpdate {
+        val round = state.roundAwaitingRecoveryCode ?: return MfaUpdate(state)
+        val cause = when (error) {
+            is MfaError.Network -> MfaState.RecoveryCodeMissing.Cause.NoConnection
+            is MfaError.Unexpected -> MfaState.RecoveryCodeMissing.Cause.ServerFailed
+            else -> return fail(error)
+        }
+        return MfaUpdate(MfaState.RecoveryCodeMissing(round, cause = cause))
+    }
+
+    /** "Try again" asks for the code once more; a second tap while that is on its way does nothing. */
+    private fun retryRecoveryCode(state: MfaState): MfaUpdate =
+        if (state is MfaState.RecoveryCodeMissing && !state.isRetrying) {
+            MfaUpdate(state.copy(isRetrying = true), listOf(MfaCommand.StartRecoveryCode))
+        } else {
+            MfaUpdate(state)
+        }
+
     /**
      * A plus and 7 to 15 digits, the first not 0, once the usual separators are dropped; null for anything else. The SDK
      * sends the number as it is, so this is the one place that decides whether it can work. A number copied from Contacts
@@ -182,18 +219,43 @@ internal class EnrollmentReducer(private val options: List<EnrollmentOption>) {
     private val MfaState.isSending: Boolean
         get() = this is MfaState.EnrollNumber && phase == EnrollPhase.Sending
 
+    private val MfaState.isVerifyingNewPhone: Boolean
+        get() = this is MfaState.CodeEntry && factor is MfaFactor.EnrolledPhone && phase == CodePhase.Verifying
+
+    /** The round of a set-up whose recovery code is on its way: the right code is being let through, or asked for again. */
+    private val MfaState.roundAwaitingRecoveryCode: MfaRound?
+        get() = when {
+            this is MfaState.CodeEntry && isVerifyingNewPhone -> round
+            this is MfaState.RecoveryCodeMissing && isRetrying -> round
+            else -> null
+        }
+
     private companion object {
         const val NUMBER_SEPARATORS = "()-."
         val INTERNATIONAL_NUMBER = Regex("^\\+[1-9][0-9]{6,14}\$")
     }
 }
 
-/** The state belongs to a set-up: its list, its number, or the code of the phone being set up. */
+/**
+ * The state belongs to a set-up: its list, its number, the code of the phone being set up, or the recovery code after it
+ * (on show, or still to come).
+ */
 private val MfaState.belongsToSetUp: Boolean
-    get() = this is MfaState.ChooseEnrollment || this is MfaState.EnrollNumber ||
-        (this is MfaState.CodeEntry && factor is MfaFactor.EnrolledPhone)
+    get() = this is MfaState.ChooseEnrollment || this is MfaState.EnrollNumber || this is MfaState.RecoveryCodeMissing ||
+        (this is MfaState.CodeEntry && factor is MfaFactor.EnrolledPhone) || (this is MfaState.SaveRecoveryCode && isSetUp)
 
-/** A set-up sheet is open and idle: nothing is on its way, so it may be closed or stepped back from. */
+/**
+ * Back does something in a set-up: the list leaves it, an idle sheet steps back, and the error screen is left. It does
+ * nothing while a request is on its way, or on the recovery code, which can't be gone back from, so a Back arrow that
+ * shows it as available would only mislead.
+ */
+internal val MfaState.isBackAvailable: Boolean
+    get() = this is MfaState.ChooseEnrollment || this is MfaState.Failed || isSheetOpen
+
+/**
+ * A set-up sheet is open and idle: nothing is on its way, so it may be closed or stepped back from. A code that goes out
+ * again is on its way too: leaving then, and setting up again, could send a second text while the first is in flight.
+ */
 private val MfaState.isSheetOpen: Boolean
     get() = when (this) {
         is MfaState.EnrollNumber -> phase == EnrollPhase.Ready

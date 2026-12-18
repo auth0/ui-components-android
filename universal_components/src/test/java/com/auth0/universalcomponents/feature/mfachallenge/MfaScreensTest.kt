@@ -71,6 +71,14 @@ class MfaScreensTest {
     }
 
     @Test
+    fun `recovery code set-up - is the factor of its own id, not the sign-in's recovery code`() {
+        val screens = MfaScreens { recoveryCodeEnrollment { _, _ -> } }
+
+        assertThat(screens.factors.keys).containsExactly(MfaFactorId.RecoveryCodeEnrollment)
+        assertThat(screens.factors).doesNotContainKey(MfaFactorId.RecoveryCode)
+    }
+
+    @Test
     fun `replace - several screens - are all kept`() {
         val screens = MfaScreens {
             authenticatorList { _, _ -> }

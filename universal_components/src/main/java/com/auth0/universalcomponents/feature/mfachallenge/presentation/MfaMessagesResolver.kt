@@ -253,6 +253,8 @@ private fun MfaMessages.RecoveryCodeChallenge.resolve(resources: Resources): Res
         savedConfirmation = word(savedConfirmation, R.string.auth0_mfa_recovery_code_challenge_saved_confirmation),
         copied = word(copied, R.string.auth0_mfa_recovery_code_challenge_copied),
         copyCode = word(copyCode, R.string.auth0_mfa_recovery_code_challenge_copy_code),
+        tryAgain = word(tryAgain, R.string.auth0_mfa_recovery_code_challenge_try_again),
+        requestFailed = word(requestFailed, R.string.auth0_mfa_recovery_code_challenge_request_failed),
     )
 }
 

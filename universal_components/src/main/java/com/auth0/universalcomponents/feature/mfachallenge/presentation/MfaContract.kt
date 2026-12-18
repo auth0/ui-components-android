@@ -106,14 +106,40 @@ internal sealed interface MfaState {
      * why the last one got no answer ([MfaError.Network]), when the screen stays up so Continue can be tapped again.
      * [newCode] is the only copy there is, so a user who leaves (Back or Cancel) loses it; "Verify another way" is not
      * offered. A live secret, so it is never written out by [toString].
+     *
+     * [isSetUp] is true when the code is the one saved after a factor was set up: it is drawn in the sheet that set the
+     * factor up, which can't be left, and nothing was typed to get here.
      */
     data class SaveRecoveryCode(
         val round: MfaRound,
         val newCode: String,
         val isConfirming: Boolean = false,
         val requestError: MfaError? = null,
+        val isSetUp: Boolean = false,
     ) : MfaState {
         override fun toString(): String = "SaveRecoveryCode(round=$round, isConfirming=$isConfirming)"
+    }
+
+    /**
+     * The set-up's code was right and the server's recovery code to save did not come: the connection dropped, or the
+     * server could not answer ([cause]). The phone is already set up, so the sheet stays on, says so and asks again
+     * ("Try again"); [isRetrying] is true while that ask is on its way. Any other failure of the ask (a session that has
+     * ended, say) ends the set-up. Like [SaveRecoveryCode] it can't be left.
+     */
+    data class RecoveryCodeMissing(
+        val round: MfaRound,
+        val isRetrying: Boolean = false,
+        val cause: Cause = Cause.NoConnection,
+    ) : MfaState {
+
+        /** Why the code did not come. Both may be tried again: the SDK keeps its session through either. */
+        enum class Cause {
+            /** No answer reached us: [MfaError.Network]. */
+            NoConnection,
+
+            /** The server failed to answer, a 5xx say: [MfaError.Unexpected]. */
+            ServerFailed,
+        }
     }
 
     /** MFA ended without signing in, and this screen says why. Leaving it is up to the host. */
@@ -196,6 +222,9 @@ internal sealed interface MfaIntent {
 
     /** A row of the list of things to set up. */
     data class SelectEnrollment(val option: EnrollmentOption) : MfaIntent
+
+    /** "Try again" on the recovery code sheet, when the connection dropped before the code came: asks for it again. */
+    data object RetryRecoveryCode : MfaIntent
 }
 
 /**
@@ -246,6 +275,17 @@ internal sealed interface MfaOutcome {
 
     /** The server refused a send but left the set-up open. */
     data class EnrollRefused(val refusal: EnrollmentRefusal) : MfaOutcome
+
+    /** The code that set a phone up was right, and the server asks for a recovery code to save next. */
+    data object RecoveryCodeRequired : MfaOutcome
+
+    /** The recovery code to save is here. A live secret, so [toString] hides it. */
+    data class RecoveryCodeFetched(val newCode: String) : MfaOutcome {
+        override fun toString(): String = "RecoveryCodeFetched"
+    }
+
+    /** The recovery code could not be fetched: a lost connection may be tried again, anything else ends the set-up. */
+    data class RecoveryCodeFetchFailed(val error: MfaError) : MfaOutcome
 }
 
 /**
@@ -272,6 +312,9 @@ internal sealed interface MfaCommand {
     data class EnrollPhone(val number: String) : MfaCommand {
         override fun toString(): String = "EnrollPhone"
     }
+
+    /** Asks the server for the recovery code to save. */
+    data object StartRecoveryCode : MfaCommand
 
     /** Waits [afterMs], then says the next check is due; the reducer decides whether it still is. */
     data class SchedulePushCheck(val afterMs: Long) : MfaCommand
